@@ -1,3 +1,4 @@
+import type { Transcript } from './transcript.ts'
 import type { Rect } from './types.ts'
 
 /**
@@ -314,6 +315,8 @@ export interface Common {
   end: number
   /** Fade in and out over the first/last 0.3 s. */
   fade: boolean
+  /** Made from the transcript (the "Add as captions" button replaces these and leaves the person's own comments alone). */
+  caption?: boolean
 }
 
 export interface TextOverlay extends Common {
@@ -450,6 +453,8 @@ export interface Project {
   speed: number
   /** Normalised crop of the recording (and so of the finished video), or null. */
   crop: Rect | null
+  /** The words of each sound file that has been transcribed (see shared/transcript.ts). */
+  transcripts?: Record<string, Transcript>
 }
 
 export const FADE_SECONDS = 0.3
