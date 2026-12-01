@@ -76,6 +76,32 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # The speech engine for the Transcript tool: whisper.cpp, built from a pinned release as one program with no extra files, and shipped
+      # inside the app (it needs a processor with AVX2, which is every PC since about 2013). It is cached, so most runs skip the build.
+      - name: Cache the speech engine
+        id: whisper-cache
+        uses: actions/cache@v4
+        with:
+          path: resources/whisper/win
+          key: whisper-win-v1.9.6-96ec4d9-a
+      - name: Build the speech engine (whisper.cpp)
+        if: steps.whisper-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          git clone --quiet --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp build/whisper-src
+          test "$(git -C build/whisper-src rev-parse HEAD)" = "96ec4d9823e9d0211944172da35f9f29134af990"
+          cmake -S build/whisper-src -B build/whisper -A x64 -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF \
+            -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_OPENMP=OFF \
+            -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build build/whisper --config Release --target whisper-cli -j 4
+          mkdir -p resources/whisper/win
+          cp "$(find build/whisper -name whisper-cli.exe | head -1)" resources/whisper/win/whisper-cli.exe
+      - name: Check the speech engine starts
+        shell: bash
+        run: |
+          ls -la resources/whisper/win
+          resources/whisper/win/whisper-cli.exe -h 2>&1 | head -3
+
       - run: npm run build
 
       # Signs automatically once signing secrets are added (see README → "Removing the security warning").
@@ -281,6 +307,25 @@ jobs:
           lipo -create build/mac-helper-arm64 build/mac-helper-x86_64 -output resources/mac/mac-helper
           codesign --force --sign - resources/mac/mac-helper
           resources/mac/mac-helper displays
+
+      # The speech engine for the Transcript tool, one universal program (built separately for each chip, then joined). If this step fails
+      # the app is still built, just without transcription.
+      - name: Build the speech engine (whisper.cpp)
+        continue-on-error: true
+        run: |
+          mkdir -p resources/whisper/mac build
+          git clone --quiet --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp build/whisper-src
+          test "$(git -C build/whisper-src rev-parse HEAD)" = "96ec4d9823e9d0211944172da35f9f29134af990"
+          for arch in arm64 x86_64; do
+            extra=""
+            if [ "$arch" = "x86_64" ]; then extra="-DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON"; fi
+            cmake -S build/whisper-src -B build/whisper-$arch -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF \
+              -DGGML_NATIVE=OFF -DGGML_METAL=OFF -DGGML_OPENMP=OFF -DCMAKE_OSX_ARCHITECTURES=$arch -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 $extra
+            cmake --build build/whisper-$arch --config Release --target whisper-cli -j 4
+          done
+          lipo -create build/whisper-arm64/bin/whisper-cli build/whisper-x86_64/bin/whisper-cli -output resources/whisper/mac/whisper-cli
+          codesign --force --sign - resources/whisper/mac/whisper-cli
+          resources/whisper/mac/whisper-cli -h 2>&1 | head -3
 
       - run: npm run build
 

@@ -2,6 +2,7 @@ import {
   activeClips, addAudioTrack, addCameraClip, addClip, addSound, addVideoTrack, clipEnd, deleteClip, detachSound, duplicateClip, duplicateSound, freezeFrame, insertClipPushing, newId, patchTrack,
   isFloating, removeTrack, setClipSpeed, setSoundSpeed, splitAt, splitSound, trackById, type Clip, type Overlay, type Sound, type Track
 } from '../../shared/project.ts'
+import { dropTranscript, putTranscript, setSegmentText, toSrt, toText, toVtt, transcriptLines, withCaptions, withoutCaptions } from '../../shared/transcript.ts'
 import type { MediaInfo } from '../../shared/types.ts'
 import { CARD_STYLES, newCardClip, newClipFrom, newOverlay, newPipClip, type NewKind } from './defaults.ts'
 import type { Store } from './store.ts'
@@ -203,6 +204,76 @@ export class Actions {
     const e = splitAt(s.project, t, sel)
     if (!e) return this.onNote('Move the playhead into a piece first — you can’t cut right at an edge.')
     s.edit(() => e.project, { select: e.select ? { kind: 'clip', id: e.select } : s.selection })
+  }
+
+  // ---------- transcript: the speech in the video, written down ----------
+
+  /** The language to listen for ('auto' = work it out). */
+  transcribeLanguage = 'auto'
+  /** What this build can do (the speech engine, the model); filled in when the Transcript tool is opened. */
+  speech: { engine: boolean; model: boolean; modelBytes: number; modelName: string } | null = null
+  /** The sound being listened to right now. */
+  job: { media: string; phase: 'model' | 'audio' | 'speech'; percent: number } | null = null
+  /** Called with every step of progress, so the bar can move without redrawing the panel. */
+  onJob: () => void = () => undefined
+
+  async refreshSpeech(): Promise<void> {
+    const st = await api.transcribeStatus()
+    if (JSON.stringify(st) === JSON.stringify(this.speech)) return
+    this.speech = st
+    this.store.emit('media')
+  }
+
+  /** Writes down the speech in one sound file; the first time, the speech model is downloaded first. */
+  async transcribe(media: string): Promise<void> {
+    if (this.job) return
+    this.job = { media, phase: this.speech?.model ? 'audio' : 'model', percent: 0 }
+    this.store.emit('media')
+    const off = api.onTranscribeProgress((p) => {
+      if (!this.job) return
+      this.job = { ...this.job, phase: p.phase, percent: p.percent }
+      this.onJob()
+    })
+    const r = await api.transcribe({ media, language: this.transcribeLanguage })
+    off()
+    this.job = null
+    if (r.ok) {
+      if (!r.segments.length) this.onNote('No speech was found in that sound.')
+      this.store.edit((p) => putTranscript(p, { media, language: r.language, made: Date.now(), segments: r.segments }))
+    } else if (r.error !== 'Stopped.') this.onNote(r.error)
+    await this.refreshSpeech()
+    this.store.emit('media')
+  }
+
+  cancelTranscribe(): void {
+    void api.cancelTranscribe()
+  }
+
+  setLine(media: string, segment: string, text: string): void {
+    this.store.edit((p) => setSegmentText(p, media, segment, text), { merge: `tx:${segment}` })
+  }
+
+  removeTranscript(media: string): void {
+    this.store.edit((p) => dropTranscript(p, media))
+  }
+
+  addCaptions(): void {
+    const s = this.store
+    if (!transcriptLines(s.project).length) return this.onNote('There are no words to caption yet: transcribe a sound first.')
+    s.edit((p) => withCaptions(p))
+  }
+
+  removeCaptions(): void {
+    this.store.edit((p) => withoutCaptions(p))
+  }
+
+  /** Saves the words of the whole video as text or subtitles, asking where. */
+  async saveTranscript(ext: 'txt' | 'srt' | 'vtt'): Promise<void> {
+    const lines = transcriptLines(this.store.project)
+    if (!lines.length) return this.onNote('There is nothing to save yet: transcribe a sound first.')
+    const content = ext === 'srt' ? toSrt(lines) : ext === 'vtt' ? toVtt(lines) : toText(lines)
+    const r = await api.saveText({ name: 'Transcript', ext, content })
+    if (r.path) this.onNote(`Saved ${r.path.split(/[\\/]/).pop()}`)
   }
 
   /** How long the next freeze frame holds, in seconds (set in the piece's settings, used by every freeze button). */

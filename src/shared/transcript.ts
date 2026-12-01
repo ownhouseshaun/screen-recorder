@@ -205,3 +205,8 @@ export function withCaptions(p: Project): Project {
 
 export const hasCaptions = (p: Project): boolean => p.overlays.some((o) => o.caption)
 export const withoutCaptions = (p: Project): Project => ({ ...p, overlays: p.overlays.filter((o) => !o.caption) })
+
+/** The sound file a clip or sound plays right now (the key of its transcript), or null when it plays none. */
+export function mediaOfPiece(p: Project, id: string): string | null {
+  return speechUses(p).find((u) => u.owner === id)?.media ?? null
+}

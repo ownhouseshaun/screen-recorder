@@ -9,9 +9,11 @@ import { mediaUrl, addedMediaUrl } from './media-protocol.ts'
 import { ProgressParser, parseMediaInfo } from './parse.ts'
 import { cameraFileFor, cameraInfoFor, isKept, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
 import { buildProjectArgs, cropPixels, type ExportMedia, type ExportPicture } from './project-export.ts'
+import { Transcriber } from './transcribe.ts'
 import { probeMedia } from './verify.ts'
 import { isPlain, totalDuration, type Project } from '../shared/project.ts'
 import type { AssetSave, EditorLoad } from '../shared/api.ts'
+import type { Segment } from '../shared/transcript.ts'
 import { videoFormat } from '../shared/formats.ts'
 import type { Brand, BrandFont, DrawnPicture, EncoderInfo, MediaInfo, PreviewRequest, RecordingMeta, Rect, SaveRequest, Settings, VideoFormat } from '../shared/types.ts'
 
@@ -61,6 +63,7 @@ export class EditorController {
   private readonly previewJobs = new Set<ChildProcess>()
   private readonly strips = new Map<string, string>()
   private readonly waves = new Map<string, number[]>()
+  private readonly transcriber = new Transcriber()
 
   /** Runs FFmpeg and returns what it printed, in a way that can be stopped (see `stopPreviewJobs`). */
   private preview(args: string[], timeoutMs: number): Promise<{ ok: boolean; stdout: Buffer }> {
@@ -111,6 +114,12 @@ export class EditorController {
     ipcMain.handle('editor:pick-media', (e, kind: 'clip' | 'music' | 'any') => (this.owns(e.sender) ? this.pickMedia(kind) : []))
     ipcMain.handle('editor:add-media', (e, paths: string[], kind: 'clip' | 'music' | 'any') => (this.owns(e.sender) ? this.addMedia(paths, kind) : []))
     ipcMain.handle('editor:save-asset', (e, spec: AssetSave) => (this.owns(e.sender) ? this.saveAsset(spec) : { error: 'Not available.' }))
+    ipcMain.handle('editor:transcribe-status', (e) => (this.owns(e.sender) ? this.transcriber.status() : null))
+    ipcMain.handle('editor:transcribe', (e, spec: { media: string; language: string }) => (this.owns(e.sender) ? this.transcribe(spec) : { ok: false, error: 'Not available.' }))
+    ipcMain.handle('editor:transcribe-cancel', (e) => {
+      if (this.owns(e.sender)) this.transcriber.cancel()
+    })
+    ipcMain.handle('editor:save-text', (e, spec: { name: string; ext: 'txt' | 'srt' | 'vtt'; content: string }) => (this.owns(e.sender) ? this.saveText(spec) : {}))
     ipcMain.handle('editor:save-project', (e, req: { project: Project; fileName: string }) => (this.owns(e.sender) ? this.saveProject(req) : false))
     ipcMain.handle('editor:grab-frame', (e, spec: { media: string; time: number; crop: Rect | null }) => (this.owns(e.sender) ? this.grabFrame(spec) : { error: 'Not available.' }))
     ipcMain.handle('editor:waveform', (e, id: string, buckets: number) => (this.owns(e.sender) ? this.waveform(id, buckets) : []))
@@ -204,7 +213,10 @@ export class EditorController {
       below = -1
       watch()
     })
-    this.win.on('closed', () => clearInterval(watchTimer))
+    this.win.on('closed', () => {
+      clearInterval(watchTimer)
+      this.transcriber.cancel()
+    })
     this.win.on('closed', () => {
       this.win = null
       // Closing the window after saving counts as finishing: the recording has been turned into a video, so it goes
@@ -549,6 +561,37 @@ export class EditorController {
   }
 
   // ---------- projects: the edit is saved as the person works, so a recording can be opened again later ----------
+
+  /** Writes the speech in one sound file down (the model is downloaded first when this is the first time). */
+  private async transcribe(spec: { media: string; language: string }): Promise<{ ok: true; language: string; segments: Segment[] } | { ok: false; error: string }> {
+    const path = typeof spec?.media === 'string' ? this.pathOf(spec.media) : null
+    if (!path || !existsSync(path)) return { ok: false, error: 'That sound is no longer available.' }
+    try {
+      const r = await this.transcriber.run(path, String(spec.language || 'auto'), (p) => {
+        if (this.win && !this.win.isDestroyed()) this.win.webContents.send('editor:transcribe-progress', p)
+      })
+      return { ok: true, language: r.language, segments: r.segments }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+  }
+
+  /** Asks where to put a transcript (text or subtitles) and writes it there. */
+  private async saveText(spec: { name: string; ext: 'txt' | 'srt' | 'vtt'; content: string }): Promise<{ path?: string }> {
+    const win = this.win
+    if (!win || !['txt', 'srt', 'vtt'].includes(spec.ext) || typeof spec.content !== 'string') return {}
+    const label = spec.ext === 'txt' ? 'Text' : spec.ext === 'srt' ? 'Subtitles (SubRip)' : 'Subtitles (WebVTT)'
+    const res = await dialog.showSaveDialog(win, {
+      title: 'Save the transcript',
+      defaultPath: join(this.deps.settings().outputDir, sanitizeFileName(spec.name, 'Transcript', spec.ext)),
+      filters: [{ name: label, extensions: [spec.ext] }]
+    })
+    if (res.canceled || !res.filePath) return {}
+    const target = new RegExp(`\\.${spec.ext}$`, 'i').test(res.filePath) ? res.filePath : `${res.filePath}.${spec.ext}`
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, spec.content, 'utf8')
+    return { path: target }
+  }
 
   /** A file that came from the person (an added video, picture or sound, or a freeze-frame picture), by its id. */
   private static readonly OWN = /^m\d+$/

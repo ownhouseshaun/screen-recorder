@@ -300,7 +300,8 @@ async function record(app, main, label, { seconds, region, checkAffinity, pauses
     await overlay.mouse.move(x1, y1)
     await overlay.mouse.down()
     await overlay.mouse.move(x2, y2, { steps: 12 })
-    await overlay.mouse.up()
+    // the overlay closes the moment the mouse is let go, which can beat the answer to this very click
+    await overlay.mouse.up().catch((e) => { if (!/closed/i.test(String(e))) throw e })
     region.expected = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }
   }
 
@@ -542,12 +543,21 @@ async function save(app, editor, name) {
   await new Promise((r) => feedServer.listen(0, '127.0.0.1', r))
   const feedUrl = `http://127.0.0.1:${feedServer.address().port}`
 
+  // A file server standing in for the speech-model download, and a stand-in speech program: only for runs from source. The packaged
+  // Windows app uses the real engine (built into it) and the real model (downloaded from the Hugging Face Hub).
+  const modelServer = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': 4096 })
+    res.end(Buffer.alloc(4096, 7))
+  })
+  await new Promise((r) => modelServer.listen(0, '127.0.0.1', r))
+  const speechEnv = isWin ? {} : { SCREEN_SNAP_WHISPER: path.join(ROOT, 'test', 'e2e', 'fake-whisper.cjs'), SCREEN_SNAP_MODEL_URL: `http://127.0.0.1:${modelServer.address().port}/ggml-base.bin` }
+
   const flags = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--user-data-dir=${userData}`]
   const launch = target
     ? { executablePath: path.resolve(target), args: flags }
     : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...flags] }
   log('launching', target ? path.resolve(target) : 'Electron from source', '| platform', process.platform)
-  const app = await electron.launch({ ...launch, timeout: 120000, env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1', ...(isWin ? { SCREEN_SNAP_UPDATE_FEED: feedUrl, SCREEN_SNAP_UPDATE_STALE_MS: '4000' } : {}) } })
+  const app = await electron.launch({ ...launch, timeout: 120000, env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1', ...(isWin ? { SCREEN_SNAP_UPDATE_FEED: feedUrl, SCREEN_SNAP_UPDATE_STALE_MS: '4000' } : {}), ...speechEnv } })
   const errors = []
   app.process().stderr.on('data', (d) => {
     const s = String(d)
@@ -1215,6 +1225,85 @@ async function save(app, editor, name) {
       await ed2.click('#save')
       await finishSaved(app, ed2, 180000)
       check('Projects: with "keep my recordings" off, nothing is kept after saving', !pend().some((f) => /\.kept\.json$/.test(f)) && (await main.evaluate(() => document.getElementById('projects').hidden)), pend().join(', '))
+    }
+
+    // 7c) Transcript: the speech in a sound written down on this computer, corrected, put on the picture as captions, saved as subtitles
+    if (only('transcript')) {
+      log('--- transcript ---')
+      const jfk = path.join(ROOT, 'test', 'fixtures', 'jfk.wav')
+      const { editor } = await record(app, main, 'transcript', { seconds: 4 })
+      await editor.click('#tool-music')
+      await answerPicker(app, [jfk])
+      await editor.click('#add-music')
+      await editor.waitForFunction(() => window.__editor.store.project.sounds.length === 1, null, { timeout: 15000 })
+      const media = await editor.evaluate(() => window.__editor.store.project.sounds[0].media)
+      const lines = () => editor.evaluate(() => [...document.querySelectorAll('#tr-lines .ln')].map((l) => ({ time: l.querySelector('time').textContent, text: l.querySelector('.ln-text').textContent })))
+      const stored = () => editor.evaluate((m) => window.__editor.store.project.transcripts?.[m]?.segments.map((x) => x.text) ?? null, media)
+      await editor.click('#tool-transcript')
+      await editor.waitForSelector('#tr-sources-section', { timeout: 10000 })
+      check('Transcript: the editor has a Transcript tool among its tools', (await editor.locator('.rail-btn').count()) === 8 && (await editor.locator('#tool-transcript').count()) === 1)
+      const rows = await editor.evaluate(() => [...document.querySelectorAll('#tr-sources-section .src')].map((r) => r.dataset.media))
+      check('Transcript: it lists every sound in the video that can have speech (the recording and the added sound)', rows.length >= 2 && rows.includes(media), rows.join(', '))
+      await editor.waitForSelector(`#tr-src-${media} [data-act="transcribe"]:not([disabled])`, { timeout: 15000 })
+      check('Transcript: the speech model starts out not downloaded, with its size told', /Not downloaded/.test(await editor.textContent('#tr-model-fold')) && /MB/.test(await editor.textContent('#tr-model-section')), (await editor.textContent('#tr-model-section')).replace(/\s+/g, ' ').slice(0, 160))
+      check('Transcript: the language starts on auto-detect', (await editor.inputValue('#tr-language')) === 'auto')
+      await editor.click(`#tr-src-${media} [data-act="transcribe"]`)
+      await editor.waitForSelector('#tr-stop', { timeout: 20000 }).catch(() => undefined)
+      await editor.waitForFunction((m) => !!window.__editor.store.project.transcripts?.[m], media, { timeout: isWin ? 480000 : 60000 })
+      await sleep(600)
+      const got = await lines()
+      if (isWin) check('Transcript: the real engine heard the speech ("…ask what you can do for your country")', got.length >= 1 && /country/i.test(got.map((g) => g.text).join(' ')), JSON.stringify(got))
+      else {
+        // the song is longer than the video, so only the lines that fall inside the video are listed; the whole transcript is kept
+        check('Transcript: the lines appear (sound tags such as [BLANK_AUDIO] are left out of the transcript)', got.length >= 2 && /welcome/.test(got[0].text) && !got.some((g) => /BLANK|music/.test(g.text)) && (await stored())?.length === 4, `${JSON.stringify(got)} / ${JSON.stringify(await stored())}`)
+      }
+      check('Transcript: the model now shows as ready, and the sound as transcribed', /Ready/.test(await editor.textContent('#tr-model-fold')) && /Redo/.test(await editor.textContent(`#tr-src-${media}`)))
+      await shot(editor, 'transcript-tool')
+      check('Transcript: each line has the time it is spoken', got.every((g) => /^\d+:\d\d$/.test(g.time)), got.map((g) => g.time).join(' '))
+      // click a time: the playhead goes there
+      const second = editor.locator('#tr-lines .ln').nth(Math.min(1, got.length - 1))
+      await second.locator('time').click()
+      await sleep(300)
+      const at = await editor.evaluate(() => window.__editor.store.playhead)
+      check('Transcript: clicking a time jumps the video to it', at > 0.5 || got.length === 1, `${at.toFixed(2)}s`)
+      // correct a line: click the words, type, Enter
+      const first = editor.locator('#tr-lines .ln .ln-text').first()
+      await first.click()
+      await editor.keyboard.press('Control+a')
+      await editor.keyboard.type('Edited words here')
+      await editor.keyboard.press('Enter')
+      await sleep(400)
+      check('Transcript: the words of a line can be corrected', (await stored())?.[0] === 'Edited words here', JSON.stringify(await stored()))
+      check('Transcript: the corrected words show in the list', (await lines())[0].text === 'Edited words here')
+      // captions on the picture
+      await editor.click('#tr-captions')
+      await sleep(400)
+      const caps = await editor.evaluate(() => window.__editor.store.project.overlays.filter((o) => o.caption).map((o) => [o.text, o.start, o.end]))
+      check('Transcript: "Add as captions" puts the words on the picture as comments, each while it is spoken', caps.length >= 1 && caps[0][0] === 'Edited words here' && caps.every((c) => c[2] > c[1]), JSON.stringify(caps))
+      check('Transcript: the button then offers to update them, and to remove them', /Update captions/.test(await editor.textContent('#tr-captions')) && (await editor.locator('#tr-captions-off').count()) === 1)
+      await editor.click('#tr-captions')
+      await sleep(300)
+      check('Transcript: updating the captions does not add them twice', (await editor.evaluate(() => window.__editor.store.project.overlays.filter((o) => o.caption).length)) === caps.length)
+      // subtitles file
+      const srt = path.join(outDir, 'transcript-test.srt')
+      await app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }) }, srt)
+      await editor.selectOption('#tr-save', 'srt')
+      for (let i = 0; i < 40 && !fs.existsSync(srt); i++) await sleep(250)
+      const text = fs.existsSync(srt) ? fs.readFileSync(srt, 'utf8') : ''
+      check('Transcript: "Save as… Subtitles (.srt)" writes a subtitle file with times and the corrected words', /^1\r?\n\d\d:\d\d:\d\d,\d{3} --> \d\d:\d\d:\d\d,\d{3}\r?\nEdited words here/.test(text), text.slice(0, 120))
+      const vtt = path.join(outDir, 'transcript-test.vtt')
+      await app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }) }, vtt)
+      await editor.selectOption('#tr-save', 'vtt')
+      for (let i = 0; i < 40 && !fs.existsSync(vtt); i++) await sleep(250)
+      check('Transcript: and as web subtitles (.vtt) it starts with WEBVTT', fs.existsSync(vtt) && /^WEBVTT/.test(fs.readFileSync(vtt, 'utf8')))
+      // the piece's own settings lead to it
+      await editor.click('.blk.music-blk')
+      await editor.waitForSelector('#piece-tr-fold', { timeout: 5000 })
+      await editor.click('#piece-tr-fold')
+      check('Transcript: the settings of a sound say it is done and open the Transcript tool', /Open the transcript/.test(await editor.textContent('#prop-transcribe')))
+      // a video with captions can be saved
+      const out = await save(app, editor, 'Transcript video')
+      check('Transcript: a video with captions can be saved', fs.existsSync(out) && fs.statSync(out).size > 10000, out)
     }
 
     // 8) Discard deletes the recording and leaves nothing to review

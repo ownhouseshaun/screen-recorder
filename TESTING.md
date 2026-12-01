@@ -56,6 +56,15 @@ If anything fails, send a screenshot plus the newest file from the logs folder. 
 - [ ] **Saved projects:** save a video and press Finish. The home panel shows **Saved projects** with your video's name, date, length, size and a small picture. **Open** shows every cut, comment, sound, effect and the file name as you left them. Save again: the same project is updated (no copy). Close the editor without saving: it is still listed. Trash → *Delete project* removes it and its files (the videos you saved stay). With *Settings → Saving → Keep my recordings* off, nothing is kept after you finish.
 - [ ] **A recording you never saved** still waits under *Waiting for review*: restart the app, press *Review & save*, and your edit is still there.
 
+## Transcript
+
+- [ ] **First use:** open the **Transcript** tool (left). *Speech model* says *Not downloaded* (about 148 MB). Press **Transcribe** next to the microphone (or any sound). A bar shows the download, then *Listening… N%*. Next time there is no download.
+- [ ] **Lines:** each line has a time. Clicking a time jumps the video there; the line being spoken is highlighted while playing. Click the words, change them, press Enter: the new words stay (Esc undoes). Cut or move the piece: the words follow it.
+- [ ] **Captions:** *Add as captions* puts the lines on the picture near the bottom, each while it is spoken. Save the video and play it: the captions are in it. *Update captions* replaces them (your own comments stay); *Remove captions* takes them away.
+- [ ] **Files:** *Save as…* → *Subtitles (.srt)* → open the file in a player next to the saved video: the words match the speech. *.txt* is plain text.
+- [ ] **Other languages:** pick the language (or leave *Auto-detect*) and transcribe a recording in it.
+- [ ] **A processor that is too old** (no AVX2) says so plainly instead of crashing.
+
 ## Quality and playback
 
 - [ ] With **Maximum** quality, the saved MP4 plays in **Windows Media Player** / **QuickTime**, on a phone, and in a browser.

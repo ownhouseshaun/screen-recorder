@@ -2,11 +2,17 @@ import { cleanLook, clipLength, DISSOLVE, MAX_FREEZE, MIN_FREEZE, isFloating, is
 import type { Actions } from './actions.ts'
 import { openBrandKit } from './brand.ts'
 import { CARD_STYLES, SYSTEM_FONTS } from './defaults.ts'
+import { audibleMedia, clock, hasCaptions, mediaOfPiece, transcriptLines, type Line } from '../../shared/transcript.ts'
 import { button, foldSection, h, number, range, section, select, toggle } from './dom.ts'
 import { luminance } from './draw.ts'
 import { levelEditor } from './level.ts'
 import { overlayLabel } from './timeline.ts'
 import { fmtTime, type Store, type Tool } from './store.ts'
+
+const LANGUAGES: Array<[string, string]> = [
+  ['auto', 'Auto-detect'], ['en', 'English'], ['af', 'Afrikaans'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['nl', 'Dutch'],
+  ['sw', 'Swahili'], ['ar', 'Arabic'], ['hi', 'Hindi'], ['zh', 'Chinese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['ru', 'Russian'], ['tr', 'Turkish'], ['pl', 'Polish'], ['uk', 'Ukrainian']
+]
 
 const PRESET_COLORS = ['#ffffff', '#111827', '#fde047', '#ef4444', '#3b82f6', '#22c55e']
 
@@ -16,6 +22,7 @@ const TOOLS: Array<{ id: Tool; label: string; icon: string }> = [
   { id: 'media', label: 'Media', icon: 'M3 6h18v12H3zM10 9v6l5-3z' },
   { id: 'music', label: 'Audio', icon: 'M9 18V6l10-2v12M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zM19 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z' },
   { id: 'titles', label: 'Titles', icon: 'M5 6h14M12 6v13M9 19h6' },
+  { id: 'transcript', label: 'Transcript', icon: 'M5 4h14v16H5zM8 9h8M8 13h8M8 17h5' },
   { id: 'cut', label: 'Cut', icon: 'M6 6l12 12M6 18L18 6M6 6a2.5 2.5 0 1 0 0 .01M6 18a2.5 2.5 0 1 0 0 .01' },
   { id: 'crop', label: 'Crop', icon: 'M7 3v14h14M3 7h14v14' }
 ]
@@ -45,6 +52,8 @@ export class Panels {
       els.rail.append(b)
     }
     store.on((what) => {
+      if (what === 'playhead' && store.tool === 'transcript') this.markLine()
+      if (what === 'tool' && store.tool === 'transcript') void actions.refreshSpeech()
       if (what === 'tool') this.renderRail()
       if (what === 'tool' || what === 'media' || what === 'brand') this.renderDrawer()
       if (what === 'selection' || what === 'media' || what === 'brand') this.renderProps(true)
@@ -53,6 +62,7 @@ export class Panels {
         this.renderProps(false)
       }
     })
+    actions.onJob = () => this.paintJob()
     this.renderRail()
     this.renderDrawer()
     this.renderProps(true)
@@ -156,6 +166,9 @@ export class Panels {
           h('div', { class: 'tiles' }, ...CARD_STYLES.map((c) => this.tile(`add-title-${c.id}`, c.label, h('span', { class: `prev-card ${c.id}`, text: 'Title' }), () => a.addTitle(c.id), c.id === 'brand' ? 'Brand' : undefined)))
         )
         break
+      case 'transcript':
+        kids.push(...this.transcriptDrawer())
+        break
       case 'cut':
         kids.push(
           heading('Cut'),
@@ -171,6 +184,132 @@ export class Panels {
         break
     }
     d.replaceChildren(...kids)
+  }
+
+  // ---------- transcript ----------
+
+  private lineData: Line[] = []
+  private lineEls = new Map<string, HTMLElement>()
+
+  /** What a sound file is called in the Transcript tool. */
+  private speechName(media: string): string {
+    if (media === 'recording-mic') return 'Microphone'
+    if (media === 'recording-pc') return 'Computer sound'
+    if (media === 'recording') return 'Recording sound'
+    if (media === 'camera') return 'Face camera voice'
+    return this.store.media.get(media)?.name ?? media
+  }
+
+  /** In the settings of a piece (or sound) that has speech: a way into the Transcript tool for it (folded away to start with). */
+  private transcribeSection(media: string): HTMLElement {
+    const a = this.actions
+    const done = !!this.store.project.transcripts?.[media]
+    const busy = a.job?.media === media
+    return foldSection('piece-tr', 'Transcript', busy ? 'Working…' : done ? 'Done' : 'Not yet', false,
+      button(done ? 'Open the transcript' : 'Transcribe this sound', () => {
+        this.store.setTool('transcript')
+        if (!done) void a.transcribe(media)
+      }, done ? 'ghost small' : 'primary small', { id: 'prop-transcribe', disabled: busy, title: 'Write down the words spoken in this sound (on this computer)' }),
+      h('span', { class: 'tip', text: 'Opens the Transcript tool. Works for any piece or sound that has speech.' })).root
+  }
+
+  /** Moves the progress bar (and its words) without redrawing the whole panel. */
+  private paintJob(): void {
+    const j = this.actions.job
+    const bar = this.els.drawer.querySelector<HTMLElement>('#tr-bar i')
+    const label = this.els.drawer.querySelector<HTMLElement>('#tr-job-label')
+    if (!j || !bar || !label) return
+    bar.style.width = `${j.percent}%`
+    label.textContent = j.phase === 'model' ? `Downloading the speech model… ${j.percent}%` : j.phase === 'audio' ? 'Getting the sound ready…' : `Listening… ${j.percent}%`
+  }
+
+  /** The line being spoken at the playhead is marked, and kept in view while playing. */
+  private markLine(): void {
+    const t = this.store.playhead
+    let now: string | null = null
+    for (const l of this.lineData) if (t >= l.start - 0.02 && t < l.end) now = l.id
+    for (const [id, el] of this.lineEls) {
+      const on = id === now
+      if (el.classList.contains('now') !== on) {
+        el.classList.toggle('now', on)
+        if (on && this.store.playing && !el.contains(document.activeElement)) el.scrollIntoView({ block: 'nearest' })
+      }
+    }
+  }
+
+  private transcriptDrawer(): HTMLElement[] {
+    const s = this.store
+    const a = this.actions
+    const p = s.project
+    const sp = a.speech
+    const job = a.job
+    const lines = transcriptLines(p)
+    const mb = sp ? Math.round(sp.modelBytes / 1e6) : 148
+    const progress = (id: string): HTMLElement =>
+      h('div', { class: 'tr-job', id }, h('div', { class: 'tr-job-row' }, h('span', { id: 'tr-job-label', text: 'Starting…' }), button('Stop', () => a.cancelTranscribe(), 'ghost small', { id: 'tr-stop' })), h('div', { class: 'bar', id: 'tr-bar' }, h('i', { style: `width:${job?.percent ?? 0}%` })))
+
+    // the speech model: one download, then kept on this computer
+    const modelSummary = !sp ? 'Checking…' : !sp.engine ? 'Not in this build' : sp.model ? 'Ready' : 'Not downloaded'
+    const model = foldSection('tr-model', 'Speech model', modelSummary, !sp?.model,
+      h('p', { class: 'tip', text: !sp ? 'Checking…' : !sp.engine ? 'This copy of Screen Snap doesn’t include speech recognition.' : sp.model
+        ? `${sp.modelName}, ${mb} MB. It is on this computer, so transcribing works without the internet.`
+        : `${sp.modelName}, ${mb} MB. It is downloaded once, the first time you transcribe, then kept on this computer.` }),
+      ...(job && job.phase === 'model' ? [progress('tr-model-job')] : []))
+
+    // what has sound, and a button for each
+    const sources = audibleMedia(p)
+    const have = (m: string): boolean => !!p.transcripts?.[m]
+    const rows = sources.map(({ media }) => {
+      const info = s.media.get(media)
+      const running = job?.media === media
+      return h('div', { class: 'src', id: `tr-src-${media}`, 'data-media': media },
+        h('div', { class: 'n' }, h('b', { text: this.speechName(media) }), h('span', { text: `${info?.duration ? `${clock(info.duration)} · ` : ''}${have(media) ? `${p.transcripts![media].segments.length} lines ✓` : 'not transcribed'}` })),
+        ...(have(media) && !running ? [button('✕', () => a.removeTranscript(media), 'ghost small', { title: 'Delete this transcript', 'aria-label': `Delete the transcript of ${this.speechName(media)}`, 'data-act': 'delete' })] : []),
+        button(running ? 'Working…' : have(media) ? 'Redo' : 'Transcribe', () => void a.transcribe(media), have(media) ? 'ghost small' : 'primary small', { 'data-act': 'transcribe', disabled: !!job || (sp ? !sp.engine : true) }))
+    })
+    const lang = select(LANGUAGES, a.transcribeLanguage, (v) => { a.transcribeLanguage = v }, 'tr-language')
+    const sourcesFold = foldSection('tr-sources', 'What to transcribe', `${sources.length} with sound`, true,
+      ...(rows.length ? rows : [h('p', { class: 'tip', text: 'Nothing in the video has sound yet.' })]),
+      h('div', { class: 'tr-lang' }, h('span', { class: 'muted', text: 'Language' }), lang),
+      ...(job && job.phase !== 'model' ? [progress('tr-job')] : []))
+
+    // the words, as they fall in the finished video
+    this.lineData = lines
+    this.lineEls = new Map()
+    const list = h('div', { class: 'tr-lines', id: 'tr-lines' })
+    for (const l of lines) {
+      const text = h('span', { class: 'ln-text', contenteditable: 'plaintext-only', spellcheck: 'false', text: l.text })
+      let before = l.text
+      text.addEventListener('focus', () => { before = text.textContent ?? l.text })
+      text.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); text.blur() }
+        if (e.key === 'Escape') { text.textContent = before; text.blur() }
+        e.stopPropagation()
+      })
+      text.addEventListener('blur', () => {
+        const now = (text.textContent ?? '').replace(/\s+/g, ' ').trim()
+        if (now !== l.text) a.setLine(l.media, l.segment, now)
+      })
+      const row = h('div', { class: 'ln', 'data-id': l.id }, h('time', { text: clock(l.start), title: 'Jump here', onClick: () => { s.setPlaying(false); s.seek(l.start) } }), text)
+      this.lineEls.set(l.id, row)
+      list.append(row)
+    }
+    const caps = hasCaptions(p)
+    const save = select([['', 'Save as…'], ['txt', 'Text (.txt)'], ['srt', 'Subtitles (.srt)'], ['vtt', 'Subtitles (.vtt)']], '', (v) => {
+      if (v) void a.saveTranscript(v as 'txt' | 'srt' | 'vtt')
+      save.value = ''
+    }, 'tr-save')
+    const linesFold = foldSection('tr-lines', 'Transcript', `${lines.length} line${lines.length === 1 ? '' : 's'}`, true,
+      ...(lines.length
+        ? [list, h('p', { class: 'tip', text: 'Click a time to jump there. Click the words to correct them (Enter to keep, Esc to undo).' })]
+        : [h('p', { class: 'tip', text: 'Nothing yet: press Transcribe on a sound above and the words appear here.' })]),
+      h('div', { class: 'tr-actions' },
+        button(caps ? 'Update captions' : 'Add as captions', () => a.addCaptions(), 'primary small', { id: 'tr-captions', disabled: !lines.length, title: 'Put the words on the picture as captions (comments you can still move and change)' }),
+        ...(caps ? [button('Remove captions', () => a.removeCaptions(), 'ghost small', { id: 'tr-captions-off' })] : []),
+        save))
+    save.disabled = !lines.length
+    requestAnimationFrame(() => this.markLine())
+    return [h('h2', { class: 'drawer-title', text: 'Transcript' }), h('p', { class: 'tip', text: 'Turns the words in your video into text, on this computer. Nothing is uploaded.' }), model.root, sourcesFold.root, linesFold.root]
   }
 
   private cropControls(): HTMLElement {
@@ -521,6 +660,8 @@ export class Panels {
       } else out.push(h('p', { class: 'tip', text: 'This camera recording has no sound of its own.' }))
     }
     if (c.kind !== 'image' && c.hasAudio) {
+      const media = mediaOfPiece(s.project, c.id)
+      if (media) out.push(this.transcribeSection(media))
       out.push(
         h('div', { class: 'psec actions' },
           button('Separate the sound', () => this.actions.detach(c.id), 'ghost', { id: 'prop-detach', title: 'Take the sound off this piece so you can move, cut, turn down or save it on its own' }))
@@ -590,6 +731,7 @@ export class Panels {
         button('Split at playhead', () => this.actions.split(), 'ghost', { id: 'prop-sound-split' }),
         button('Duplicate', () => this.actions.duplicate(), 'ghost', { id: 'prop-sound-duplicate' }),
         button('Remove', () => this.actions.removeSound(m.id), 'danger-ghost', { id: 'prop-music-remove' })),
+      ...(mediaOfPiece(s.project, m.id) ? [this.transcribeSection(mediaOfPiece(s.project, m.id)!)] : []),
       h('div', { class: 'psec actions' }, button('Save this sound…', () => void this.actions.saveAsset('audio', m.id), 'ghost', { id: 'prop-sound-save' }))
     ]
   }

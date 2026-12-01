@@ -1,4 +1,5 @@
 import type { Project } from './project.ts'
+import type { Segment } from './transcript.ts'
 import type { UpdateStatus } from './updates.ts'
 import type {
   AudioLevels, Brand, BrandFont, CameraInfo, Capabilities, EditorSource, MediaInfo, MicInfo, PreviewRequest, ProjectEntry, RecordingStatus, Rect, SaveRequest, Settings, ShotCopyRequest,
@@ -71,6 +72,14 @@ export interface EditorApi {
   saveAsset(spec: AssetSave): Promise<{ path?: string; error?: string }>
   /** Saves the edit so far next to the recording (called as the person works), so the recording can be opened again later. */
   saveProject(req: { project: Project; fileName: string }): Promise<boolean>
+  /** Is speech recognition part of this build, and is its model on this computer? */
+  transcribeStatus(): Promise<{ engine: boolean; model: boolean; modelBytes: number; modelName: string } | null>
+  /** Writes down the speech in one sound file ('recording', 'recording-mic', 'camera', or an added file); downloads the model first when needed. */
+  transcribe(spec: { media: string; language: string }): Promise<{ ok: true; language: string; segments: Segment[] } | { ok: false; error: string }>
+  cancelTranscribe(): Promise<void>
+  onTranscribeProgress(cb: (p: { phase: 'model' | 'audio' | 'speech'; percent: number }) => void): () => void
+  /** Saves a transcript as text or subtitles, asking where. */
+  saveText(spec: { name: string; ext: 'txt' | 'srt' | 'vtt'; content: string }): Promise<{ path?: string }>
   /** A picture of one moment of a video (`time` seconds into the file; the recording's crop is applied), registered like an added picture. */
   grabFrame(spec: { media: string; time: number; crop: Rect | null }): Promise<MediaInfo | { error: string }>
   /** The real location of a dropped file. */

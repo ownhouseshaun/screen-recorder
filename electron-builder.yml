@@ -7,10 +7,19 @@ files:
   - out/**
   - resources/**
   - '!resources/mac/mac-helper'
+  # the speech engine is a program of its own, shipped next to the app (see extraResources)
+  - '!resources/whisper/**'
   - package.json
 asarUnpack:
   - node_modules/ffmpeg-static/**
 afterPack: scripts/after-pack.cjs
+# The speech engine (whisper.cpp, built by the build workflow for each system) goes next to the app, not inside its archive.
+extraResources:
+  - from: resources/whisper/${os}
+    to: whisper
+    filter:
+      - '**/*'
+      - '!.gitkeep'
 
 win:
   icon: resources/icon.png

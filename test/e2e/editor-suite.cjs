@@ -124,7 +124,7 @@ async function editorSuite(c) {
   }
 
   // ---- the screen ----
-  check(`${tag}: has the seven tools on the left`, (await editor.locator('.rail-btn').count()) === 7, (await editor.locator('.rail-btn').allTextContents()).join(', '))
+  check(`${tag}: has the eight tools on the left`, (await editor.locator('.rail-btn').count()) === 8, (await editor.locator('.rail-btn').allTextContents()).join(', '))
   check(`${tag}: the timeline has Video, Comments and Audio rows`, /Video/.test(await editor.textContent('#label-video')) && /Comments/.test(await editor.textContent('#label-over')) && /Audio/.test(await editor.textContent('#label-music')))
   check(`${tag}: the preview shows the picture`, (await editor.locator('#layers video').count()) >= 1 && (await editor.locator('#frame').boundingBox()).width > 100)
   const start = await state()

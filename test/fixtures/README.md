@@ -1,0 +1,1 @@
+`jfk.wav`: eleven seconds of President Kennedy's 1961 inaugural address ("And so, my fellow Americans: ask not what your country can do for you…"), 16 kHz mono. It is in the public domain and comes from the sample files of whisper.cpp (MIT licence). The Windows end-to-end test transcribes it with the real speech engine.

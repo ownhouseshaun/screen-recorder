@@ -8,6 +8,15 @@ const editor: EditorApi = {
   pickMedia: (kind) => ipcRenderer.invoke('editor:pick-media', kind),
   addMedia: (paths, kind) => ipcRenderer.invoke('editor:add-media', paths, kind),
   saveAsset: (spec) => ipcRenderer.invoke('editor:save-asset', spec),
+  transcribeStatus: () => ipcRenderer.invoke('editor:transcribe-status'),
+  transcribe: (spec) => ipcRenderer.invoke('editor:transcribe', spec),
+  cancelTranscribe: () => ipcRenderer.invoke('editor:transcribe-cancel'),
+  onTranscribeProgress: (cb) => {
+    const listener = (_e: IpcRendererEvent, p: { phase: 'model' | 'audio' | 'speech'; percent: number }): void => cb(p)
+    ipcRenderer.on('editor:transcribe-progress', listener)
+    return () => ipcRenderer.removeListener('editor:transcribe-progress', listener)
+  },
+  saveText: (spec) => ipcRenderer.invoke('editor:save-text', spec),
   saveProject: (req) => ipcRenderer.invoke('editor:save-project', req),
   grabFrame: (spec) => ipcRenderer.invoke('editor:grab-frame', spec),
   pathFor: (file) => webUtils.getPathForFile(file),

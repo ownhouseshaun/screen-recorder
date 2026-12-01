@@ -5,3 +5,7 @@ build/
 resources/mac/mac-helper
 *.log
 test-results/
+
+# the speech engine is built by the build workflow and shipped inside the app
+resources/whisper/*/*
+!resources/whisper/*/.gitkeep

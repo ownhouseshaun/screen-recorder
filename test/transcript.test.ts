@@ -119,3 +119,33 @@ test('captions go on the picture as comments, replace earlier captions, and leav
   // each caption shows while its words are spoken
   assert.deepEqual(captionOverlays(transcriptLines(p)).map((o) => [o.start, o.end]), [[2, 4], [6, 8], [12, 14]])
 })
+
+// ---------- what the speech program writes ----------
+
+import { explainExit, parseWhisper } from '../src/shared/whisper.ts'
+
+test('the speech program\'s JSON becomes segments (times in milliseconds), without sound tags or empty lines', () => {
+  const json = JSON.stringify({
+    systeminfo: 'x', model: { type: 'base' }, params: { language: 'auto' }, result: { language: 'en' },
+    transcription: [
+      { timestamps: { from: '00:00:00,000', to: '00:00:03,480' }, offsets: { from: 0, to: 3480 }, text: ' And so, my fellow Americans:' },
+      { timestamps: { from: '00:00:03,480', to: '00:00:05,000' }, offsets: { from: 3480, to: 5000 }, text: ' [BLANK_AUDIO]' },
+      { timestamps: { from: '00:00:05,000', to: '00:00:05,000' }, offsets: { from: 5000, to: 5000 }, text: '   ' },
+      { timestamps: { from: '00:00:05,000', to: '00:00:06,000' }, offsets: { from: 5000, to: 6000 }, text: ' (music)' },
+      { timestamps: { from: '00:00:06,000', to: '00:00:11,000' }, offsets: { from: 6000, to: 11000 }, text: ' ask what you can do\nfor your country.' }
+    ]
+  })
+  const r = parseWhisper(json)
+  assert.equal(r.language, 'en')
+  assert.deepEqual(r.segments.map((s) => [s.start, s.end, s.text]), [[0, 3.48, 'And so, my fellow Americans:'], [6, 11, 'ask what you can do for your country.']])
+  assert.equal(new Set(r.segments.map((s) => s.id)).size, 2)
+  assert.deepEqual(parseWhisper('{}').segments, [])
+  assert.throws(() => parseWhisper('not json'))
+})
+
+test('a failed run is explained in plain words', () => {
+  assert.match(explainExit(3221225501, null, ''), /processor is too old/)
+  assert.match(explainExit(null, 'SIGILL', ''), /processor is too old/)
+  assert.match(explainExit(3221225781, null, ''), /missing/)
+  assert.match(explainExit(1, null, 'something\nwhisper_init: failed to load model\n'), /\(code 1\): whisper_init: failed to load model/)
+})
