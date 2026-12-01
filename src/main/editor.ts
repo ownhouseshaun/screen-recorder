@@ -186,8 +186,15 @@ export class EditorController {
     })
     this.win.setContentProtection(true)
     this.win.once('ready-to-show', () => {
-      this.win?.show()
-      this.win?.focus()
+      const w = this.win
+      if (w) {
+        // If the window was previously dragged above the top of the work area, bring it back down.
+        const b = w.getBounds()
+        const wa = screen.getDisplayMatching(b).workArea
+        if (b.y < wa.y) w.setPosition(b.x, wa.y)
+        w.show()
+        w.focus()
+      }
     })
     this.win.on('close', (e) => {
       if (this.exportProc) e.preventDefault()
