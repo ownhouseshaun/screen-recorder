@@ -2068,14 +2068,14 @@ button.accent {
   gap: 8px;
 }
 
-.bar {
+.tr-progress {
   height: 8px;
   border-radius: 99px;
   background: var(--bg);
   overflow: hidden;
 }
 
-.bar i {
+.tr-progress i {
   display: block;
   height: 100%;
   background: var(--accent);

@@ -246,7 +246,7 @@ export class Panels {
     const lines = transcriptLines(p)
     const mb = sp ? Math.round(sp.modelBytes / 1e6) : 148
     const progress = (id: string): HTMLElement =>
-      h('div', { class: 'tr-job', id }, h('div', { class: 'tr-job-row' }, h('span', { id: 'tr-job-label', text: 'Starting…' }), button('Stop', () => a.cancelTranscribe(), 'ghost small', { id: 'tr-stop' })), h('div', { class: 'bar', id: 'tr-bar' }, h('i', { style: `width:${job?.percent ?? 0}%` })))
+      h('div', { class: 'tr-job', id }, h('div', { class: 'tr-job-row' }, h('span', { id: 'tr-job-label', text: 'Starting…' }), button('Stop', () => a.cancelTranscribe(), 'ghost small', { id: 'tr-stop' })), h('div', { class: 'tr-progress', id: 'tr-bar' }, h('i', { style: `width:${job?.percent ?? 0}%` })))
 
     // the speech model: one download, then kept on this computer
     const modelSummary = !sp ? 'Checking…' : !sp.engine ? 'Not in this build' : sp.model ? 'Ready' : 'Not downloaded'
