@@ -842,7 +842,8 @@ select {
 .drawer-body.scroll {
   position: relative;
   border-top: 0;
-  max-height: 240px;
+  /* the script lowers this further on a short screen, so the whole panel fits (see the resize observer in main.ts) */
+  max-height: 200px;
   overflow-y: auto;
   padding-top: 0;
   scrollbar-width: thin;

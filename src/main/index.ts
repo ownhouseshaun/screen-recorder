@@ -1062,9 +1062,13 @@ function registerIpc(): void {
   ipcMain.handle('projects:delete', (_e, id: string) => deleteProject(id))
   ipcMain.handle('window:fit', (e, height: number) => {
     if (!mainWindow || e.sender !== mainWindow.webContents || !Number.isFinite(height)) return
-    // Grow/shrink with the content (e.g. when Settings opens), but never past the screen.
+    // Grow/shrink with the content (e.g. when Settings opens), but stay comfortably inside the screen (the panel scrolls when there is more).
     const area = screen.getDisplayMatching(mainWindow.getBounds()).workArea
-    mainWindow.setContentSize(PANEL_WIDTH, Math.round(Math.min(Math.max(height, 320), area.height - 40)))
+    mainWindow.setContentSize(PANEL_WIDTH, Math.round(Math.min(Math.max(height, 320), Math.floor(area.height * 0.86))))
+    // and if it grew past the bottom of the screen (or sits above the top), move it back into view
+    const b = mainWindow.getBounds()
+    const y = Math.min(Math.max(b.y, area.y), Math.max(area.y, area.y + area.height - b.height))
+    if (y !== b.y) mainWindow.setPosition(b.x, y)
   })
   ipcMain.handle('camera:list', () => audio.listCameras())
   ipcMain.handle('audio:test', async (_e, on: boolean) => {

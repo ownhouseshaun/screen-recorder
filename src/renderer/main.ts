@@ -695,6 +695,10 @@ function bind(): void {
   // Size the window to its content, so it's compact with Settings closed and grows when opened.
   let last = 0
   new ResizeObserver(() => {
+    // The settings list takes what room is left under everything else, so the panel stays comfortably inside the screen.
+    const room = Math.floor(window.screen.availHeight * 0.86) - (el.app.getBoundingClientRect().height - el.settingsBody.getBoundingClientRect().height)
+    const want = `${Math.max(120, Math.min(200, Math.floor(room)))}px`
+    if (el.settingsBody.style.maxHeight !== want) el.settingsBody.style.maxHeight = want
     const h = Math.ceil(el.app.getBoundingClientRect().height)
     if (h !== last) {
       last = h
@@ -773,7 +777,7 @@ function showHint(text: string): void {
 async function init(): Promise<void> {
   bind()
   setSettingsOpen(prefGet('settingsOpen') === '1')
-  setProjectsOpen(prefGet('projectsOpen') !== '0')
+  setProjectsOpen(prefGet('projectsOpen') === '1')
   el.projectsFold.addEventListener('click', () => setProjectsOpen(el.projectsBody.hidden))
   tab = prefGet('tab') === 'shot' ? 'shot' : 'record'
   settings = await api.getSettings()

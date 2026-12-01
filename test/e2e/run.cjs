@@ -631,10 +631,11 @@ async function save(app, editor, name) {
       const m = await main.evaluate(() => {
         const b = document.getElementById('settings-body')
         return { clientH: b.clientHeight, scrollH: b.scrollHeight, app: Math.ceil(document.getElementById('app').getBoundingClientRect().height),
-          fadeHidden: document.getElementById('fade').classList.contains('hide'), win: window.innerHeight }
+          fadeHidden: document.getElementById('fade').classList.contains('hide'), win: window.innerHeight, avail: window.screen.availHeight }
       })
       check('Settings: scroll inside a fixed-height area instead of growing the window', m.scrollH > m.clientH + 100 && m.clientH <= 250, JSON.stringify(m))
       check('Settings open: the whole window stays compact (≤ 740 px)', m.app <= 740, `${m.app}px`)
+      check('Settings open: the window leaves room on the screen (at most 87% of its usable height)', m.win <= Math.ceil(m.avail * 0.87) + 2, `${m.win}px of ${m.avail}px`)
       check('Settings: "scroll for more" shows while there is more below', !m.fadeHidden)
       await shot(main, 'panel-settings-open')
       await main.click('#jump button[data-target=g-keys]')
@@ -1160,6 +1161,8 @@ async function save(app, editor, name) {
       const st = await main.evaluate(() => window.api.getStatus())
       check('Projects: a kept recording is no longer "waiting for review"', !st.pending, String(st.pending))
       await main.waitForSelector('#projects:not([hidden])', { timeout: 10000 }).catch(() => undefined)
+      check('Projects: the card starts folded away to save room, with the number of projects showing', (await main.getAttribute('#projects-fold', 'aria-expanded')) === 'false' && (await main.textContent('#projects-count')).trim() === '1')
+      await main.click('#projects-fold')
       const rows = await main.evaluate(() => [...document.querySelectorAll('#project-list .prow')].map((r) => r.querySelector('b').textContent + ' | ' + r.querySelector('span').textContent))
       check('Projects: the home panel lists it by name, with its date, length and size', rows.length === 1 && /My project/.test(rows[0]) && /MB|GB/.test(rows[0]) && /\d:\d\d/.test(rows[0]), rows.join(' / '))
       // the list shows at once; the small picture is made a moment later and arrives by itself
