@@ -48,8 +48,8 @@ input:focus-visible {
 .app {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
+  gap: 8px;
+  padding: 10px 12px;
 }
 
 /* ---------- header ---------- */
@@ -318,21 +318,21 @@ select {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 18px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
 }
 
 .idle-view {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
 }
 
 .record-btn {
-  width: 64px;
-  height: 64px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   border: 3px solid var(--border);
   background: var(--surface-2);
@@ -357,8 +357,8 @@ select {
 }
 
 .record-btn .dot {
-  width: 26px;
-  height: 26px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: var(--accent);
 }
@@ -377,8 +377,8 @@ select {
 .quick {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-top: 16px;
+  gap: 8px;
+  padding-top: 10px;
   border-top: 1px solid var(--border);
 }
 
@@ -393,7 +393,7 @@ select {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 8px 8px;
+  padding: 6px 8px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface-2);
