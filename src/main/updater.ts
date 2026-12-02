@@ -9,7 +9,7 @@ import { showUpdatingWindow } from './updating-window.ts'
 const LOCAL_FEED = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/
 /** The tests can also read the "newer build" from one fixed GitHub release (to try GitHub's real download links). */
 const TEST_FEED = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/download\/update-test\/?$/
-const FIRST_CHECK_MS = 20_000
+const FIRST_CHECK_MS = 5_000
 const CHECK_EVERY_MS = 60 * 60 * 1000
 /** Coming back to the window looks again if the last look was longer ago than this. */
 const STALE_AFTER_MS = 15 * 60 * 1000
