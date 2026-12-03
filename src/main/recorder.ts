@@ -33,6 +33,10 @@ const BACKEND_LABELS: Record<Attempt['backend'], string> = {
 const FIRST_FRAME_TIMEOUT_MS = 10000
 const STOP_TIMEOUT_MS = 20000
 const STOP_RETRY_MS = 5000
+/** How many times we'll auto-restart a capture that crashes mid-recording. */
+const MAX_AUTO_RESTARTS = 5
+/** Don't restart more often than this — prevents tight crash loops. */
+const MIN_RESTART_INTERVAL_MS = 3000
 
 export class Recorder extends EventEmitter {
   private proc: ChildProcess | null = null
@@ -56,6 +60,8 @@ export class Recorder extends EventEmitter {
   private transition: Promise<void> | null = null
   private resumeWarning: string | undefined
   private stopping: Promise<void> | null = null
+  private autoRestartCount = 0
+  private lastAutoRestart = 0
   private log: WriteStream | null = null
   private logPath = ''
   private stderrTail = ''
@@ -91,6 +97,8 @@ export class Recorder extends EventEmitter {
     this.pieceCount = 0
     this.doneSeconds = this.doneBytes = this.doneDropped = 0
     this.resumeWarning = undefined
+    this.autoRestartCount = 0
+    this.lastAutoRestart = 0
 
     const errors: string[] = []
     for (const attempt of attempts) {
@@ -175,7 +183,30 @@ export class Recorder extends EventEmitter {
         })
         this.ticker = setInterval(() => this.update({ elapsed: this.doneSeconds + (Date.now() - this.startedAt) / 1000 }), 500)
         proc.once('exit', () => {
-          if (!this.stopping && !this.pausing) this.stopping = this.finish(`Recording stopped unexpectedly: ${stderrTail.trim().split(/\r?\n/).pop() ?? ''}`)
+          if (this.stopping || this.pausing) return
+          const now = Date.now()
+          const canRestart =
+            this.attempt &&
+            this.autoRestartCount < MAX_AUTO_RESTARTS &&
+            now - this.lastAutoRestart > MIN_RESTART_INTERVAL_MS
+          if (canRestart) {
+            // Capture crashed mid-recording (e.g. gdigrab "error 5" access denied). Auto-restart it
+            // so the person gets the full recording as joined pieces instead of a cut-short file.
+            this.autoRestartCount++
+            this.lastAutoRestart = now
+            if (this.ticker) clearInterval(this.ticker)
+            this.ticker = null
+            this.doneSeconds += (now - this.startedAt) / 1000
+            this.doneBytes = this.status.bytes
+            this.doneDropped = this.status.droppedFrames
+            this.proc = null
+            this.log?.write(`\n# capture crashed — auto-restarting (${this.autoRestartCount}/${MAX_AUTO_RESTARTS})\n`)
+            this.doResume(this.attempt!).catch(() => {
+              this.stopping = this.finish('Could not restart screen capture after it was interrupted.')
+            })
+          } else {
+            this.stopping = this.finish(`Recording stopped unexpectedly: ${stderrTail.trim().split(/\r?\n/).pop() ?? ''}`)
+          }
         })
         resolve()
       }
