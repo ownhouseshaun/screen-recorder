@@ -753,17 +753,23 @@ function windowsAttempts(base: Omit<Attempt, 'backend' | 'rect'>, s: Settings, d
   const attempts: Attempt[] = []
   if (ddagrab && s.backend !== 'gdigrab') {
     const physical = toPhysical(display.bounds)
+    const ranked = rankOutputs(outputs, physical)
+    const best = ranked[0]
     // Try all DXGI outputs as ddagrab candidates, best coordinate match first. On hybrid-GPU machines
-    // the best-matched adapter/output can fail DDA ("Invalid output duplication argument") while another
-    // adapter's output for the same display succeeds — so we try them all before falling back.
-    for (const { output, score } of rankOutputs(outputs, physical)) {
-      if (score > 200) break // too far away to plausibly be this monitor
-      attempts.push({
-        ...base,
-        backend: 'ddagrab',
-        dda: { adapter: output.adapter, output: output.output },
-        rect: { x: Math.max(0, rect.x - output.left), y: Math.max(0, rect.y - output.top), width: rect.width, height: rect.height }
-      })
+    // (Optimus/Intel+Nvidia) the DXGI factory reports all outputs on adapter 0 (Intel), but DDA for an
+    // external monitor driven by the discrete GPU must go through adapter 1. We brute-force adapters
+    // 0–2 for the best-matched output so the right one is found regardless of DXGI's report.
+    if (best && best.score <= 200) {
+      const ddaRect = { x: Math.max(0, rect.x - best.output.left), y: Math.max(0, rect.y - best.output.top), width: rect.width, height: rect.height }
+      for (let adapter = 0; adapter <= 2; adapter++) {
+        for (let outputIdx = 0; outputIdx <= 1; outputIdx++) {
+          // Prefer the DXGI-reported adapter/output first to avoid unnecessary probing.
+          if (adapter === best.output.adapter && outputIdx === best.output.output) continue
+          attempts.push({ ...base, backend: 'ddagrab', dda: { adapter, output: outputIdx }, rect: ddaRect })
+        }
+      }
+      // Insert the DXGI-reported best match at the front.
+      attempts.unshift({ ...base, backend: 'ddagrab', dda: { adapter: best.output.adapter, output: best.output.output }, rect: ddaRect })
     }
   }
   attempts.push({ ...base, backend: 'gdigrab', rect })

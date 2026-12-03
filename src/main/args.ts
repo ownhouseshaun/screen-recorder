@@ -171,7 +171,7 @@ export function audioEncodeArgs(quality: Quality): string[] {
 export const SWS_FLAGS = 'flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp'
 
 function audioInputArgs(source: string): string[] {
-  return ['-f', 'f32le', '-ar', String(AUDIO_RATE), '-ac', '2', '-thread_queue_size', '4096', '-i', source]
+  return ['-f', 'f32le', '-ar', String(AUDIO_RATE), '-ac', '2', '-thread_queue_size', '16384', '-i', source]
 }
 
 /**
