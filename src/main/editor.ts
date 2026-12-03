@@ -4,7 +4,7 @@ import { copyFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, sep } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
 import { buildCopyArgs, buildProxyArgs, TRACK_NAMES } from './args.ts'
-import { chooseEncoder, ffmpegPath, needsBasicTuning, runFfmpeg } from './ffmpeg.ts'
+import { chooseEncoder, ffmpegPath, needsBasicTuning, runFfmpeg, runFfmpegBinary } from './ffmpeg.ts'
 import { mediaUrl, addedMediaUrl } from './media-protocol.ts'
 import { ProgressParser, parseMediaInfo } from './parse.ts'
 import { cameraFileFor, cameraInfoFor, isKept, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
@@ -264,7 +264,7 @@ export class EditorController {
     if (!file || !existsSync(file)) return { error: 'This recording has already been saved or deleted.' }
     const meta = await probeMedia(file)
     if (!meta) {
-      return { error: 'This recording can’t be opened — it has no video in it (the recording probably failed). You can discard it.' }
+      return { error: "This recording can't be opened -- it has no video in it (the recording probably failed). You can discard it." }
     }
     const name = basename(file)
     const camera = this.loadCamera(file)
@@ -406,7 +406,7 @@ export class EditorController {
     let scratch: string | null = null
     try {
       if (keepsFile && isPlain(project, meta.duration) && !convert) {
-        // Untouched recording: no re-encode, zero quality loss — moved as-is (MP4) or re-wrapped (MKV/MOV).
+        // Untouched recording: no re-encode, zero quality loss -- moved as-is (MP4) or re-wrapped (MKV/MOV).
         // A recording with separate sound tracks is re-wrapped (no re-encode) so the saved file has just the mix, one track.
         if (format === 'mp4' && !this.multiTrack) copyFileSync(file, target)
         else await this.run(buildCopyArgs(file, target, container), meta.duration)
@@ -701,12 +701,17 @@ export class EditorController {
     const dir = mediaDirFor(this.file)
     mkdirSync(dir, { recursive: true })
     const out = join(dir, `freeze-${id}.png`)
-    const vf = [...(crop ? [`crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`] : []), 'format=rgb24'].join(',')
-    await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-i', src, '-ss', String(Math.max(0, spec.time)), '-frames:v', '1', '-vf', vf, out])
-    if (!existsSync(out) || statSync(out).size < 100) return { error: 'Couldn’t take a picture of that moment.' }
-    const { stderr } = await runFfmpeg(['-hide_banner', '-i', out])
+    // select=gte(t,TIME) picks the first frame at or after the target time -- same pipe approach as the working timeline strips
+    const selectF = `select=gte(t\\,${Math.max(0, spec.time).toFixed(3)})`
+    const vf = [selectF, ...(crop ? [`crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`] : []), 'format=rgb24'].join(',')
+    const grabArgs = ['-hide_banner', '-loglevel', 'error', '-i', src, '-an', '-vf', vf, '-frames:v', '1', '-vsync', '0', '-f', 'image2pipe', '-c:v', 'png', '-']
+    const grab = await runFfmpegBinary(grabArgs, 20000)
+    if (!grab.ok || grab.stdout.length < 100) return { error: "Couldn't take a picture of that moment." }
+    writeFileSync(out, grab.stdout)
+    const probeResult = await runFfmpeg(['-hide_banner', '-i', out])
+    const { stderr } = probeResult
     const v = parseMediaInfo(stderr)
-    if (!v) return { error: 'Couldn’t take a picture of that moment.' }
+    if (!v) return { error: "Couldn't take a picture of that moment." }
     const full: MediaInfo = { id, name: `Frame at ${Math.floor(spec.time / 60)}:${String(Math.floor(spec.time % 60)).padStart(2, '0')}.png`, kind: 'image', duration: 0, width: v.width, height: v.height, hasAudio: false, url: addedMediaUrl(id) }
     this.added.set(id, { info: full, path: out })
     return full
