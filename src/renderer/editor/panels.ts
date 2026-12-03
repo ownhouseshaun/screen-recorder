@@ -562,12 +562,12 @@ export class Panels {
     /** The piece as it is now (the panel is not rebuilt while a control in it is being used, so `c` can be a step behind). */
     const live = (): Clip => s.project.clips.find((x) => x.id === c.id) ?? c
     const out: HTMLElement[] = [
-      h('h2', { class: 'props-title', text: c.card ? 'Title card' : c.kind === 'image' ? 'Picture' : c.kind === 'recording' ? 'Screen recording' : c.media === 'camera' ? 'Face camera' : 'Video' }),
+      h('h2', { class: 'props-title', text: c.card ? 'Title card' : c.frozen ? 'Freeze frame' : c.kind === 'image' ? 'Picture' : c.kind === 'recording' ? 'Screen recording' : c.media === 'camera' ? 'Face camera' : 'Video' }),
       h('p', { class: 'muted file-name', text: `${c.name}${track ? ` · ${track.name}` : ''}` })
     ]
     if (c.card) out.push(...this.cardProps(c, c.card))
     if (c.kind === 'image') {
-      out.push(section('Shown for', number(clipLength(c), 0.5, 600, 0.5, (v) => patch({ out: s.snap(v * c.speed) }), 'prop-length')))
+      out.push(section(c.frozen ? 'Hold for' : 'Shown for', number(clipLength(c), 0.5, c.frozen ? 30 : 600, 0.5, (v) => patch({ out: s.snap(v * c.speed) }), 'prop-length')))
     } else {
       out.push(
         section('Speed', range(c.speed, MIN_SPEED, MAX_SPEED, 0.05, (v) => this.actions.setSpeed(Math.round(v * 100) / 100), (v) => `${Number(v.toFixed(2))}×`, 'prop-speed')),

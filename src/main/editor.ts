@@ -702,7 +702,10 @@ export class EditorController {
     mkdirSync(dir, { recursive: true })
     const out = join(dir, `freeze-${id}.png`)
     const vf = [...(crop ? [`crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`] : []), 'format=rgb24'].join(',')
-    await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-ss', String(Math.max(0, spec.time)), '-i', src, '-frames:v', '1', '-vf', vf, out])
+    // Two-pass seek: fast-seek to 2 s before, then decode forward to the exact frame (avoids black frames from keyframe misses)
+    const pre = Math.max(0, spec.time - 2)
+    const fine = spec.time - pre
+    await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-ss', String(pre), '-i', src, '-ss', String(fine), '-frames:v', '1', '-vf', vf, out])
     if (!existsSync(out) || statSync(out).size < 100) return { error: 'Couldn’t take a picture of that moment.' }
     const { stderr } = await runFfmpeg(['-hide_banner', '-i', out])
     const v = parseMediaInfo(stderr)

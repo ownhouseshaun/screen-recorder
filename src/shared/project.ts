@@ -287,6 +287,8 @@ export interface Clip {
   border: boolean
   /** Colour and brightness adjustments (none = as recorded). */
   look?: Look
+  /** True when the clip is a freeze frame still (a snapshot taken from the video at the playhead). */
+  frozen?: boolean
 }
 
 /** Which sounds the screen recording itself holds. */
@@ -788,7 +790,7 @@ export function freezeFrame(p: Project, clipId: string, at: number, still: Still
     .map((x) => (x.start >= at - EPS ? { ...x, start: x.start + len } : x))
   const piece: Clip = {
     ...newClipBase(), id: newId('c'), track: c.track, start: at, kind: 'image', media: still.media, name: still.name, in: 0, out: len, hasAudio: false, volume: 1,
-    width: still.width, height: still.height, box: c.box, border: c.border, shape: c.shape, look: c.look
+    width: still.width, height: still.height, box: c.box, border: c.border, shape: c.shape, look: c.look, frozen: true
   }
   return { project: { ...p, clips: [...clips, piece], sounds, overlays: openGap(p.overlays, at, len) }, select: piece.id }
 }
