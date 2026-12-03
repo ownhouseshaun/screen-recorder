@@ -701,9 +701,10 @@ export class EditorController {
     const dir = mediaDirFor(this.file)
     mkdirSync(dir, { recursive: true })
     const out = join(dir, `freeze-${id}.png`)
-    // select=gte(t,TIME) picks the first frame at or after the target time -- same pipe approach as the working timeline strips
+    // select=gte(t,TIME) picks the first frame at or after the target time -- same pipe approach as the working timeline strips.
+    // scale=iw:ih forces a software pixel format conversion before format=rgb24, needed when the source was hardware-decoded (QSV).
     const selectF = `select=gte(t\\,${Math.max(0, spec.time).toFixed(3)})`
-    const vf = [selectF, ...(crop ? [`crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`] : []), 'format=rgb24'].join(',')
+    const vf = [selectF, ...(crop ? [`crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`] : []), 'scale=iw:ih', 'format=rgb24'].join(',')
     const grabArgs = ['-hide_banner', '-loglevel', 'error', '-i', src, '-an', '-vf', vf, '-frames:v', '1', '-vsync', '0', '-f', 'image2pipe', '-c:v', 'png', '-']
     const grab = await runFfmpegBinary(grabArgs, 20000)
     if (!grab.ok || grab.stdout.length < 100) return { error: "Couldn't take a picture of that moment." }
