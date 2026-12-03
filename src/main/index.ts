@@ -231,7 +231,11 @@ async function deleteProject(id: string): Promise<boolean> {
 }
 
 function openReview(): void {
-  const file = editor.currentFile ?? (recorder.getStatus().pending && resolvePending(recorder.getStatus().pending!))
+  // Always prefer the pending recording (the one that just finished) over whatever the editor
+  // already has open — the button is labelled "Review & save" for the new recording, so it must
+  // open that one even if the editor is currently showing an older project.
+  const pending = recorder.getStatus().pending && resolvePending(recorder.getStatus().pending!)
+  const file = pending ?? editor.currentFile
   if (file) editor.open(file)
 }
 
@@ -1162,8 +1166,9 @@ recorder.on('recorded', async (file: string, info: RecordedInfo) => {
     return
   }
   recorder.update({ pending: basename(file), ...(info.note ? { warning: info.note } : {}) })
-  // Don't yank the editor away from a recording the user is already reviewing; it opens next.
-  if (!editor.isOpen()) editor.open(file)
+  // Always open the editor for the new recording — the person just stopped recording and expects
+  // to review it. If the editor was open with an older project, switch it to the new recording.
+  editor.open(file)
 })
 
 audio.on('levels', (levels) => mainWindow?.webContents.send('audio:levels', levels))
