@@ -123,9 +123,11 @@ export function encoderArgs(encoder: string, quality: Quality, pixelRate: number
       ]
     }
     case 'h264_qsv':
-      return ['-c:v', encoder, '-preset', tuned ? 'slower' : 'medium', '-global_quality', String(q)]
+      // QSV hardware encoders do not benefit from 'slower' — it cuts throughput in half without
+      // improving quality, causing the muxing queue to overflow on 60fps recordings.
+      return ['-c:v', encoder, '-preset', 'medium', '-global_quality', String(q)]
     case 'hevc_qsv':
-      return ['-c:v', encoder, '-preset', tuned ? 'slower' : 'medium', '-global_quality', hevcQ, '-tag:v', 'hvc1']
+      return ['-c:v', encoder, '-preset', 'medium', '-global_quality', hevcQ, '-tag:v', 'hvc1']
     case 'h264_amf':
       return [
         '-c:v', encoder, '-quality', 'quality', '-rc', 'cqp', '-qp_i', String(q), '-qp_p', String(q), '-qp_b', String(q),
