@@ -118,18 +118,24 @@ export function parseDxgiOutputs(stdout: string): DxgiOutput[] {
 
 /** Finds the DXGI output whose desktop rectangle matches a display's physical bounds. */
 export function matchOutput(outputs: DxgiOutput[], physicalBounds: Rect): DxgiOutput | null {
-  let best: DxgiOutput | null = null
-  let bestScore = Infinity
-  for (const o of outputs) {
-    const score =
-      Math.abs(o.left - physicalBounds.x) +
-      Math.abs(o.top - physicalBounds.y) +
-      Math.abs(o.right - o.left - physicalBounds.width) +
-      Math.abs(o.bottom - o.top - physicalBounds.height)
-    if (score < bestScore) {
-      best = o
-      bestScore = score
-    }
-  }
-  return bestScore <= 16 ? best : null
+  const ranked = rankOutputs(outputs, physicalBounds)
+  return ranked.length > 0 && ranked[0].score <= 16 ? ranked[0].output : null
+}
+
+/**
+ * Returns all DXGI outputs sorted by how well their desktop rectangle matches the given bounds.
+ * The best match comes first. Used to build a fallback chain of ddagrab attempts so that hybrid-GPU
+ * machines (where the best-matched adapter/output fails DDA) still find a working combination.
+ */
+export function rankOutputs(outputs: DxgiOutput[], physicalBounds: Rect): Array<{ output: DxgiOutput; score: number }> {
+  return outputs
+    .map((o) => ({
+      output: o,
+      score:
+        Math.abs(o.left - physicalBounds.x) +
+        Math.abs(o.top - physicalBounds.y) +
+        Math.abs(o.right - o.left - physicalBounds.width) +
+        Math.abs(o.bottom - o.top - physicalBounds.height),
+    }))
+    .sort((a, b) => a.score - b.score)
 }

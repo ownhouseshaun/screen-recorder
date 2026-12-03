@@ -6,7 +6,7 @@ import {
 } from 'electron'
 import { buildConcatArgs, buildRemuxArgs, concatList, type AudioInput, type RecordArgsInput } from './args.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
-import { dxgiOutputs, invalidateDxgiOutputs, matchOutput } from './displays.ts'
+import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
 import { EditorController } from './editor.ts'
 import { buildGrabArgs, compareBar } from './barprobe.ts'
 import { availableFormats } from './ffmpeg-codecs.ts'
@@ -751,14 +751,20 @@ async function ensureMacPermissions(s: Settings): Promise<void> {
 
 function windowsAttempts(base: Omit<Attempt, 'backend' | 'rect'>, s: Settings, display: Display, rect: Rect, ddagrab: boolean, outputs: Awaited<ReturnType<typeof dxgiOutputs>>): Attempt[] {
   const attempts: Attempt[] = []
-  const output = ddagrab ? matchOutput(outputs, toPhysical(display.bounds)) : null
-  if (output && s.backend !== 'gdigrab') {
-    attempts.push({
-      ...base,
-      backend: 'ddagrab',
-      dda: { adapter: output.adapter, output: output.output },
-      rect: { x: Math.max(0, rect.x - output.left), y: Math.max(0, rect.y - output.top), width: rect.width, height: rect.height }
-    })
+  if (ddagrab && s.backend !== 'gdigrab') {
+    const physical = toPhysical(display.bounds)
+    // Try all DXGI outputs as ddagrab candidates, best coordinate match first. On hybrid-GPU machines
+    // the best-matched adapter/output can fail DDA ("Invalid output duplication argument") while another
+    // adapter's output for the same display succeeds — so we try them all before falling back.
+    for (const { output, score } of rankOutputs(outputs, physical)) {
+      if (score > 200) break // too far away to plausibly be this monitor
+      attempts.push({
+        ...base,
+        backend: 'ddagrab',
+        dda: { adapter: output.adapter, output: output.output },
+        rect: { x: Math.max(0, rect.x - output.left), y: Math.max(0, rect.y - output.top), width: rect.width, height: rect.height }
+      })
+    }
   }
   attempts.push({ ...base, backend: 'gdigrab', rect })
   if (base.encoder !== 'libx264') attempts.push({ ...base, backend: 'gdigrab', rect, encoder: 'libx264' })
