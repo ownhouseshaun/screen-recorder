@@ -234,8 +234,8 @@ export function buildRecordArgs(o: RecordArgsInput): string[] {
     )
   } else {
     args.push(
-      '-f', 'gdigrab', '-thread_queue_size', '1024', '-framerate', String(o.fps), '-draw_mouse', cursor,
-      '-offset_x', String(o.rect.x), '-offset_y', String(o.rect.y), '-video_size', `${w}x${h}`, '-i', 'desktop'
+      '-f', 'gdigrab', '-thread_queue_size', '8192', '-framerate', String(o.fps), '-draw_mouse', cursor,
+      '-probesize', '50M', '-offset_x', String(o.rect.x), '-offset_y', String(o.rect.y), '-video_size', `${w}x${h}`, '-i', 'desktop'
     )
   }
 
