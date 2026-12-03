@@ -201,9 +201,12 @@ export class Recorder extends EventEmitter {
             this.doneDropped = this.status.droppedFrames
             this.proc = null
             this.log?.write(`\n# capture crashed — auto-restarting (${this.autoRestartCount}/${MAX_AUTO_RESTARTS})\n`)
-            this.doResume(this.attempt!).catch(() => {
+            // Track the restart in this.transition so that stop() waits for it instead of returning
+            // early because proc is null — otherwise hitting Stop during the restart window silently
+            // drops the recording without opening the editor.
+            this.transition = this.doResume(this.attempt!).catch(() => {
               this.stopping = this.finish('Could not restart screen capture after it was interrupted.')
-            })
+            }).finally(() => (this.transition = null))
           } else {
             this.stopping = this.finish(`Recording stopped unexpectedly: ${stderrTail.trim().split(/\r?\n/).pop() ?? ''}`)
           }
