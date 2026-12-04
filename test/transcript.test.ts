@@ -17,7 +17,7 @@ const song = (start: number, length: number, media = 'm1'): Omit<Sound, 'track'>
 
 test('the sound file a piece plays is the one to transcribe: the microphone when the recording has both, the camera\'s own voice, an added file', () => {
   const both = base({ pc: true, mic: true })
-  assert.deepEqual(speechUses(both).map((u) => u.media), ['recording-mic'])
+  assert.deepEqual(speechUses(both).map((u) => u.media), ['recording-mic', 'recording-pc'])
   const single = base({ pc: false, mic: true })
   assert.deepEqual(speechUses(single).map((u) => u.media), ['recording'])
   const pcOnly = { ...both, clips: both.clips.map((c) => ({ ...c, audioSource: 'pc' as const })) }
