@@ -196,7 +196,7 @@ export class Panels {
     if (media === 'recording-mic') return 'Microphone'
     if (media === 'recording-pc') return 'Computer sound'
     if (media === 'recording') return 'Recording sound'
-    if (media === 'camera') return 'Face camera voice'
+    if (media === 'camera') return 'Microphone'
     return this.store.media.get(media)?.name ?? media
   }
 
