@@ -1,5 +1,5 @@
 import {
-  clipLength, clipTrack, newId, RECORDING_MIC, soundOn, tidy,
+  clipLength, clipTrack, newId, RECORDING_MIC, RECORDING_PC, soundOn, tidy,
   type Overlay, type Project, type TextOverlay
 } from './project.ts'
 
@@ -42,16 +42,24 @@ export interface SpeechUse {
   owner: string
 }
 
-/** Which sound file a piece plays, for transcribing: the microphone alone when the recording has both it and the computer sound. */
+/** Which sound files a piece plays, for transcribing. When a recording has both PC and mic tracks, both are offered separately. */
 export function speechUses(p: Project): SpeechUse[] {
   const out: SpeechUse[] = []
   for (const c of p.clips) {
     if (c.kind === 'image' || c.card || !c.hasAudio || !soundOn(p, c.track)) continue
     const t = clipTrack(p, c)
-    let media: string | null = null
-    if (t.mode === 'media' && t.media) media = t.media
-    else if (t.mode === 'own') media = c.kind === 'recording' ? (p.recTracks.pc && p.recTracks.mic ? RECORDING_MIC : 'recording') : c.media
-    if (media) out.push({ media, from: c.in, start: c.start, length: clipLength(c), speed: c.speed, owner: c.id })
+    if (t.mode === 'media' && t.media) {
+      out.push({ media: t.media, from: c.in, start: c.start, length: clipLength(c), speed: c.speed, owner: c.id })
+    } else if (t.mode === 'own') {
+      if (c.kind === 'recording' && p.recTracks.pc && p.recTracks.mic) {
+        // Both PC and mic were recorded — offer each as a separate transcription source.
+        out.push({ media: RECORDING_MIC, from: c.in, start: c.start, length: clipLength(c), speed: c.speed, owner: c.id })
+        out.push({ media: RECORDING_PC, from: c.in, start: c.start, length: clipLength(c), speed: c.speed, owner: c.id })
+      } else {
+        const media = c.kind === 'recording' ? 'recording' : c.media
+        out.push({ media, from: c.in, start: c.start, length: clipLength(c), speed: c.speed, owner: c.id })
+      }
+    }
   }
   for (const s of p.sounds) if (soundOn(p, s.track)) out.push({ media: s.media, from: s.offset, start: s.start, length: s.length, speed: s.speed, owner: s.id })
   return out
