@@ -12,6 +12,7 @@ const http = require('node:http')
 const { editorSuite } = require('./editor-suite.cjs')
 const { aiSettingsSuite } = require('./ai-settings-suite.cjs')
 const { aiVideoSuite } = require('./ai-video-suite.cjs')
+const { aiLookSuite, lookPage, stripes, SECRET } = require('./ai-look-suite.cjs')
 const { aiShotSuite } = require('./ai-shot-suite.cjs')
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -1328,6 +1329,28 @@ async function save(app, editor, name) {
       await main.evaluate(() => { document.getElementById('settings-wrap').hidden || document.getElementById('settings-toggle').click() })
       const { editor } = await record(app, main, 'aivideo', { seconds: 7 })
       await aiVideoSuite({ app, main, editor, check, shot, sleep, info, save: (name) => save(app, editor, name) })
+    }
+
+    // 7e) Ask AI looking at the video
+    if (only('ailook')) {
+      log('--- Ask AI looks at the video ---')
+      await main.evaluate(() => { document.getElementById('settings-wrap').hidden || document.getElementById('settings-toggle').click() })
+      const page = await lookPage(app)
+      let editor
+      try {
+        ({ editor } = await record(app, main, 'ailook', { seconds: 3, during: async () => {
+          await page.scene(2)
+          await sleep(5000)
+          await page.scene(3)
+          await sleep(4000)
+        } }))
+      } finally {
+        await page.close()
+      }
+      const raw = path.join(userData, 'pending', fs.readdirSync(path.join(userData, 'pending')).filter((f) => /^[^.]+\.mp4$/i.test(f)).sort().pop())
+      const plain = stripes(FFMPEG, { file: raw }, [], SECRET)
+      check('AI looking: (before) the address can be read in the recording', Math.max(...plain) > 150, `${path.basename(raw)}: ${Math.max(...plain).toFixed(0)}`)
+      await aiLookSuite({ app, main, editor, check, shot, sleep, info, ffmpeg: FFMPEG, save: (name) => save(app, editor, name) })
     }
 
     // 8) Discard deletes the recording and leaves nothing to review

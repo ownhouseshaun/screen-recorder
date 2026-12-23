@@ -19,6 +19,8 @@ export interface Turn {
   role: 'user' | 'assistant'
   text: string
   image?: Picture
+  /** Several pictures, each with the words that go before it; they come before `text`. */
+  stills?: Array<{ caption: string; picture: Picture }>
 }
 
 export interface Reply {
@@ -52,9 +54,12 @@ export interface Backend {
 }
 
 const TIMEOUT_MS = 120_000
+/** Looking at many pictures takes a service longer. */
+const LOOKING_MS = 300_000
+const patience = (turns: Turn[]): number => (turns.some((t) => t.stills?.length) ? LOOKING_MS : TIMEOUT_MS)
 
-function withTimeout(signal?: AbortSignal): AbortSignal {
-  const t = AbortSignal.timeout(TIMEOUT_MS)
+function withTimeout(ms: number, signal?: AbortSignal): AbortSignal {
+  const t = AbortSignal.timeout(ms)
   return signal ? AbortSignal.any([signal, t]) : t
 }
 
@@ -80,7 +85,7 @@ function describe(kind: AiErrorKind, provider: AiProvider, detail = ''): AiError
     case 'refused':
       return new AiError('refused', `${who} declined to help with this request.${tail}`)
     case 'pictures':
-      return new AiError('pictures', `This model can't read pictures, so Ask AI can't be used on screenshots with it. Pick a model that can see images (Settings → AI helper → Test).${tail}`)
+      return new AiError('pictures', `This model can't read pictures, so it can't look at screenshots or at your video. Pick a model that can see images (Settings → AI helper → Test).${tail}`)
     default:
       return new AiError('bad', `${who} sent back something the app could not use.${tail}`)
   }
@@ -90,15 +95,23 @@ function describe(kind: AiErrorKind, provider: AiProvider, detail = ''): AiError
 
 async function askAnthropic(b: Backend, system: string, turns: Turn[], signal?: AbortSignal): Promise<Reply> {
   if (!b.key) throw describe('key', 'anthropic')
-  const client = new Anthropic({ apiKey: b.key, fetch: b.fetch as never, baseURL: b.anthropicBase, maxRetries: 1, timeout: TIMEOUT_MS })
+  const client = new Anthropic({ apiKey: b.key, fetch: b.fetch as never, baseURL: b.anthropicBase, maxRetries: 1, timeout: patience(turns) })
   const messages: Anthropic.MessageParam[] = turns.map((t) => ({
     role: t.role,
-    content: t.image
-      ? [{ type: 'image', source: { type: 'base64', media_type: t.image.mime, data: b64(t.image.data) } }, { type: 'text', text: t.text }]
-      : t.text
+    content: t.stills?.length
+      ? [
+          ...t.stills.flatMap((s): Anthropic.ContentBlockParam[] => [
+            { type: 'text', text: s.caption },
+            { type: 'image', source: { type: 'base64', media_type: s.picture.mime, data: b64(s.picture.data) } }
+          ]),
+          { type: 'text', text: t.text }
+        ]
+      : t.image
+        ? [{ type: 'image', source: { type: 'base64', media_type: t.image.mime, data: b64(t.image.data) } }, { type: 'text', text: t.text }]
+        : t.text
   }))
   try {
-    const msg = await client.messages.create({ model: b.model, max_tokens: 16000, system, messages }, { signal: withTimeout(signal) })
+    const msg = await client.messages.create({ model: b.model, max_tokens: 16000, system, messages }, { signal: withTimeout(patience(turns), signal) })
     if (msg.stop_reason === 'refusal') throw describe('refused', 'anthropic', msg.stop_details?.explanation ?? '')
     const text = msg.content.map((c) => (c.type === 'text' ? c.text : '')).join('')
     return { text, inputTokens: msg.usage.input_tokens + (msg.usage.cache_read_input_tokens ?? 0) + (msg.usage.cache_creation_input_tokens ?? 0), outputTokens: msg.usage.output_tokens }
@@ -133,7 +146,9 @@ function openAiMessages(system: string, turns: Turn[]): Array<{ role: string; co
     { role: 'system', content: system },
     ...turns.map((t) => ({
       role: t.role,
-      content: t.image
+      content: t.stills?.length
+        ? [...t.stills.flatMap((s): ChatPart[] => [{ type: 'text', text: s.caption }, { type: 'image_url', image_url: { url: `data:${s.picture.mime};base64,${b64(s.picture.data)}` } }]), { type: 'text', text: t.text }]
+        : t.image
         ? ([{ type: 'text', text: t.text }, { type: 'image_url', image_url: { url: `data:${t.image.mime};base64,${b64(t.image.data)}` } }] as ChatPart[])
         : t.text
     }))
@@ -156,7 +171,7 @@ function errorText(body: string): string {
 async function askOpenAiStyle(b: Backend, system: string, turns: Turn[], signal?: AbortSignal): Promise<Reply> {
   const info = PROVIDER_INFO[b.provider]
   if (info.keyRequired && !b.key) throw describe('key', b.provider)
-  const hasPicture = turns.some((t) => t.image)
+  const hasPicture = turns.some((t) => t.image || t.stills?.length)
   const cap = b.provider === 'custom' ? 4096 : 16000
   const headers: Record<string, string> = { 'content-type': 'application/json' }
   if (b.key) headers.authorization = `Bearer ${b.key}`
@@ -167,7 +182,7 @@ async function askOpenAiStyle(b: Backend, system: string, turns: Turn[], signal?
     if (name) body[name] = cap
     let res: Response
     try {
-      res = await b.fetch(`${b.base}/chat/completions`, { method: 'POST', headers, body: JSON.stringify(body), signal: withTimeout(signal) })
+      res = await b.fetch(`${b.base}/chat/completions`, { method: 'POST', headers, body: JSON.stringify(body), signal: withTimeout(patience(turns), signal) })
     } catch (e) {
       if (signal?.aborted || (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError'))) throw describe('timeout', b.provider)
       throw describe('network', b.provider, e instanceof Error ? e.message : '')
@@ -208,7 +223,7 @@ export async function listModels(b: Backend, signal?: AbortSignal): Promise<stri
   let res: Response
   let text: string
   try {
-    res = await b.fetch(`${b.base}/models`, { headers: b.key ? { authorization: `Bearer ${b.key}` } : {}, signal: withTimeout(signal) })
+    res = await b.fetch(`${b.base}/models`, { headers: b.key ? { authorization: `Bearer ${b.key}` } : {}, signal: withTimeout(TIMEOUT_MS, signal) })
     text = await res.text()
   } catch (e) {
     if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw describe('timeout', b.provider)
@@ -236,8 +251,8 @@ export function chat(b: Backend, system: string, turns: Turn[], signal?: AbortSi
 const AGAIN = 'That answer could not be read. Answer again with ONLY the one JSON object described in your instructions: no other words, no code fence.'
 
 /** Asks for a plan; when the answer isn't the right shape, asks once more. Usage of both asks is added up. */
-export async function askPlan(b: Backend, system: string, user: string, image?: Picture, signal?: AbortSignal): Promise<{ raw: RawPlan; reply: Reply }> {
-  const turns: Turn[] = [{ role: 'user', text: user, image }]
+export async function askPlan(b: Backend, system: string, user: string, image?: Picture | Turn['stills'], signal?: AbortSignal): Promise<{ raw: RawPlan; reply: Reply }> {
+  const turns: Turn[] = [Array.isArray(image) ? { role: 'user', text: user, stills: image } : { role: 'user', text: user, image }]
   const first = await chat(b, system, turns, signal)
   const raw = readRawPlan(first.text)
   if (raw) return { raw, reply: first }
@@ -292,13 +307,13 @@ export async function runTest(b: Backend, signal?: AbortSignal): Promise<TestRes
     pictures = /red/i.test(r.text)
     lines.push(
       pictures
-        ? { label: 'Can read pictures', state: 'ok', note: 'Works in the video editor and the screenshot editor.' }
-        : { label: 'Can read pictures', state: 'warn', note: 'It did not describe the test picture correctly. It works for videos; screenshots may not work.' }
+        ? { label: 'Can read pictures', state: 'ok', note: 'It can look at your video and your screenshots.' }
+        : { label: 'Can read pictures', state: 'warn', note: 'It did not describe the test picture correctly. It can still make simple edits to videos; anything that needs seeing may go wrong.' }
     )
   } catch (e) {
     const err = e instanceof AiError ? e : null
     pictures = err?.kind === 'pictures' ? false : null
-    lines.push({ label: 'Can read pictures', state: 'warn', note: err?.kind === 'pictures' ? "This model can't read pictures: it works for videos, not for screenshots." : (err?.message ?? 'Could not find out.') })
+    lines.push({ label: 'Can read pictures', state: 'warn', note: err?.kind === 'pictures' ? "This model can't read pictures: simple edits to videos work, but not for screenshots or anything that needs seeing the video." : (err?.message ?? 'Could not find out.') })
   }
   return { lines, pictures, works }
 }

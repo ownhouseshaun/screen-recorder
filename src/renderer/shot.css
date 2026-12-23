@@ -284,61 +284,6 @@
   pointer-events: none;
 }
 
-.ai-mark {
-  position: absolute;
-}
-
-.ai-mark.blur {
-  background: rgba(239, 68, 68, 0.14);
-  outline: 2px dashed #ef4444;
-  border-radius: 3px;
-}
-
-.ai-mark.crop {
-  outline: 2px dashed #3b82f6;
-}
-
-.ai-mark span {
-  position: absolute;
-  max-width: 180px;
-  padding: 2px 6px;
-  overflow: hidden;
-  background: #ef4444;
-  border-radius: 4px;
-  color: #fff;
-  font-size: 11px;
-  line-height: 1.35;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ai-mark.left span {
-  right: calc(100% + 6px);
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-.ai-mark.right span {
-  left: calc(100% + 6px);
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-.ai-mark.above span {
-  left: 0;
-  bottom: calc(100% + 4px);
-}
-
-.ai-mark.arrow span {
-  transform: translate(-50%, -50%);
-}
-
-.ai-mark.crop span {
-  left: 4px;
-  bottom: 4px;
-  background: #3b82f6;
-}
-
 /* a short window: the picture matters more than seeing the whole plan at once */
 @media (max-height: 700px) {
   .ask-bar {

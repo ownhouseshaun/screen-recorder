@@ -1,6 +1,6 @@
 import type { Quality, Rect, VideoFormat } from '../shared/types.ts'
 import {
-  cleanLook, clipEnd, clipLength, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, FADE_SECONDS, isFloating, isFullBox, isNeutralLook, paintOrder, soundOn,
+  pixelGrid, cleanLook, clipEnd, clipLength, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, FADE_SECONDS, isFloating, isFullBox, isNeutralLook, paintOrder, soundOn,
   totalDuration, WARMTH_LEVELS, zoomTarget, zoomWeight, type BlurOverlay, type Clip, type EnvPoint, type Fade, type Look, type Overlay, type Project, type ZoomOverlay
 } from '../shared/project.ts'
 import {
@@ -297,9 +297,14 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
     const w = evenPx(Math.min(b.w * W, W - x))
     const h = evenPx(Math.min(b.h * H, H - y))
     const s = clamp(Math.round(b.strength), 1, 10)
+    const grid = pixelGrid(b, w, h, W)
+    // a strong one goes through full colour (a single row of squares has no room for the paired colours of video) and is truly averaged
+    const squares = b.strong
+      ? `format=gbrp,scale=${grid.cols}:${grid.rows}:flags=area,scale=${w}:${h}:flags=neighbor,format=${wf}`
+      : `scale=${grid.cols}:${grid.rows}:flags=bilinear,scale=${w}:${h}:flags=neighbor`
     const effect =
       b.mode === 'pixelate'
-        ? `scale=${Math.max(2, Math.round(w / (s * 4)))}:${Math.max(2, Math.round(h / (s * 4)))}:flags=bilinear,scale=${w}:${h}:flags=neighbor`
+        ? squares
         : `boxblur=luma_radius=${Math.max(1, Math.min(s * 4, Math.floor(Math.min(w, h) / 4)))}:luma_power=3:chroma_radius=${Math.max(1, Math.min(s * 2, Math.floor(Math.min(w, h) / 8)))}:chroma_power=3`
     const a = g.label('b')
     const c = g.label('b')

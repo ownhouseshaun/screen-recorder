@@ -468,7 +468,7 @@ export class Panels {
     } else if (o.kind === 'blur') {
       out.push(
         section('Hide with', select([['blur', 'Blur'], ['pixelate', 'Pixels']], o.mode, (v) => patch({ mode: v }), 'prop-mode')),
-        section('Strength', range(o.strength, 1, 10, 1, (v) => patch({ strength: v }, `st:${o.id}`))),
+        section('Strength', range(o.strength, 1, 10, 1, (v) => patch({ strength: v, strong: undefined }, `st:${o.id}`))),
         h('p', { class: 'tip', text: 'Drag the box on the video over what you want to hide. It is hidden for the time shown below.' })
       )
     } else if (o.kind === 'zoom') {

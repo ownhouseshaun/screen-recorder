@@ -1,4 +1,5 @@
 import type { RawPlan } from './ai.ts'
+import type { Sample } from './ai-look.ts'
 import type { AiProvider, AiTier } from './ai-providers.ts'
 import type { Project } from './project.ts'
 import type { Segment } from './transcript.ts'
@@ -46,12 +47,29 @@ export interface AiTestResult {
 /** The models a service offers, or why there is no list. */
 export type AiModels = { models: string[] } | { error: string }
 
-export type AiAnswer = { ok: true; raw: RawPlan; cost: string } | { ok: false; error: string; kind: string }
+export type AiAnswer = { ok: true; raw: RawPlan; cost: string; /** The same in US cents (null: not known). */ cents: number | null } | { ok: false; error: string; kind: string }
 
 export interface AiVideoAsk {
   /** The video as words (see buildVideoDigest). */
   digest: string
   request: string
+  /** The person allows still pictures, but none are sent yet: the AI may answer that it has to see the video. */
+  mayLook?: boolean
+  /** Still pictures of the video as JPEG, with the words that go with each. */
+  pictures?: Array<{ jpeg: Uint8Array; caption: string }>
+}
+
+/** One still picture of a video, made small for the AI helper. */
+export interface LookSpec {
+  media: string
+  still: boolean
+  /** Seconds into the file. */
+  time: number
+  crop: Rect | null
+  width: number
+  height: number
+  /** Parts the person has already hidden: painted black. */
+  hide: Rect[]
 }
 
 export interface AiShotAsk {
@@ -150,9 +168,14 @@ export interface EditorApi {
   transcribe(spec: { media: string; language: string }): Promise<{ ok: true; language: string; segments: Segment[] } | { ok: false; error: string }>
   cancelTranscribe(): Promise<void>
   aiStatus(): Promise<AiStatus>
-  /** Asks the AI helper for a plan for the video (only words are sent). */
+  /** Asks the AI helper for a plan for the video (words, and still pictures when they are given). */
   aiAsk(req: AiVideoAsk): Promise<AiAnswer>
+  /** Also stops looking through the video. */
   aiCancel(): Promise<void>
+  /** Goes through a video file (on this computer) for the moments where the screen changes. Null when that can't be done. */
+  lookChanges(spec: { media: string; crop: Rect | null }): Promise<Sample[] | null>
+  /** One small still picture as JPEG (nothing is sent by this). */
+  lookPicture(spec: LookSpec): Promise<Uint8Array | null>
   /** Brings up the main window with Settings open at the AI helper. */
   aiOpenSettings(): Promise<void>
   /** The AI helper was turned on or off, or set up differently. */

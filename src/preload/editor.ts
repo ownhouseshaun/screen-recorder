@@ -13,7 +13,11 @@ const editor: EditorApi = {
   cancelTranscribe: () => ipcRenderer.invoke('editor:transcribe-cancel'),
   aiStatus: () => ipcRenderer.invoke('ai:status'),
   aiAsk: (req) => ipcRenderer.invoke('ai:ask-video', req),
-  aiCancel: () => ipcRenderer.invoke('ai:cancel'),
+  aiCancel: async () => {
+    await Promise.all([ipcRenderer.invoke('ai:cancel'), ipcRenderer.invoke('editor:look-stop')])
+  },
+  lookChanges: (spec) => ipcRenderer.invoke('editor:look-changes', spec),
+  lookPicture: (spec) => ipcRenderer.invoke('editor:look-picture', spec),
   aiOpenSettings: () => ipcRenderer.invoke('ai:open-settings'),
   onAiChanged: (cb) => {
     const listener = (): void => cb()

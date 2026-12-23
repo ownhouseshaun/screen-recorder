@@ -976,6 +976,18 @@ kbd {
   pointer-events: none;
 }
 
+/* pixelated: opaque, so even before the squares are drawn nothing shows through */
+.blur-box[data-mode='pixelate'] {
+  background: #8a8a8a;
+}
+
+.blur-box canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
 .overlay-canvas {
   position: absolute;
   z-index: 5;
@@ -2316,6 +2328,122 @@ button.accent {
 
 .plan-length b {
   color: var(--text);
+}
+
+/* what a plan would do, as markers over the picture (screenshots and videos) */
+.ai-mark {
+  position: absolute;
+}
+
+.ai-mark.blur {
+  background: rgba(239, 68, 68, 0.14);
+  outline: 2px dashed #ef4444;
+  border-radius: 3px;
+}
+
+.ai-mark.crop {
+  outline: 2px dashed #3b82f6;
+}
+
+.ai-mark span {
+  position: absolute;
+  max-width: 180px;
+  padding: 2px 6px;
+  overflow: hidden;
+  background: #ef4444;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ai-mark.left span {
+  right: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.ai-mark.right span {
+  left: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.ai-mark.above span {
+  left: 0;
+  bottom: calc(100% + 4px);
+}
+
+.ai-mark.arrow span {
+  transform: translate(-50%, -50%);
+}
+
+.ai-mark.crop span {
+  left: 4px;
+  bottom: 4px;
+  background: #3b82f6;
+}
+
+.ai-mark.zoom {
+  outline: 2px dashed #3b82f6;
+}
+
+.ai-mark.zoom span {
+  left: 4px;
+  top: 4px;
+  background: #3b82f6;
+}
+
+.ai-mark.outline,
+.ai-mark.spotlight {
+  outline: 2px dashed #ef4444;
+}
+
+.ai-mark.outline span,
+.ai-mark.spotlight span {
+  left: 0;
+  bottom: calc(100% + 4px);
+}
+
+.ai-mark.step span {
+  transform: translate(-10px, -50%);
+}
+
+.ai-ghost.marks {
+  overflow: hidden;
+}
+
+.ai-ghost.marks svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.ask-look {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.ask-look input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+}
+
+.ask-jobs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
 
 /* what the plan would do, on the timeline */

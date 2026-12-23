@@ -9,10 +9,11 @@ import { mediaUrl, addedMediaUrl } from './media-protocol.ts'
 import { ProgressParser, parseMediaInfo } from './parse.ts'
 import { cameraFileFor, cameraInfoFor, isKept, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
 import { buildProjectArgs, cropPixels, type ExportMedia, type ExportPicture } from './project-export.ts'
+import { findChanges, takePicture } from './look.ts'
 import { Transcriber } from './transcribe.ts'
 import { probeMedia } from './verify.ts'
 import { isPlain, totalDuration, type Project } from '../shared/project.ts'
-import type { AssetSave, EditorLoad } from '../shared/api.ts'
+import type { AssetSave, EditorLoad, LookSpec } from '../shared/api.ts'
 import type { Segment } from '../shared/transcript.ts'
 import { videoFormat } from '../shared/formats.ts'
 import type { Brand, BrandFont, DrawnPicture, EncoderInfo, MediaInfo, PreviewRequest, RecordingMeta, Rect, SaveRequest, Settings, VideoFormat } from '../shared/types.ts'
@@ -121,6 +122,30 @@ export class EditorController {
     })
     ipcMain.handle('editor:save-text', (e, spec: { name: string; ext: 'txt' | 'srt' | 'vtt'; content: string }) => (this.owns(e.sender) ? this.saveText(spec) : {}))
     ipcMain.handle('editor:save-project', (e, req: { project: Project; fileName: string }) => (this.owns(e.sender) ? this.saveProject(req) : false))
+    // looking at the video for the AI helper: everything here stays on this computer; only pressing Ask sends pictures
+    ipcMain.handle('editor:look-changes', async (e, spec: { media: string; crop: Rect | null }) => {
+      const src = this.owns(e.sender) && typeof spec?.media === 'string' ? this.pathOf(spec.media) : null
+      if (!src || !existsSync(src)) return null
+      this.looking ??= new AbortController()
+      const { signal } = this.looking
+      const meta = await probeMedia(src)
+      if (!meta || signal.aborted) return null
+      return findChanges(ffmpegPath(), src, spec.media === 'recording' ? cropPixels(spec.crop, meta.width, meta.height) : null, meta.duration, signal)
+    })
+    ipcMain.handle('editor:look-picture', async (e, spec: LookSpec) => {
+      const src = this.owns(e.sender) && typeof spec?.media === 'string' ? this.pathOf(spec.media) : null
+      const side = (n: number): boolean => Number.isInteger(n) && n > 0 && n <= 4000
+      if (!src || !existsSync(src) || !Number.isFinite(spec.time) || !side(spec.width) || !side(spec.height) || !Array.isArray(spec.hide)) return null
+      this.looking ??= new AbortController()
+      const { signal } = this.looking
+      const meta = spec.media === 'recording' && spec.crop ? await probeMedia(src) : null
+      return takePicture(ffmpegPath(), { ...spec, path: src, crop: meta ? cropPixels(spec.crop, meta.width, meta.height) : null }, signal)
+    })
+    ipcMain.handle('editor:look-stop', (e) => {
+      if (!this.owns(e.sender)) return
+      this.looking?.abort()
+      this.looking = null
+    })
     ipcMain.handle('editor:grab-frame', (e, spec: { media: string; time: number; crop: Rect | null }) => (this.owns(e.sender) ? this.grabFrame(spec) : { error: 'Not available.' }))
     ipcMain.handle('editor:waveform', (e, id: string, buckets: number) => (this.owns(e.sender) ? this.waveform(id, buckets) : []))
     ipcMain.handle('editor:strip', (e, id: string, count: number) => (this.owns(e.sender) ? this.strip(id, count) : ''))
@@ -687,6 +712,9 @@ export class EditorController {
     await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-ss', '1', '-i', file, '-frames:v', '1', '-vf', 'scale=224:-2', '-q:v', '5', thumbFileFor(file)])
     this.deps.onProjectsChanged()
   }
+
+  /** Stops the search for changes and the taking of pictures when aborted. */
+  private looking: AbortController | null = null
 
   /**
    * A picture of one moment of a video (for a freeze frame), kept with the recording's other files and registered like any added

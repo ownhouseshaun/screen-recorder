@@ -1,5 +1,6 @@
 import type { Transcript } from './transcript.ts'
 import type { Rect } from './types.ts'
+import { squareSize } from './hide.ts'
 
 /**
  * Everything the editor knows about a video being made: the pieces on its video and audio tracks, the things laid over it
@@ -385,6 +386,15 @@ export interface BlurOverlay extends Common {
   mode: 'blur' | 'pixelate'
   /** 1–10 */
   strength: number
+  /** Pixels only: squares at least as big as a line of writing, so nothing can be read back (what Ask AI hides). */
+  strong?: boolean
+}
+/** How many squares a pixelated part of w × h pixels is turned into, in a finished video `width` wide. The preview and the saved file both use this. */
+export function pixelGrid(o: Pick<BlurOverlay, 'strength' | 'strong'>, w: number, h: number, width: number): { cols: number; rows: number } {
+  const s = Math.min(10, Math.max(1, Math.round(o.strength))) * 4
+  if (!o.strong) return { cols: Math.max(2, Math.round(w / s)), rows: Math.max(2, Math.round(h / s)) }
+  const side = Math.max(s, squareSize(w, h, width / 900))
+  return { cols: Math.max(2, Math.floor(w / side)), rows: Math.max(1, Math.floor(h / side)) }
 }
 export interface ZoomOverlay extends Common {
   kind: 'zoom'

@@ -1,7 +1,8 @@
 import {
-  addClip, cleanLook, insertClipPushing, isFloating, LOOK_PRESETS, newClipBase, newId, removeSpan, SPEEDS, splitAt, totalDuration, windowCorner,
-  type Clip, type Corner, type Look, type Overlay, type Project, type TextOverlay, type TitleCard
+  addClip, cleanLook, insertClipPushing, isFloating, LOOK_PRESETS, newClipBase, newId, removeSpan, SPEEDS, splitAt, totalDuration, windowCorner, zoomTarget,
+  type Clip, type Corner, type Look, type Overlay, type Project, type TextOverlay, type TitleCard, type ZoomOverlay
 } from './project.ts'
+import type { Look as Still } from './ai-look.ts'
 import { transcriptLines, withCaptions } from './transcript.ts'
 
 /**
@@ -13,6 +14,8 @@ import { transcriptLines, withCaptions } from './transcript.ts'
 export const MAX_STEPS = 12
 /** A screenshot can need many small blurs (one per name in a list), and leaving some out would be worse than a long plan. */
 export const SHOT_MAX_STEPS = 60
+/** The same for a video whose pictures were looked at: a tutorial has many small steps. */
+export const EYES_MAX_STEPS = 60
 /** Gaps between two lines of speech that are at least this long (seconds) count as a pause. */
 export const DEFAULT_PAUSE = 1.5
 /** How much of a pause stays after "cut the long pauses" (seconds), so the speech doesn't run together. */
@@ -37,6 +40,23 @@ export type VideoAction =
   | { op: 'comment'; text: string; at: number; seconds: number }
   | { op: 'camera'; corner: Corner }
   | { op: 'split'; at: number }
+  | Marking
+
+/** Steps that sit somewhere on the picture for a while; only possible when the AI was shown pictures of the video. Positions are fractions (0–1). */
+export type Marking =
+  | {
+      op: 'hide'; x: number; y: number; w: number; h: number; windows: Array<[number, number]>
+      /** While it moves to its place in the next picture (scrolling), everything between the two places is covered. */
+      moves?: Array<{ x: number; y: number; w: number; h: number; from: number; to: number }>
+    }
+  | { op: 'zoom'; x: number; y: number; w: number; h: number; from: number; to: number }
+  | { op: 'step'; x: number; y: number; text: string; from: number; to: number }
+  | { op: 'point'; x1: number; y1: number; x2: number; y2: number; from: number; to: number }
+  | { op: 'outline'; x: number; y: number; w: number; h: number; from: number; to: number }
+  | { op: 'spotlight'; x: number; y: number; w: number; h: number; from: number; to: number }
+
+const MARKINGS = ['hide', 'zoom', 'step', 'point', 'outline', 'spotlight']
+export const isMarking = (a: Action): a is Marking => MARKINGS.includes(a.op)
 
 /** A screenshot step. Positions are fractions of the picture (0–1), already scaled back from the (smaller) picture the AI looked at. */
 export type ShotAction =
@@ -55,9 +75,9 @@ export interface PlanStep {
   title: string
   /** The AI's reason, if it gave one. */
   detail: string
-  /** Screenshots: two or three words for the marker on the picture ("blur · email address"). */
+  /** Two or three words for the marker on the picture ("blur · email address"). */
   tag?: string
-  /** Screenshots: what the step is about, as the AI named it ("email address"), or nothing. */
+  /** What the step is about, as the AI named it ("email address"), or nothing. */
   about?: string
   /** Video cuts: the stretches (in the video as it is now) that go, sorted and not touching. */
   spans?: Array<[number, number]>
@@ -120,11 +140,14 @@ export interface RawPlan {
   summary: string
   steps: Array<Record<string, unknown>>
   cannot: string[]
+  /** The AI says it has to see the video before it can answer. */
+  look?: boolean
 }
 
 /** The shape of every answer: { summary, steps: [{ op, ...values, why }], cannot: [...] }. Null when it isn't that. */
 export function readRawPlan(text: string): RawPlan | null {
   const root = rec(extractJson(text))
+  if (root?.look === true && !(Array.isArray(root.steps) && root.steps.length)) return { summary: '', steps: [], cannot: [], look: true }
   if (!root || !Array.isArray(root.steps)) return null
   const steps = root.steps.map(rec).filter((s): s is Record<string, unknown> => !!s)
   const cannot = Array.isArray(root.cannot) ? root.cannot.map((c) => str(c, 200)).filter(Boolean).slice(0, 6) : []
@@ -151,6 +174,8 @@ export interface VideoContext {
   aspect: number
   /** The person's brand colours and fonts (for "brand" title cards). */
   brand: { colors: string[]; fonts: Array<{ name: string }> }
+  /** The pictures of the video the AI was shown (in the order it was given them) and their size. */
+  seen?: { looks: Still[]; size: SentPicture }
 }
 
 /** Stretches that overlap or touch joined into one, sorted. */
@@ -260,25 +285,173 @@ function checkVideoStep(raw: Record<string, unknown>, p: Project, ctx: VideoCont
       if (at === null || at <= 0.2 || at >= D - 0.2) return { note: 'A split was outside the video, so it was left out.' }
       return step({ op: 'split', at }, `Split the video at ${clockText(at)}`)
     }
+    case 'hide':
+    case 'blur':
+    case 'pixelate':
+    case 'zoom':
+    case 'step':
+    case 'arrow':
+    case 'box':
+    case 'spotlight':
+      return checkMarking(op === 'blur' || op === 'pixelate' ? 'hide' : op, raw, ctx, step)
     default:
       return { note: op ? `I can't do "${op}" yet, so that step was left out.` : 'A step had no name, so it was left out.' }
   }
 }
 
+/** How long things stay on screen (seconds). */
+const MIN_SHOWN = 1.5
+/** A zoom closer than this only shows blocks. */
+const CLOSEST = 0.3
+
+type MakeStep = (action: VideoAction, title: string, extra?: Partial<PlanStep>) => { step: PlanStep }
+
+/** Steps with a place on the picture. The AI names the picture it means, and with it the stretch of video in which that place is right. */
+function checkMarking(op: string, raw: Record<string, unknown>, ctx: VideoContext, step: MakeStep): { step: PlanStep } | { note: string } {
+  const NAMES: Record<string, string> = { hide: 'Something to hide', zoom: 'A zoom', step: 'A numbered step', arrow: 'An arrow', box: 'An outline', spotlight: 'A spotlight' }
+  const lost = (why: string): { note: string } => ({ note: `${NAMES[op]} ${why}, so it was left out.` })
+  if (!ctx.seen) return lost('was asked for without looking at the video')
+  const { looks, size } = ctx.seen
+  const about = str(raw.label, 40).replace(/^(the|an?)\s+/i, '')
+  const wanted = (Array.isArray(raw.pictures) ? raw.pictures : [raw.picture]).map(num).filter((n): n is number => n !== null && Number.isInteger(n) && n >= 1 && n <= looks.length)
+  if (!wanted.length) return lost('did not say where in the video it goes')
+  const D = ctx.duration
+
+  if (op === 'hide') {
+    const b = boxOf(raw, size)
+    if (!b) return lost('had no usable place')
+    // a little room on every side: missing the edge of a password by a few pixels would defeat the purpose
+    const px = Math.max(4 / size.width, b.h * 0.2 * (size.height / size.width))
+    const py = Math.max(4 / size.height, b.h * 0.2)
+    const x = r4(clamp(b.x - px, 0, 1))
+    const y = r4(clamp(b.y - py, 0, 1))
+    const box = { x, y, w: r4(clamp(b.x + b.w + px, 0, 1) - x), h: r4(clamp(b.y + b.h + py, 0, 1) - y) }
+    const windows = mergeSpans(wanted.map((n): [number, number] => [looks[n - 1].from, looks[n - 1].to]))
+    return step({ op: 'hide', ...box, windows }, '', { about, tag: `hide · ${about || 'this'}` })
+  }
+
+  const still = looks[wanted[0] - 1]
+  const asked = num(raw.seconds)
+  // Without a time of its own it goes at the end of the stretch: that is just before the click that changes the screen.
+  const place = (seconds: number, stretch: boolean): { from: number; to: number } => {
+    const at = num(raw.at)
+    const last = stretch ? D : Math.max(still.to, still.from + MIN_SHOWN)
+    const from = at !== null && at >= still.from - 0.5 && at < still.to ? Math.max(at, still.from) : Math.max(still.from, still.to - seconds)
+    const to = Math.min(D, last, from + seconds)
+    return { from: Math.max(0, Math.min(from, to - MIN_SHOWN)), to }
+  }
+  const when = (t: { from: number }): string => `at ${clockText(t.from)}`
+
+  if (op === 'step') {
+    const text = str(raw.text, 70)
+    const x = num(raw.x)
+    const y = num(raw.y)
+    if (!text || x === null || y === null) return lost('had no words or no place')
+    const t = place(clamp(asked ?? 4, 2, 10), false)
+    return step({ op: 'step', x: r4(clamp(x / size.width, 0.02, 0.98)), y: r4(clamp(y / size.height, 0.03, 0.97)), text, ...t }, `Step ${when(t)}: "${text}"`, { tag: `step · ${text}` })
+  }
+  if (op === 'arrow') {
+    const v = [raw.x1, raw.y1, raw.x2, raw.y2].map(num)
+    if (v.some((n) => n === null)) return lost('had no usable place')
+    const [x1, y1, x2, y2] = v.map((n, i) => r4(clamp(n! / (i % 2 ? size.height : size.width), 0, 1)))
+    if (Math.hypot(x2 - x1, y2 - y1) < 0.02) return lost('was too short')
+    const t = place(clamp(asked ?? 4, 2, 10), false)
+    return step({ op: 'point', x1, y1, x2, y2, ...t }, `Arrow ${about ? `to the ${about} ` : ''}${when(t)}`, { about, tag: `arrow${about ? ` · ${about}` : ''}` })
+  }
+  const b = boxOf(raw, size)
+  if (!b) return lost('had no usable place')
+  if (op === 'zoom') {
+    const big = Math.max(b.w, b.h)
+    if (big > 0.85) return lost('covered nearly the whole picture')
+    const grow = Math.max(0, CLOSEST - big) / 2
+    const x = r4(clamp(b.x - grow, 0, 1))
+    const y = r4(clamp(b.y - grow, 0, 1))
+    const t = place(clamp(asked ?? 5, 3, 20), true)
+    return step({ op: 'zoom', x, y, w: r4(Math.min(1 - x, b.w + grow * 2)), h: r4(Math.min(1 - y, b.h + grow * 2)), ...t }, `Zoom in ${about ? `on the ${about} ` : ''}${when(t)}`, { about, tag: `zoom${about ? ` · ${about}` : ''}` })
+  }
+  const t = place(clamp(asked ?? 4, 2, 10), false)
+  return op === 'box'
+    ? step({ op: 'outline', ...b, ...t }, `Outline ${about ? `round the ${about} ` : ''}${when(t)}`, { about, tag: `outline${about ? ` · ${about}` : ''}` })
+    : step({ op: 'spotlight', ...b, ...t }, `Spotlight ${about ? `on the ${about} ` : ''}${when(t)}`, { about, tag: `spotlight${about ? ` · ${about}` : ''}` })
+}
+
+type Hide = Extract<Marking, { op: 'hide' }>
+
+/** Boxes over (nearly) the same place become one, for all the times together; then each gets its words. */
+function joinHides(steps: PlanStep[]): PlanStep[] {
+  const out: PlanStep[] = []
+  for (const s of steps) {
+    if (s.action.op !== 'hide') {
+      out.push(s)
+      continue
+    }
+    const a = s.action as Hide
+    const same = out.find((o) => {
+      if (o.action.op !== 'hide' || (o.about ?? '').toLowerCase() !== (s.about ?? '').toLowerCase()) return false
+      const b = o.action as Hide
+      const both = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
+      return both > 0.6 * (a.w * a.h + b.w * b.h - both)
+    })
+    if (!same) {
+      out.push(s)
+      continue
+    }
+    const b = same.action as Hide
+    const x = Math.min(a.x, b.x)
+    const y = Math.min(a.y, b.y)
+    same.action = { op: 'hide', x, y, w: r4(Math.max(a.x + a.w, b.x + b.w) - x), h: r4(Math.max(a.y + a.h, b.y + b.h) - y), windows: mergeSpans([...a.windows, ...b.windows]) }
+  }
+  const hides = out.filter((s) => s.action.op === 'hide').map((s) => ({ about: (s.about ?? '').toLowerCase(), a: s.action as Hide }))
+  for (const { about, a } of hides) {
+    for (const [f0, t0] of a.windows) {
+      // the nearest one of the same kind and size that takes over when this one goes, straight below, above or beside it
+      const next = hides
+        .filter((o) => o.a !== a && o.about === about && Math.abs(o.a.h - a.h) < 0.4 * Math.max(a.h, o.a.h) && Math.abs(o.a.w - a.w) < 0.4 * Math.max(a.w, o.a.w))
+        .filter((o) => Math.abs(o.a.x - a.x) < 0.03 || Math.abs(o.a.y - a.y) < 0.03)
+        .map((o) => ({ b: o.a, at: o.a.windows.find(([f1, t1]) => f1 > f0 && f1 < t0 && t1 > t0), far: Math.abs(o.a.x - a.x) + Math.abs(o.a.y - a.y) }))
+        .filter((o) => o.at)
+        .sort((m, n) => m.far - n.far)[0]
+      if (!next) continue
+      const { b } = next
+      const x = Math.min(a.x, b.x)
+      const y = Math.min(a.y, b.y)
+      a.moves = [...(a.moves ?? []), { x, y, w: r4(Math.max(a.x + a.w, b.x + b.w) - x), h: r4(Math.max(a.y + a.h, b.y + b.h) - y), from: next.at![0], to: t0 }]
+    }
+  }
+  for (const s of out) {
+    if (s.action.op !== 'hide') continue
+    const [from, to] = (s.action as Hide).windows[0]
+    const more = (s.action as Hide).windows.length - 1
+    s.title = `Hide ${s.about ? `the ${s.about}` : 'something'} (${clockText(from)} – ${clockText(to)}${more ? ` and ${more} more time${more === 1 ? '' : 's'}` : ''})`
+  }
+  return out
+}
+
+/** Video steps shown as one line with one tick: everything hidden for the same reason goes together. */
+export function groupVideo(steps: PlanStep[]): Array<{ steps: PlanStep[]; title: string }> {
+  const groups = new Map<string, PlanStep[]>()
+  for (const s of steps) {
+    const key = s.action.op === 'hide' ? `hide|${(s.about ?? '').toLowerCase()}` : s.id
+    groups.set(key, [...(groups.get(key) ?? []), s])
+  }
+  return [...groups.values()].map((g) => ({ steps: g, title: g.length === 1 ? g[0].title : `Hide ${g.length} × ${g[0].about || 'private part'}` }))
+}
+
 /** Checks the AI's steps against what the editor can do and works out what each one would change. */
 export function resolveVideoPlan(raw: RawPlan, p: Project, ctx: VideoContext): Plan {
+  const most = ctx.seen ? EYES_MAX_STEPS : MAX_STEPS
   const notes: string[] = [...raw.cannot]
   const steps: PlanStep[] = []
   raw.steps.forEach((r, i) => {
-    if (steps.length >= MAX_STEPS) {
-      if (i === MAX_STEPS) notes.push(`Only the first ${MAX_STEPS} steps are shown.`)
+    if (steps.length >= most) {
+      if (i === most) notes.push(`Only the first ${most} steps are shown.`)
       return
     }
     const out = checkVideoStep(r, p, ctx, `s${i + 1}`)
     if ('step' in out) steps.push(out.step)
     else notes.push(out.note)
   })
-  return { kind: 'video', summary: raw.summary, steps, notes }
+  return { kind: 'video', summary: raw.summary, steps: joinHides(steps), notes }
 }
 
 // ---------- video: carrying the steps out ----------
@@ -303,7 +476,106 @@ export interface ApplyContext extends VideoContext {
 }
 
 /** The finished video's order of work: cuts and comments use times in the video as it is now, so they come first; captions follow the cuts; titles go in last. */
-const ORDER: Array<VideoAction['op']> = ['split', 'comment', 'cut', 'cut_pauses', 'look', 'speed', 'camera', 'captions', 'title']
+const ORDER: Array<VideoAction['op']> = ['split', 'comment', 'hide', 'zoom', 'step', 'point', 'outline', 'spotlight', 'cut', 'cut_pauses', 'look', 'speed', 'camera', 'captions', 'title']
+
+type Pt = [number, number]
+
+/** The points of a mark that must stay in view. */
+function pointsOf(a: Marking): Pt[] {
+  if (a.op === 'step') return [[a.x, a.y]]
+  if (a.op === 'point') return [[a.x1, a.y1], [a.x2, a.y2]]
+  return [[a.x, a.y], [a.x + a.w, a.y + a.h]]
+}
+
+/** The time a zoom stands still (it glides in before and out after). */
+const steady = (z: ZoomOverlay): [number, number] => [z.start + z.ease, z.end - z.ease]
+
+/**
+ * Comments and arrows stay where they are while the picture zooms, so one that points at something must be put where that thing is *in the
+ * zoomed picture*, and only for as long as the zoom stands still.
+ */
+function seat(zooms: ZoomOverlay[], a: { from: number; to: number }, pts: Pt[]): { from: number; to: number; map: (q: Pt) => Pt; k: number } {
+  const plain = { from: a.from, to: a.to, map: (q: Pt): Pt => q, k: 1 }
+  const z = zooms.filter((o) => o.start < a.to && o.end > a.from).sort((m, n) => Math.min(n.end, a.to) - Math.max(n.start, a.from) - (Math.min(m.end, a.to) - Math.max(m.start, a.from)))[0]
+  if (!z) return plain
+  const t = zoomTarget(z)
+  const map = ([x, y]: Pt): Pt => [r4((x - t.cx) * t.z + 0.5), r4((y - t.cy) * t.z + 0.5)]
+  const [s0, s1] = steady(z)
+  const inside: Pt = [Math.max(a.from, s0), Math.min(a.to, s1)]
+  const visible = pts.every((q) => map(q).every((v) => v >= -0.001 && v <= 1.001))
+  const before: Pt = [a.from, Math.min(a.to, z.start)]
+  const after: Pt = [Math.max(a.from, z.end), a.to]
+  const len = (w: Pt): number => w[1] - w[0]
+  const clear = len(before) >= len(after) ? before : after
+  if (visible && len(inside) >= Math.min(1, len(clear) + 1e-6)) return { from: inside[0], to: inside[1], map, k: t.z }
+  return len(clear) >= 0.5 ? { ...plain, from: clear[0], to: clear[1] } : plain
+}
+
+/** Puts the ticked marks on the video (times and places are those of the video as it is now). */
+function placeMarks(p: Project, marks: Marking[], ctx: VideoContext): Project {
+  const color = ctx.brand.colors[0] ?? '#ef4444'
+  const hides: Overlay[] = marks.flatMap((a) =>
+    a.op !== 'hide' ? [] : [...a.windows.map(([from, to]) => ({ x: a.x, y: a.y, w: a.w, h: a.h, from, to })), ...(a.moves ?? [])].map((b): Overlay => ({
+      id: newId('o'), kind: 'blur', start: b.from, end: b.to, fade: false, x: b.x, y: b.y, w: b.w, h: b.h, mode: 'pixelate', strength: 10, strong: true
+    })))
+  const mine = p.overlays.filter((o): o is ZoomOverlay => o.kind === 'zoom')
+  const rest = marks.filter((a): a is Exclude<Marking, { op: 'hide' | 'zoom' }> => a.op !== 'hide' && a.op !== 'zoom').sort((a, b) => a.from - b.from)
+
+  const zooms: ZoomOverlay[] = []
+  for (const a of marks.filter((m): m is Extract<Marking, { op: 'zoom' }> => m.op === 'zoom').sort((m, n) => m.from - n.from)) {
+    // two zooms at the same time would add up: the later one waits for the earlier one
+    let start = a.from
+    let end = a.to
+    for (const z of [...mine, ...zooms]) {
+      if (z.end <= start || z.start >= end) continue
+      if (z.start <= start) start = z.end
+      else end = z.start
+    }
+    if (end - start < 2) continue
+    // wide enough for whatever is pointed at while it is zoomed in
+    let [x0, y0, x1, y1] = [a.x, a.y, a.x + a.w, a.y + a.h]
+    for (const m of rest) {
+      if (Math.min(m.to, end) - Math.max(m.from, start) < (m.to - m.from) / 2) continue
+      for (const [x, y] of pointsOf(m)) {
+        x0 = Math.min(x0, Math.max(0, x - 0.05))
+        y0 = Math.min(y0, Math.max(0, y - 0.05))
+        x1 = Math.max(x1, Math.min(1, x + 0.05))
+        y1 = Math.max(y1, Math.min(1, y + 0.05))
+      }
+    }
+    if (Math.max(x1 - x0, y1 - y0) > 0.9) continue
+    zooms.push({ id: newId('o'), kind: 'zoom', start, end, fade: false, x: r4(x0), y: r4(y0), w: r4(x1 - x0), h: r4(y1 - y0), ease: 0.6 })
+  }
+
+  const drawn: Overlay[] = []
+  let n = p.overlays.filter((o) => o.kind === 'step').length
+  for (const a of rest) {
+    const s = seat([...mine, ...zooms], a, pointsOf(a))
+    const base = { start: s.from, end: s.to, fade: true }
+    if (a.op === 'point') {
+      const [x1, y1] = s.map([a.x1, a.y1])
+      const [x2, y2] = s.map([a.x2, a.y2])
+      drawn.push({ ...base, id: newId('o'), kind: 'arrow', x1, y1, x2, y2, color, width: 9 })
+    } else if (a.op === 'step') {
+      const [x, y] = s.map([a.x, a.y])
+      const size = 32
+      const w = Math.min(0.36, (a.text.length * size * 0.58 + 60) / (1080 * ctx.aspect))
+      const gap = 52 / (1080 * ctx.aspect)
+      const left = x + gap + w > 0.99
+      drawn.push({ ...base, id: newId('o'), kind: 'step', x, y, n: ++n, color, size: 44 })
+      drawn.push({
+        ...base, id: newId('o'), kind: 'text', x: r4(clamp(left ? x - gap - w : x + gap, 0.01, 0.99 - w)), y: r4(clamp(y - 0.032, 0.01, 0.9)), w: r4(w), text: a.text, size,
+        color: '#ffffff', bg: 'rgba(17,24,39,0.88)', font: 'sans', align: 'left', tx: 0.5, ty: 0.5
+      })
+    } else {
+      const [x, y] = s.map([a.x, a.y])
+      const at = { x, y, w: r4(a.w * s.k), h: r4(a.h * s.k) }
+      if (a.op === 'outline') drawn.push({ ...base, id: newId('o'), kind: 'box', ...at, color, width: 6, radius: 14, fill: null })
+      else drawn.push({ ...base, id: newId('o'), kind: 'spotlight', ...at, shape: 'rect', dim: 0.6 })
+    }
+  }
+  return { ...p, overlays: [...p.overlays, ...hides, ...zooms, ...drawn] }
+}
 
 /**
  * The project after carrying out the ticked steps (ids in `chosen`). Pure: the editor passes the result to its undo step, so one Undo
@@ -326,6 +598,8 @@ export function applyVideoPlan(p: Project, plan: Plan, chosen: ReadonlySet<strin
     }
     next = { ...next, overlays: [...next.overlays, o as Overlay] }
   }
+  const marks = steps.map((s) => s.action).filter(isMarking)
+  if (marks.length) next = placeMarks(next, marks, ctx)
   const spans = mergeSpans([...by('cut'), ...by('cut_pauses')].flatMap((s) => s.spans ?? []))
   // the latest stretch first, so the times of the earlier ones are still right
   for (const [a, b] of [...spans].reverse()) if (b > a) next = removeSpan(next, a, Math.min(b, totalDuration(next) + 1e-6))

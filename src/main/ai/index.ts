@@ -1,13 +1,13 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, net, safeStorage, shell, type IpcMain } from 'electron'
-import { SHOT_SYSTEM, VIDEO_SYSTEM, shotUserText, videoUserText } from '../../shared/ai-prompt.ts'
+import { SHOT_SYSTEM, shotUserText, videoSystem, videoUserText } from '../../shared/ai-prompt.ts'
 import { MAX_SENT_BYTES } from '../../shared/ai.ts'
 import { cleanKey, centsText, costCents, KEY_PAGES, PROVIDER_INFO, AI_PROVIDERS, type AiProvider } from '../../shared/ai-providers.ts'
 import type { AiAnswer, AiModels, AiShotAsk, AiStatus, AiTestResult, AiVideoAsk } from '../../shared/api.ts'
 import type { Settings } from '../../shared/types.ts'
 import { KeyStore, keySlot, type Cipher } from './keystore.ts'
-import { AiError, askPlan, baseFor, listModels, modelFor, runTest, type Backend } from './service.ts'
+import { AiError, askPlan, baseFor, listModels, modelFor, runTest, type Backend, type Picture, type Turn } from './service.ts'
 
 /**
  * The AI helper's side of the app: keeps the account keys, answers the windows' questions and talks to the chosen service.
@@ -15,6 +15,9 @@ import { AiError, askPlan, baseFor, listModels, modelFor, runTest, type Backend 
  */
 
 const MAX_DIGEST = 200_000
+const MAX_STILLS = 40
+/** All pictures of one question together (services take about 30 MB, and pictures grow by a third on the way). */
+const MAX_STILL_BYTES = 20_000_000
 
 /** Only when running from source for the automated tests: a stand-in lock, so tests can run where no real one exists (a bare Linux desktop). */
 const testLock = (): boolean => !app.isPackaged && process.env.SCREEN_SNAP_AI_TESTLOCK === '1'
@@ -112,7 +115,7 @@ let running: AbortController | null = null
 /** Stops whatever is being asked (the helper was turned off). */
 export const stopAi = (): void => running?.abort()
 
-async function ask(s: Settings, system: string, user: string, image?: { mime: 'image/png'; data: Uint8Array }): Promise<AiAnswer> {
+async function ask(s: Settings, system: string, user: string, image?: Picture | Turn['stills']): Promise<AiAnswer> {
   if (!s.aiEnabled) return { ok: false, kind: 'setup', error: OFF }
   const r = backend(s)
   if ('problem' in r) return { ok: false, kind: 'setup', error: r.problem }
@@ -120,7 +123,8 @@ async function ask(s: Settings, system: string, user: string, image?: { mime: 'i
   const mine = (running = new AbortController())
   try {
     const { raw, reply } = await askPlan(r.b, system, user, image, mine.signal)
-    return { ok: true, raw, cost: centsText(costCents(r.b.provider, r.b.tier, reply.inputTokens, reply.outputTokens)) }
+    const cents = costCents(r.b.provider, r.b.tier, reply.inputTokens, reply.outputTokens)
+    return { ok: true, raw, cost: centsText(cents), cents }
   } catch (e) {
     return { ok: false, kind: e instanceof AiError ? e.kind : 'bad', error: e instanceof AiError ? e.message : 'Something went wrong talking to the AI service.' }
   } finally {
@@ -185,7 +189,12 @@ export function registerAiIpc(ipc: IpcMain, getSettings: () => Settings, changed
 
   ipc.handle('ai:ask-video', (_e, req: AiVideoAsk): Promise<AiAnswer> | AiAnswer => {
     if (!req || typeof req.digest !== 'string' || typeof req.request !== 'string' || req.digest.length > MAX_DIGEST) return { ok: false, kind: 'bad', error: 'That request was not valid.' }
-    return ask(getSettings(), VIDEO_SYSTEM, videoUserText(req.digest, req.request))
+    const s = getSettings()
+    if (!req.pictures?.length) return ask(s, videoSystem(req.mayLook ? 'ask' : 'words'), videoUserText(req.digest, req.request))
+    const fine = Array.isArray(req.pictures) && req.pictures.length <= MAX_STILLS && req.pictures.every((x) => x?.jpeg instanceof Uint8Array && typeof x.caption === 'string' && x.caption.length < 400)
+    if (!fine || req.pictures.reduce((n, x) => n + x.jpeg.length, 0) > MAX_STILL_BYTES) return { ok: false, kind: 'bad', error: 'The pictures of this video could not be sent (they are too big or not valid).' }
+    if (status(s).pictures === 'no') return { ok: false, kind: 'pictures', error: "The chosen model can't read pictures, so it can't look at your video. Pick another model in Settings and press Test." }
+    return ask(s, videoSystem('seen'), videoUserText(req.digest, req.request), req.pictures.map((x) => ({ caption: x.caption, picture: { mime: 'image/jpeg', data: x.jpeg } })))
   })
 
   ipc.handle('ai:ask-shot', (_e, req: AiShotAsk): Promise<AiAnswer> | AiAnswer => {

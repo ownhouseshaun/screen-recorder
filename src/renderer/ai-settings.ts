@@ -71,7 +71,7 @@ function onThisComputer(address: string): boolean {
 }
 
 function leavesText(s: Settings): string {
-  const what = 'only when you press Ask, your request and, for a video, a text description of the project (its names, comments and transcript), never the video, its sound or its pictures. For a screenshot, a copy of that screenshot is sent. Test sends a small made-up example.'
+  const what = 'only when you press Ask, your request and, for a video, a text description of the project (its names, comments and transcript). If the request needs the AI to see the video, up to 40 still pictures of it are sent too; the Ask panel has a tick to stop that. Never the video itself or its sound. For a screenshot, a copy of that screenshot is sent. Test sends a small made-up example.'
   if (s.aiProvider === 'anthropic') return `${what} The provider bills your account directly.`
   if (s.aiProvider === 'custom' && onThisComputer(s.aiBaseUrl)) return `${what} They go to the program at the address above, on this computer.`
   const who = s.aiProvider === 'custom' ? 'the service at the address above' : PROVIDER_INFO[s.aiProvider].label

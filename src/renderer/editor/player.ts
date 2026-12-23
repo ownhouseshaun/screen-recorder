@@ -1,6 +1,6 @@
 import {
   activeClips, cleanLook, envAt, clipEnd, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, isDrawn, isFloating, isFullBox, isNeutralLook, layerOf, lookMatrix,
-  overlayAlpha, soundOn, zoomState, trackById, type BlurOverlay, type Clip, type Sound
+  overlayAlpha, soundOn, pixelGrid, zoomState, trackById, type BlurOverlay, type Clip, type Sound
 } from '../../shared/project.ts'
 import { drawCard, drawOverlay, frameFor } from './draw.ts'
 import { clampNum, type Store } from './store.ts'
@@ -33,6 +33,8 @@ export class Player {
   private sounds = new Map<string, HTMLAudioElement>()
   private last = 0
   private dirty = true
+  /** A video has arrived at its place: squares that hide a part of it are drawn again. */
+  private repaint = false
   private tickCount = 0
   /** Where the recording itself is loaded from (a smaller copy when the browser can't decode the original). */
   recordingUrl = ''
@@ -85,7 +87,8 @@ export class Player {
       this.sync()
       this.paint()
       this.dirty = false
-    }
+    } else if (this.repaint && this.blurNodes.size) this.paint()
+    this.repaint = false
     this.tickCount++
     requestAnimationFrame((t) => this.tick(t))
   }
@@ -123,6 +126,7 @@ export class Player {
       v.preload = 'auto'
       v.playsInline = true
       v.src = url
+      for (const ev of ['seeked', 'loadeddata']) v.addEventListener(ev, () => (this.repaint = true))
       v.addEventListener('error', () => c.kind === 'recording' && this.onRecordingError?.())
       el = v
     }
@@ -433,14 +437,61 @@ export class Player {
       const px = (h / 1080) * (o.mode === 'pixelate' ? 5 : 3) * o.strength
       Object.assign(d.style, {
         display: on ? '' : 'none', left: `${o.x * 100}%`, top: `${o.y * 100}%`, width: `${o.w * 100}%`, height: `${o.h * 100}%`,
-        backdropFilter: `blur(${px.toFixed(1)}px)`, zIndex: '999'
+        backdropFilter: o.mode === 'pixelate' ? '' : `blur(${px.toFixed(1)}px)`, zIndex: '999'
       })
       d.dataset.mode = o.mode
+      if (o.mode !== 'pixelate') d.replaceChildren()
+      else if (on) this.drawSquares(d, o)
     }
     for (const [id, d] of this.blurNodes) {
       if (live.has(id)) continue
       d.remove()
       this.blurNodes.delete(id)
+    }
+  }
+
+  /** The part under a pixelated box, brought down to the same few squares as in the saved file. */
+  private drawSquares(box: HTMLElement, o: BlurOverlay): void {
+    const { layers } = this.els
+    const out = this.store.outputSize
+    const { cols, rows } = pixelGrid(o, o.w * out.width, o.h * out.height, out.width)
+    let cv = box.querySelector('canvas')
+    if (!cv) {
+      cv = document.createElement('canvas')
+      box.append(cv)
+    }
+    if (cv.width !== cols || cv.height !== rows) {
+      cv.width = cols
+      cv.height = rows
+    }
+    const ctx = cv.getContext('2d')!
+    const [W, H] = [layers.clientWidth, layers.clientHeight]
+    // from stage pixels to squares
+    const [sx, sy] = [cols / (o.w * W), rows / (o.h * H)]
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.filter = 'none'
+    ctx.globalAlpha = 1
+    ctx.fillStyle = '#000'
+    ctx.fillRect(0, 0, cols, rows)
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.setTransform(sx, 0, 0, sy, -o.x * W * sx, -o.y * H * sy)
+    const shown = [...layers.children].filter((n): n is HTMLElement => n instanceof HTMLElement && n.style.display !== 'none' && !n.classList.contains('blur-box'))
+    for (const n of shown.sort((a, b) => Number(a.style.zIndex) - Number(b.style.zIndex))) {
+      const [x, y, w, h] = [n.offsetLeft, n.offsetTop, n.offsetWidth, n.offsetHeight]
+      ctx.globalAlpha = n.style.opacity === '' ? 1 : Number(n.style.opacity)
+      if (n.classList.contains('layer-tint')) {
+        ctx.filter = 'none'
+        ctx.fillStyle = n.style.background
+        ctx.fillRect(x, y, w, h)
+        continue
+      }
+      const [pw, ph] = n instanceof HTMLVideoElement ? [n.videoWidth, n.videoHeight] : n instanceof HTMLImageElement ? [n.naturalWidth, n.naturalHeight] : n instanceof HTMLCanvasElement ? [n.width, n.height] : [0, 0]
+      if (!pw || !ph) continue
+      const k = n.style.objectFit === 'contain' ? Math.min(w / pw, h / ph) : 0
+      const [dw, dh] = k ? [pw * k, ph * k] : [w, h]
+      ctx.filter = n.style.filter || 'none'
+      ctx.drawImage(n as HTMLVideoElement, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh)
     }
   }
 

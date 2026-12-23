@@ -72,6 +72,9 @@ If anything fails, send a screenshot plus the newest file from the logs folder. 
 - [ ] **Ask:** in the video editor type "cut the first 2 seconds and add a title" and press **Ask**. A plan appears, the cut is striped on the timeline, and the video itself has not changed.
 - [ ] **Apply and undo:** untick a step, press **Apply**: only the ticked steps happen. One *Undo* brings everything back.
 - [ ] **With a transcript:** transcribe first, then ask to cut the long pauses and add captions.
+- [ ] **Hide private things:** record a page with an email address that appears halfway, press *Hide private things*, **Ask**. The panel says still pictures are sent and what it costs. The address gets a dashed box; after **Apply** it is squares in the editor and in the saved file, from its first moment to its last, also while it scrolls.
+- [ ] **Make it a tutorial:** the numbered steps and arrows point at the right things, also while the picture is zoomed in. One *Undo* takes it all back.
+- [ ] **Not allowed to look:** untick *Let it look at the video*: the two buttons go grey, and asking to hide something gives a plain answer instead.
 - [ ] **A wrong key** says so plainly, and nothing in the video changes.
 - [ ] **Screenshot, private things:** take a screenshot with an email address in it, press **✦ Ask AI**, type "blur the email addresses", **Ask**. Dashed boxes appear over them and nothing has changed yet. **Apply**, then **Save**: in the saved file the addresses can't be read, and nothing next to them is smudged.
 - [ ] **Screenshot, pointing:** "point an arrow at the … button and crop to the window": the arrow ends on the button. Untick a step to leave it out; one *Undo* takes everything back.
