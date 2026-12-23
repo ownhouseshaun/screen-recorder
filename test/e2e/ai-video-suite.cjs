@@ -141,6 +141,22 @@ async function aiVideoSuite({ app, main, editor, check, shot, sleep, info, save 
     })
     check('Ask AI: on a small screen (1024 × 768) all nine tools still fit', rail.need <= rail.have + 1 && rail.wide <= 1, JSON.stringify(rail))
     await shot(editor, 'ask-ai-small')
+    // …and the shortest window there is (a small laptop, less the title bar and the taskbar)
+    await app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('editor.html'))
+      w.setMinimumSize(800, 500)
+      w.setBounds({ x: 0, y: 0, width: 1024, height: 680 })
+    })
+    await sleep(700)
+    await ask('trim and title')
+    const least = await editor.evaluate(() => {
+      const r = document.getElementById('rail'), d = document.getElementById('drawer').getBoundingClientRect(), a = document.getElementById('ai-apply').getBoundingClientRect()
+      const s = document.querySelector('.plan-step').getBoundingClientRect(), f = document.querySelector('.plan-foot').getBoundingClientRect()
+      return { need: r.scrollHeight, have: r.clientHeight, apply: a.top >= d.top && a.bottom <= d.bottom, step: s.top >= d.top && s.top + 12 <= f.top, win: [innerWidth, innerHeight] }
+    })
+    check('Ask AI: in the shortest window the tools fit, and a step and Apply are in view', least.apply && least.step && least.need <= least.have + 1, JSON.stringify(least))
+    await shot(editor, 'ask-ai-shortest')
+    await editor.click('#ai-skip')
     await app.evaluate(({ BrowserWindow }, b) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('editor.html')).setBounds(b), size)
 
     // ---- turned off while the editor is open, and the saved file ----

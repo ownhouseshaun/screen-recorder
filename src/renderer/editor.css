@@ -2424,7 +2424,9 @@ button.accent {
   transform: translateX(-50%);
   color: #fca5a5;
   font-size: 12px;
-  white-space: nowrap;
+  width: max-content;
+  max-width: 100%;
+  text-align: center;
   text-shadow: 0 1px 3px #000;
 }
 
@@ -2437,6 +2439,16 @@ button.accent {
 .rail {
   container: rail / size;
   scrollbar-width: none;
+  flex-flow: row wrap;
+  align-content: flex-start;
+}
+
+.rail-btn {
+  flex: 0 0 100%;
+}
+
+.rail-line {
+  flex: 0 0 calc(100% - 28px);
 }
 
 @container rail (max-height: 650px) {
@@ -2491,4 +2503,22 @@ button.accent {
   border-top: 1px solid var(--border);
   border-radius: 0 0 10px 10px;
   background: #26191d;
+}
+
+/* hardly any height (a small laptop screen): the tools stand in two columns, and the plan's foot is one line shorter */
+@container rail (max-height: 195px) {
+  .rail-btn {
+    flex-basis: calc(50% - 2px);
+    min-height: 24px;
+    justify-content: center;
+  }
+  .rail-line {
+    display: none;
+  }
+}
+
+@media (max-height: 720px) {
+  .undo-note {
+    display: none;
+  }
 }

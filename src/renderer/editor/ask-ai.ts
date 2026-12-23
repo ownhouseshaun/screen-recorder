@@ -116,6 +116,17 @@ export class AskAi {
       this.focus = can.find((s) => s.action.op === 'title' || s.action.op === 'comment')?.id ?? ''
     }
     this.render()
+    this.bringUp()
+  }
+
+  /** In a short window the answer starts below the edge of the panel: scroll to it, so its steps and Apply are in view. */
+  private bringUp(): void {
+    const panel = this.root.parentElement
+    if (!panel || this.store.tool !== 'ai') return
+    const edge = panel.getBoundingClientRect()
+    const box = this.out.getBoundingClientRect()
+    const act = document.getElementById('ai-apply') ?? document.getElementById('ai-skip') ?? this.out
+    if (act.getBoundingClientRect().bottom > edge.bottom) panel.scrollTop += box.top - edge.top - 4
   }
 
   private forget(): void {
@@ -261,7 +272,7 @@ export class AskAi {
       foot.append(
         gone
           ? h('p', { class: 'tip warn', id: 'ai-length', text: 'Together these cuts would remove the whole video. Untick one of them.' })
-          : h('p', { class: 'tip plan-length', id: 'ai-length' }, 'Length ', h('b', { text: now === then ? `stays ${now}` : `${now} → ${then}` }), ' · Undo brings it all back')
+          : h('p', { class: 'tip plan-length', id: 'ai-length' }, 'Length ', h('b', { text: now === then ? `stays ${now}` : `${now} → ${then}` }), h('span', { class: 'undo-note', text: ' · Undo brings it all back' }))
       )
       row.append(button(`Apply ${n}`, () => this.apply(), 'primary', { id: 'ai-apply', disabled: !n || gone }), skip)
     }
