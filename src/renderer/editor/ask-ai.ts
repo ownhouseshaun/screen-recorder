@@ -124,9 +124,11 @@ export class AskAi {
     const panel = this.root.parentElement
     if (!panel || this.store.tool !== 'ai') return
     const edge = panel.getBoundingClientRect()
-    const box = this.out.getBoundingClientRect()
+    // with hardly any room above the foot, the steps matter more than the plan's heading
+    const foot = this.out.querySelector('.plan-foot')?.getBoundingClientRect().height ?? 0
+    const from = (panel.clientHeight - foot < 110 && this.out.querySelector('.plan-step')) || this.out
     const act = document.getElementById('ai-apply') ?? document.getElementById('ai-skip') ?? this.out
-    if (act.getBoundingClientRect().bottom > edge.bottom) panel.scrollTop += box.top - edge.top - 4
+    if (act.getBoundingClientRect().bottom > edge.bottom) panel.scrollTop += from.getBoundingClientRect().top - edge.top - 4
   }
 
   private forget(): void {
