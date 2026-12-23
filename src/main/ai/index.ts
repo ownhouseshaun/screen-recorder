@@ -3,14 +3,14 @@ import { join } from 'node:path'
 import { app, net, safeStorage, shell, type IpcMain } from 'electron'
 import { SHOT_SYSTEM, VIDEO_SYSTEM, shotUserText, videoUserText } from '../../shared/ai-prompt.ts'
 import { cleanKey, centsText, costCents, KEY_PAGES, PROVIDER_INFO, AI_PROVIDERS, type AiProvider } from '../../shared/ai-providers.ts'
-import type { AiAnswer, AiShotAsk, AiStatus, AiTestResult, AiVideoAsk } from '../../shared/api.ts'
+import type { AiAnswer, AiModels, AiShotAsk, AiStatus, AiTestResult, AiVideoAsk } from '../../shared/api.ts'
 import type { Settings } from '../../shared/types.ts'
-import { KeyStore, type Cipher } from './keystore.ts'
-import { AiError, askPlan, baseFor, modelFor, runTest, type Backend } from './service.ts'
+import { KeyStore, keySlot, type Cipher } from './keystore.ts'
+import { AiError, askPlan, baseFor, listModels, modelFor, runTest, type Backend } from './service.ts'
 
 /**
  * The AI helper's side of the app: keeps the account keys, answers the windows' questions and talks to the chosen service.
- * Pages never see a key. Nothing is sent anywhere unless the helper is turned on and the person presses Ask (or Test).
+ * Pages never see a key. Nothing is sent anywhere unless the helper is turned on and the person presses Ask, Test or Get the list.
  */
 
 const MAX_DIGEST = 200_000
@@ -54,30 +54,42 @@ function writeCap(k: string, v: boolean | null): void {
   }
 }
 
-/** Everything needed to ask, or what is missing. */
-function backend(s: Settings): { b: Backend } | { problem: string } {
+const typedModel = (s: Settings): string => s.aiModels[s.aiProvider] ?? ''
+
+/** The service and the key for it, or what is missing (the model may not be chosen yet). */
+function connection(s: Settings): { b: Backend } | { problem: string } {
   const info = PROVIDER_INFO[s.aiProvider]
-  const model = modelFor(s.aiProvider, s.aiTier, s.aiModel)
-  if ('problem' in model) return { problem: model.problem }
   const base = baseFor(s.aiProvider, s.aiBaseUrl)
   if ('problem' in base) return { problem: base.problem }
-  const key = store().get(s.aiProvider)
-  if (info.keyRequired && !key) return { problem: store().has(s.aiProvider) ? 'The saved key can no longer be read on this computer. Paste it again.' : 'Paste your account key.' }
+  const slot = keySlot(s.aiProvider, base.base)
+  const key = store().get(slot)
+  if (info.keyRequired && !key) return { problem: store().has(slot) ? 'The saved key can no longer be read on this computer. Paste it again.' : 'Paste your account key.' }
   return {
     b: {
-      provider: s.aiProvider, tier: s.aiTier, model: model.model, base: base.base, key,
+      provider: s.aiProvider, tier: s.aiTier, model: '', base: base.base, key,
       fetch: ((input: string | URL | Request, init?: RequestInit) => net.fetch(input as string, init as never)) as typeof fetch,
       anthropicBase: !app.isPackaged ? process.env.SCREEN_SNAP_AI_ANTHROPIC_URL : undefined
     }
   }
 }
 
+/** Everything needed to ask, or what is missing. */
+function backend(s: Settings): { b: Backend } | { problem: string } {
+  const r = connection(s)
+  if ('problem' in r) return r
+  const model = modelFor(s.aiProvider, s.aiTier, typedModel(s))
+  return 'problem' in model ? model : { b: { ...r.b, model: model.model } }
+}
+
+const OFF = 'The AI helper is turned off in Settings.'
+
 function status(s: Settings): AiStatus {
   const info = PROVIDER_INFO[s.aiProvider]
   const r = backend(s)
   const b = 'b' in r ? r.b : null
-  const model = modelFor(s.aiProvider, s.aiTier, s.aiModel)
+  const model = modelFor(s.aiProvider, s.aiTier, typedModel(s))
   const base = baseFor(s.aiProvider, s.aiBaseUrl)
+  const keySaved = 'base' in base && store().has(keySlot(s.aiProvider, base.base))
   const saw = s.aiProvider === 'anthropic' ? true : 'model' in model && 'base' in base ? readCaps()[capsKey(s, base.base, model.model)] : undefined
   return {
     enabled: s.aiEnabled,
@@ -85,7 +97,8 @@ function status(s: Settings): AiStatus {
     tier: s.aiTier,
     model: 'model' in model ? model.model : '',
     label: s.aiProvider === 'anthropic' ? `Anthropic · ${s.aiTier[0].toUpperCase()}${s.aiTier.slice(1)}` : info.label.replace('…', ''),
-    keySaved: store().has(s.aiProvider),
+    keySaved,
+    keyElsewhere: !keySaved && store().hasAny(s.aiProvider),
     keyRequired: info.keyRequired,
     canProtectKey: store().canProtect,
     ready: s.aiEnabled && !!b,
@@ -96,8 +109,11 @@ function status(s: Settings): AiStatus {
 
 let running: AbortController | null = null
 
+/** Stops whatever is being asked (the helper was turned off). */
+export const stopAi = (): void => running?.abort()
+
 async function ask(s: Settings, system: string, user: string, image?: { mime: 'image/png'; data: Uint8Array }): Promise<AiAnswer> {
-  if (!s.aiEnabled) return { ok: false, kind: 'setup', error: 'The AI helper is turned off in Settings.' }
+  if (!s.aiEnabled) return { ok: false, kind: 'setup', error: OFF }
   const r = backend(s)
   if ('problem' in r) return { ok: false, kind: 'setup', error: r.problem }
   running?.abort()
@@ -119,7 +135,9 @@ export function registerAiIpc(ipc: IpcMain, getSettings: () => Settings, changed
     if (!AI_PROVIDERS.includes(provider) || typeof raw !== 'string') return { ok: false, error: 'Unknown service.' }
     const key = cleanKey(raw)
     if (!key) return { ok: false, error: 'That does not look like a key. Paste it whole, with nothing else.' }
-    if (!store().set(provider, key)) return { ok: false, error: "This computer can't lock the key safely, so it is not saved." }
+    const base = baseFor(provider, getSettings().aiBaseUrl)
+    if ('problem' in base) return { ok: false, error: base.problem }
+    if (!store().set(keySlot(provider, base.base), key)) return { ok: false, error: "This computer can't lock the key safely, so it is not saved." }
     changed()
     return { ok: true }
   })
@@ -135,8 +153,21 @@ export function registerAiIpc(ipc: IpcMain, getSettings: () => Settings, changed
     if (page && KEY_PAGES.has(page)) await shell.openExternal(page)
   })
 
+  ipc.handle('ai:models', async (): Promise<AiModels> => {
+    const s = getSettings()
+    if (!s.aiEnabled) return { error: OFF }
+    const r = connection(s)
+    if ('problem' in r) return { error: r.problem }
+    try {
+      return { models: await listModels(r.b) }
+    } catch (e) {
+      return { error: e instanceof AiError ? e.message : 'Could not get the list of models. You can still type a name.' }
+    }
+  })
+
   ipc.handle('ai:test', async (): Promise<AiTestResult | { error: string }> => {
     const s = getSettings()
+    if (!s.aiEnabled) return { error: OFF }
     const r = backend(s)
     if ('problem' in r) return { error: r.problem }
     running?.abort()

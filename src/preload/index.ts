@@ -44,6 +44,7 @@ const api: Api = {
   aiSaveKey: (provider, key) => ipcRenderer.invoke('ai:save-key', provider, key),
   aiClearKey: (provider) => ipcRenderer.invoke('ai:clear-key', provider),
   aiTest: () => ipcRenderer.invoke('ai:test'),
+  aiModels: () => ipcRenderer.invoke('ai:models'),
   aiOpenKeyPage: (provider) => ipcRenderer.invoke('ai:key-page', provider),
   onAiChanged: (cb) => subscribe('ai:changed', () => cb())
 }

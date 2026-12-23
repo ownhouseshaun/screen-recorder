@@ -889,7 +889,7 @@ select {
   top: 0;
   z-index: 2;
   display: flex;
-  gap: 3px;
+  gap: 2px;
   margin: 0 -14px;
   padding: 10px 14px;
   background: var(--surface);
@@ -905,7 +905,7 @@ select {
 .jump button {
   flex: none;
   font-size: 10.5px;
-  padding: 3px 7px;
+  padding: 3px 5.5px;
   border-radius: 999px;
   border: 0;
   background: var(--surface-2);
@@ -1099,6 +1099,18 @@ button.has-update::after {
   vertical-align: middle;
 }
 
+/* in the row of section buttons the dot sits on the corner, so it takes no room */
+.jump button.has-update {
+  position: relative;
+}
+
+.jump button.has-update::after {
+  position: absolute;
+  top: -1px;
+  right: 0;
+  margin: 0;
+}
+
 #settings-toggle.has-update .drawer-title::after {
   content: '';
   display: inline-block;
@@ -1222,4 +1234,145 @@ button.has-update::after {
 .prow button.del {
   color: #f87171;
   padding: 5px 8px;
+}
+
+/* ---------- Settings › AI helper ---------- */
+.ai-more {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chips button {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chips button:hover {
+  color: var(--text);
+}
+
+.chips button[aria-checked='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.input-box {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding-right: 9px;
+}
+
+.input-box:focus-within {
+  border-color: var(--accent);
+}
+
+.input-box input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  padding: 7px 0 7px 9px;
+  user-select: text;
+  text-overflow: ellipsis;
+}
+
+.input-box > span {
+  flex: none;
+}
+
+.mono {
+  font-family: Consolas, 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+}
+
+.saved {
+  color: var(--ok);
+  font-size: 12px;
+}
+
+.ai-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+
+.ai-box summary {
+  cursor: pointer;
+}
+
+.ai-box summary .hint {
+  float: right;
+}
+
+.ai-box ol {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+.ai-box .ai-open {
+  background: var(--surface);
+  color: #93c5fd;
+}
+
+.ai-box p {
+  margin: 8px 0 0;
+}
+
+.ai-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ai-line {
+  display: flex;
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+
+.ai-line .mark {
+  flex: none;
+  width: 13px;
+}
+
+.ai-line.ok .mark {
+  color: var(--ok);
+}
+
+.ai-line.warn .mark {
+  color: var(--warn);
+}
+
+.ai-line.fail .mark {
+  color: var(--accent);
+}
+
+.ai-leaves {
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid #2b4a80;
+  border-radius: 10px;
+  background: #1a2436;
+  color: #bfdbfe;
+  font-size: 12px;
 }

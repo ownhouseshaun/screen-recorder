@@ -56,13 +56,18 @@ function defaults(): Settings {
     aiEnabled: false,
     aiProvider: 'anthropic',
     aiTier: 'balanced',
-    aiModel: '',
+    aiModels: {},
     aiBaseUrl: '',
     brand: { colors: [...DEFAULT_BRAND_COLORS], fonts: [] }
   }
 }
 
 /** Replaces anything that isn't a known value (an old or hand-edited settings file) with the default. */
+function cleanModels(raw: unknown): Settings['aiModels'] {
+  const from = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  return Object.fromEntries(AI_PROVIDERS.flatMap((p) => (typeof from[p] === 'string' ? [[p, (from[p] as string).trim().slice(0, 120)]] : [])))
+}
+
 function sanitize(s: Settings): Settings {
   const d = defaults()
   return {
@@ -81,7 +86,7 @@ function sanitize(s: Settings): Settings {
     aiEnabled: s.aiEnabled === true,
     aiProvider: AI_PROVIDERS.includes(s.aiProvider) ? s.aiProvider : d.aiProvider,
     aiTier: AI_TIERS.includes(s.aiTier) ? s.aiTier : d.aiTier,
-    aiModel: typeof s.aiModel === 'string' ? s.aiModel.trim().slice(0, 120) : d.aiModel,
+    aiModels: cleanModels(s.aiModels),
     aiBaseUrl: typeof s.aiBaseUrl === 'string' ? s.aiBaseUrl.trim().slice(0, 300) : d.aiBaseUrl,
     brand: cleanBrand(s.brand, d.brand)
   }

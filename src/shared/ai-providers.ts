@@ -20,15 +20,15 @@ export interface ProviderInfo {
   siteName: string
   /** Does a missing key stop it working? (A program on this computer, such as Ollama, needs none.) */
   keyRequired: boolean
-  /** Model names to suggest when typing one (examples only: the service's own list is the truth). */
-  modelExamples: string[]
+  /** Shown in the empty model box: the shape of a name. Real names come from the service's own list. */
+  modelShape: string
 }
 
 export const PROVIDER_INFO: Record<AiProvider, ProviderInfo> = {
-  anthropic: { id: 'anthropic', label: 'Anthropic', base: '', keyPage: 'https://platform.claude.com/settings/keys', siteName: 'the Anthropic Console', keyRequired: true, modelExamples: [] },
-  openai: { id: 'openai', label: 'OpenAI', base: 'https://api.openai.com/v1', keyPage: 'https://platform.openai.com/api-keys', siteName: 'OpenAI', keyRequired: true, modelExamples: ['gpt-5', 'gpt-5-mini', 'gpt-4o'] },
-  openrouter: { id: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', keyPage: 'https://openrouter.ai/keys', siteName: 'OpenRouter', keyRequired: true, modelExamples: ['anthropic/claude-sonnet-4.5', 'openai/gpt-5', 'google/gemini-2.5-pro'] },
-  custom: { id: 'custom', label: 'Custom…', base: '', keyPage: '', siteName: '', keyRequired: false, modelExamples: ['llama3.1', 'qwen2.5vl'] }
+  anthropic: { id: 'anthropic', label: 'Anthropic', base: '', keyPage: 'https://platform.claude.com/settings/keys', siteName: 'the Anthropic Console', keyRequired: true, modelShape: '' },
+  openai: { id: 'openai', label: 'OpenAI', base: 'https://api.openai.com/v1', keyPage: 'https://platform.openai.com/api-keys', siteName: 'OpenAI', keyRequired: true, modelShape: 'model-name' },
+  openrouter: { id: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', keyPage: 'https://openrouter.ai/keys', siteName: 'OpenRouter', keyRequired: true, modelShape: 'provider/model-name' },
+  custom: { id: 'custom', label: 'Custom…', base: '', keyPage: '', siteName: '', keyRequired: false, modelShape: 'model-name' }
 }
 
 /** The pages the app may open in the browser for "get a key" (nothing else is ever opened from the AI settings). */

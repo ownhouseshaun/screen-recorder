@@ -58,8 +58,8 @@ export interface Settings {
   aiProvider: AiProvider
   /** Anthropic: which of its models to use. */
   aiTier: AiTier
-  /** OpenAI, OpenRouter and Custom: the model's name as that service knows it. */
-  aiModel: string
+  /** OpenAI, OpenRouter and Custom: the model's name as that service knows it, remembered for each. */
+  aiModels: Partial<Record<AiProvider, string>>
   /** Custom: where the service is (an address that works like OpenAI's, which may be a program on this computer). */
   aiBaseUrl: string
 }

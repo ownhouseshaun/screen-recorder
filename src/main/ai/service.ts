@@ -202,6 +202,31 @@ async function askOpenAiStyle(b: Backend, system: string, turns: Turn[], signal?
   throw describe('bad', b.provider, lastDetail)
 }
 
+/** The names of the models an OpenAI-style service offers. */
+export async function listModels(b: Backend, signal?: AbortSignal): Promise<string[]> {
+  if (b.provider === 'anthropic') return []
+  let res: Response
+  let text: string
+  try {
+    res = await b.fetch(`${b.base}/models`, { headers: b.key ? { authorization: `Bearer ${b.key}` } : {}, signal: withTimeout(signal) })
+    text = await res.text()
+  } catch (e) {
+    if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw describe('timeout', b.provider)
+    throw describe('network', b.provider)
+  }
+  if (res.status === 401 || res.status === 403) throw describe('key', b.provider)
+  if (res.status === 429 || res.status >= 500) throw describe('busy', b.provider)
+  let list: unknown
+  try {
+    list = res.ok ? JSON.parse(text)?.data : null
+  } catch {
+    list = null
+  }
+  if (!Array.isArray(list)) throw new AiError('bad', 'This service does not give a list of its models. Type the name instead.')
+  const names = list.map((m) => m?.id).filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 120)
+  return [...new Set(names)].sort().slice(0, 1000)
+}
+
 export function chat(b: Backend, system: string, turns: Turn[], signal?: AbortSignal): Promise<Reply> {
   return b.provider === 'anthropic' ? askAnthropic(b, system, turns, signal) : askOpenAiStyle(b, system, turns, signal)
 }

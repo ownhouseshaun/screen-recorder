@@ -5,7 +5,7 @@ import {
   systemPreferences, Tray, type Display
 } from 'electron'
 import { buildConcatArgs, buildRemuxArgs, concatList, type AudioInput, type RecordArgsInput } from './args.ts'
-import { registerAiIpc } from './ai/index.ts'
+import { registerAiIpc, stopAi } from './ai/index.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
 import { EditorController } from './editor.ts'
@@ -1037,6 +1037,7 @@ function registerIpc(): void {
       if (await systemPreferences.askForMediaAccess('microphone')) mainWindow?.webContents.send('caps:changed')
     }
     const updated = updateSettings(patch)
+    if (patch.aiEnabled === false) stopAi()
     if (patch.autoUpdate === true) void updater.check()
     if ('hotkeyRecord' in patch || 'hotkeyShot' in patch || 'hotkeyPause' in patch) {
       applyHotkeys()

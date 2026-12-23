@@ -202,6 +202,7 @@
             <button type="button" data-target="g-saving">Saving</button>
             <button type="button" data-target="g-shots">Screenshots</button>
             <button type="button" data-target="g-keys">Shortcuts</button>
+            <button type="button" data-target="g-ai" title="AI helper" aria-label="AI helper">AI</button>
             <button type="button" data-target="g-updates">Updates</button>
           </div>
           <h2 class="group-title" id="g-rec">Recording</h2>
@@ -355,6 +356,65 @@
             </div>
           </div>
           <span id="key-hint" class="hint"></span>
+
+          <h2 class="group-title" id="g-ai">AI helper</h2>
+          <label class="field row">
+            <span class="label">Turn on the “Ask AI” helper</span>
+            <input id="ai-on" type="checkbox" class="toggle" />
+          </label>
+          <span id="ai-off-hint" class="hint">Optional. You type what you want changed and it suggests the edits; nothing changes until you press Apply. It needs your own account key. While it is off, nothing is sent anywhere.</span>
+          <div id="ai-more" class="ai-more" hidden>
+            <div class="field">
+              <span class="label">Provider</span>
+              <div id="ai-providers" class="chips" role="radiogroup" aria-label="AI provider"></div>
+            </div>
+            <div id="ai-address" class="field">
+              <label class="label" for="ai-url">Service address</label>
+              <div class="input-box">
+                <input id="ai-url" type="text" class="mono" spellcheck="false" autocomplete="off" placeholder="https://…/v1" />
+                <span id="ai-url-note" class="hint">filled in for you</span>
+              </div>
+              <span id="ai-url-hint" class="hint"></span>
+            </div>
+            <div class="field">
+              <label class="label" for="ai-key">Account key</label>
+              <div class="path-row">
+                <div class="input-box">
+                  <input id="ai-key" type="password" spellcheck="false" autocomplete="off" />
+                  <span id="ai-key-saved" class="saved" hidden>✓ saved</span>
+                  <button id="ai-key-remove" type="button" class="link" title="Remove the saved key" aria-label="Remove the saved key" hidden>✕</button>
+                </div>
+                <button id="ai-test" type="button" class="ghost">Test</button>
+              </div>
+              <span id="ai-state" class="hint"></span>
+            </div>
+            <details id="ai-how" class="ai-box">
+              <summary><b>How to get a key</b><span class="hint">takes about 2 minutes</span></summary>
+              <ol>
+                <li>Make an account at <span id="ai-how-site"></span>.</li>
+                <li>Add a few dollars of credit.</li>
+                <li>Create a key and paste it above.</li>
+              </ol>
+              <button id="ai-how-open" type="button" class="ghost ai-open"></button>
+              <p class="hint">Tip: set a monthly spending limit there, so a runaway request can never cost more than you chose.</p>
+            </details>
+            <label id="ai-tier-field" class="field">
+              <span class="label">Model</span>
+              <select id="ai-tier"></select>
+            </label>
+            <div id="ai-model-field" class="field">
+              <label class="label" for="ai-model">Model name</label>
+              <div class="path-row">
+                <div class="input-box"><input id="ai-model" type="text" class="mono" list="ai-model-list" spellcheck="false" autocomplete="off" /></div>
+                <button id="ai-model-get" type="button" class="ghost">Get the list</button>
+              </div>
+              <datalist id="ai-model-list"></datalist>
+              <span id="ai-model-hint" class="hint"></span>
+            </div>
+            <div id="ai-result" class="ai-box ai-result" role="status" hidden></div>
+            <p class="ai-leaves"><b>What leaves this computer:</b> <span id="ai-leaves"></span></p>
+            <span id="ai-key-note" class="hint"></span>
+          </div>
 
           <h2 class="group-title" id="g-updates">Updates</h2>
           <div class="field">

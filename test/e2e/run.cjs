@@ -10,6 +10,7 @@ const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const http = require('node:http')
 const { editorSuite } = require('./editor-suite.cjs')
+const { aiSettingsSuite } = require('./ai-settings-suite.cjs')
 
 const ROOT = path.resolve(__dirname, '../..')
 const FFMPEG = require('ffmpeg-static')
@@ -550,7 +551,7 @@ async function save(app, editor, name) {
     res.end(Buffer.alloc(4096, 7))
   })
   await new Promise((r) => modelServer.listen(0, '127.0.0.1', r))
-  const speechEnv = isWin ? {} : { SCREEN_SNAP_WHISPER: path.join(ROOT, 'test', 'e2e', 'fake-whisper.cjs'), SCREEN_SNAP_MODEL_URL: `http://127.0.0.1:${modelServer.address().port}/ggml-base.bin` }
+  const speechEnv = isWin ? {} : { SCREEN_SNAP_AI_TESTLOCK: '1', SCREEN_SNAP_WHISPER: path.join(ROOT, 'test', 'e2e', 'fake-whisper.cjs'), SCREEN_SNAP_MODEL_URL: `http://127.0.0.1:${modelServer.address().port}/ggml-base.bin` }
 
   const flags = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--user-data-dir=${userData}`]
   const launch = target
@@ -669,7 +670,7 @@ async function save(app, editor, name) {
       const reach = await main.evaluate(async () => {
         const b = document.getElementById('settings-body')
         const seen = []
-        for (const id of ['g-rec', 'g-video', 'g-audio', 'g-saving', 'g-shots', 'g-keys']) {
+        for (const id of ['g-rec', 'g-video', 'g-audio', 'g-saving', 'g-shots', 'g-keys', 'g-ai', 'g-updates']) {
           const g = document.getElementById(id)
           b.scrollTop = g.offsetTop - 50
           await new Promise((r) => setTimeout(r, 50))
@@ -743,6 +744,12 @@ async function save(app, editor, name) {
       await sleep(300)
       check('Shortcuts: defaults come back', (await registered(st.hotkeyRecord)) && (await registered(st.hotkeyShot)) && (await registered(st.hotkeyPause)) && !(await registered('Control+Alt+Q')))
       await main.click('#settings-toggle')
+    }
+
+    // ---- Settings › AI helper ----
+    if (only('ai')) {
+      log('--- AI helper settings ---')
+      await aiSettingsSuite({ main, check, shot, sleep, userData })
     }
 
     // ---- Updates: the installed app updates itself (Settings → Updates) ----

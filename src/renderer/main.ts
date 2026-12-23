@@ -1,5 +1,6 @@
 import { IMAGE_FORMATS, VIDEO_FORMATS } from '../shared/formats.ts'
 import { acceleratorFromKey, acceleratorLabel } from '../shared/hotkeys.ts'
+import { aiSummary, renderAi, setupAi } from './ai-settings.ts'
 import { updateButton, updateLine, updateWaiting, type UpdateStatus } from '../shared/updates.ts'
 import type { AudioLevels, Capabilities, RecordingStatus, Settings } from '../shared/types.ts'
 
@@ -388,7 +389,8 @@ function largestDisplayHeight(): number | null {
 
 function renderSummary(): void {
   const res = settings.outputHeight ? `${settings.outputHeight}p` : 'Native'
-  el.settingsSummary.textContent = [res, `${settings.fps} fps`, QUALITY_SHORT[settings.quality]].join(' · ')
+  el.settingsSummary.textContent = [res, `${settings.fps} fps`, QUALITY_SHORT[settings.quality], aiSummary(settings)].filter(Boolean).join(' · ')
+  el.settingsSummary.title = el.settingsSummary.textContent
 }
 
 function renderSettings(): void {
@@ -444,6 +446,7 @@ function renderSettings(): void {
   renderHints()
   renderHotkeys()
   renderSummary()
+  renderAi()
 }
 
 function renderHints(): void {
@@ -781,6 +784,7 @@ async function init(): Promise<void> {
   el.projectsFold.addEventListener('click', () => setProjectsOpen(el.projectsBody.hidden))
   tab = prefGet('tab') === 'shot' ? 'shot' : 'record'
   settings = await api.getSettings()
+  setupAi({ get: () => settings, save })
   renderSettings()
   api.onStatus(renderStatus)
   api.onUpdate(renderUpdate)

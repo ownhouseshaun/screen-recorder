@@ -18,6 +18,8 @@ export interface AiStatus {
   /** 'Anthropic · Balanced' */
   label: string
   keySaved: boolean
+  /** Custom: a key is saved, but for another address (so it is not used here). */
+  keyElsewhere: boolean
   keyRequired: boolean
   /** Can this computer lock a key safely? (If not, no key is saved.) */
   canProtectKey: boolean
@@ -40,6 +42,9 @@ export interface AiTestResult {
   pictures: boolean | null
   works: boolean
 }
+
+/** The models a service offers, or why there is no list. */
+export type AiModels = { models: string[] } | { error: string }
 
 export type AiAnswer = { ok: true; raw: RawPlan; cost: string } | { ok: false; error: string; kind: string }
 
@@ -107,6 +112,8 @@ export interface Api {
   aiClearKey(provider: AiProvider): Promise<void>
   /** Checks the chosen service and model (answers, follows the plan format, reads pictures). */
   aiTest(): Promise<AiTestResult | { error: string }>
+  /** Asks the chosen service (not Anthropic) for the names of its models. */
+  aiModels(): Promise<AiModels>
   /** Opens the page where a key is made, in the browser. */
   aiOpenKeyPage(provider: AiProvider): Promise<void>
   onAiChanged(cb: () => void): () => void

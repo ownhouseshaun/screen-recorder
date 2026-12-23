@@ -5,8 +5,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
-import { AiError, askPlan, baseFor, modelFor, runTest, type Backend } from '../src/main/ai/service.ts'
-import { KeyStore, type Cipher } from '../src/main/ai/keystore.ts'
+import { AiError, askPlan, baseFor, listModels, modelFor, runTest, type Backend } from '../src/main/ai/service.ts'
+import { KeyStore, keySlot, type Cipher } from '../src/main/ai/keystore.ts'
 import { testPicture } from '../src/main/ai/png.ts'
 import { centsText, cleanKey, costCents, estimateTokens, pictureTokens, safeServiceUrl } from '../src/shared/ai-providers.ts'
 
@@ -325,4 +325,37 @@ test('service addresses, keys and prices', () => {
   assert.equal(centsText(null), 'price set by your service')
   assert.equal(costCents('openai', 'fast', 1000, 1000), null)
   assert.ok(pictureTokens(1568, 784) > 1500 && pictureTokens(1568, 784) < 1700)
+})
+
+test('a Custom key is only ever used for the address it was saved for', () => {
+  const store = new KeyStore(join(mkdtempSync(join(tmpdir(), 'ai-keys-')), 'keys.json'), fakeCipher())
+  const first = keySlot('custom', 'https://one.example/v1')
+  const second = keySlot('custom', 'https://two.example/v1')
+  store.set(keySlot('openai', 'https://api.openai.com/v1'), 'sk-openai-abcdefgh')
+  store.set(first, 'key-for-one')
+  assert.equal(store.get(second), null)
+  assert.equal(store.has(second), false)
+  assert.equal(store.hasAny('custom'), true)
+  assert.equal(store.get(keySlot('custom', 'https://one.example/v2')), 'key-for-one', 'the same service, another path')
+  assert.equal(store.get(keySlot('custom', 'http://one.example/v1')), null, 'not over an unprotected connection')
+  assert.equal(store.get(keySlot('custom', 'https://one.example:8443/v1')), null, 'not on another port')
+  store.set(second, 'key-for-two')
+  assert.equal(store.get(first), null, 'a new Custom key replaces the old one')
+  store.clear('custom')
+  assert.equal(store.hasAny('custom'), false)
+  assert.equal(store.get('openai'), 'sk-openai-abcdefgh')
+})
+
+test('the list of models comes from the service, and a missing list is explained', async () => {
+  const good = await fake(() => ({ body: { data: [{ id: 'b-model' }, { id: 'a-model' }, { id: 7 }, null, { id: 'b-model' }] } }))
+  assert.deepEqual(await listModels(backend({ base: good.url })), ['a-model', 'b-model'])
+  assert.equal(good.seen[0].url, '/models')
+  assert.equal(good.seen[0].headers.authorization, 'Bearer sk-test-12345678')
+  good.server.close()
+  const none = await fake(() => ({ status: 404, body: 'nope' }))
+  await assert.rejects(listModels(backend({ base: none.url })), (e: AiError) => /Type the name/.test(e.message))
+  none.server.close()
+  const locked = await fake(() => ({ status: 401, body: {} }))
+  await assert.rejects(listModels(backend({ base: locked.url })), (e: AiError) => e.kind === 'key')
+  locked.server.close()
 })
