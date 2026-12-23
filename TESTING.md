@@ -65,6 +65,15 @@ If anything fails, send a screenshot plus the newest file from the logs folder. 
 - [ ] **Other languages:** pick the language (or leave *Auto-detect*) and transcribe a recording in it.
 - [ ] **A processor that is too old** (no AVX2) says so plainly instead of crashing.
 
+## Ask AI (optional)
+
+- [ ] **Off at first:** the *Ask AI* tool in the video editor says it is off, and *Turn it on in Settings* opens Settings → AI.
+- [ ] **Set up:** turn it on, choose the service, paste your own key and press **Test**: *Connected* and *Can follow the plan format* are ticked. The key is never shown again.
+- [ ] **Ask:** in the video editor type "cut the first 2 seconds and add a title" and press **Ask**. A plan appears, the cut is striped on the timeline, and the video itself has not changed.
+- [ ] **Apply and undo:** untick a step, press **Apply**: only the ticked steps happen. One *Undo* brings everything back.
+- [ ] **With a transcript:** transcribe first, then ask to cut the long pauses and add captions.
+- [ ] **A wrong key** says so plainly, and nothing in the video changes.
+
 ## Quality and playback
 
 - [ ] With **Maximum** quality, the saved MP4 plays in **Windows Media Player** / **QuickTime**, on a phone, and in a browser.

@@ -129,7 +129,7 @@ async function aiSettingsSuite({ main, check, shot, sleep, userData }) {
     await main.click('#ai-test')
     await resultShown()
     lines = await main.$$eval('#ai-result .ai-line', (l) => l.map((x) => x.className.replace('ai-line ', '')).join(','))
-    check('AI settings: a model that can’t read pictures is said to work for video only', lines === 'ok,ok,warn' && /not in the screenshot editor/.test(await text('#ai-result')), await text('#ai-result'))
+    check('AI settings: a model that can’t read pictures is said to work for video only', lines === 'ok,ok,warn' && /does not matter for videos/.test(await text('#ai-result')), await text('#ai-result'))
 
     await type('#ai-url', two.url)
     check('AI settings: another address does not take the saved key along', !(await status()).keySaved && /belongs to another address/.test(await text('#ai-state')), await text('#ai-state'))

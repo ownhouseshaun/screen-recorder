@@ -6,6 +6,7 @@ Screen Snap includes, or downloads, the following. Each is used under its own li
 | --- | --- | --- |
 | [FFmpeg](https://ffmpeg.org) (via ffmpeg-static) | recording, editing and saving video and sound | LGPL / GPL (see the FFmpeg project) |
 | [Electron](https://www.electronjs.org) | the app shell | MIT |
+| [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript) (`@anthropic-ai/sdk` 1.25.0) | talking to Anthropic when the optional Ask AI helper is set to use it | Apache-2.0 (full text in the package's `LICENSE` file, included in the app) |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | the speech-recognition program of the Transcript tool (built from release v1.9.6 by this project's build) | MIT, Copyright (c) 2023-2026 The ggml authors |
 | [Whisper](https://github.com/openai/whisper) "base" model, as converted for whisper.cpp | the speech model the Transcript tool downloads the first time it is used | MIT, Copyright (c) 2022 OpenAI |
 

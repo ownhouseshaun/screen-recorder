@@ -71,7 +71,7 @@ function onThisComputer(address: string): boolean {
 }
 
 function leavesText(s: Settings): string {
-  const what = 'only when you press Ask, your request, a text description of the project (and its transcript) and, for screenshots, the picture. Never the video file. Test sends a small made-up example.'
+  const what = 'only when you press Ask, your request and a text description of the project (its names, comments and transcript). Never the video, its sound or its pictures. Test sends a small made-up example.'
   if (s.aiProvider === 'anthropic') return `${what} The provider bills your account directly.`
   if (s.aiProvider === 'custom' && onThisComputer(s.aiBaseUrl)) return `${what} They go to the program at the address above, on this computer.`
   const who = s.aiProvider === 'custom' ? 'the service at the address above' : PROVIDER_INFO[s.aiProvider].label

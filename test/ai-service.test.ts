@@ -269,7 +269,7 @@ test("Test: a model that cannot see pictures still passes for videos, and says s
     assert.equal(r.works, true)
     assert.equal(r.pictures, false)
     assert.equal(r.lines[2].state, 'warn')
-    assert.match(r.lines[2].note, /not in the screenshot editor/)
+    assert.match(r.lines[2].note, /does not matter for videos/)
   } finally {
     f.server.close()
   }
