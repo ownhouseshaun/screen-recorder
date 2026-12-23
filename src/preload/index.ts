@@ -46,7 +46,8 @@ const api: Api = {
   aiTest: () => ipcRenderer.invoke('ai:test'),
   aiModels: () => ipcRenderer.invoke('ai:models'),
   aiOpenKeyPage: (provider) => ipcRenderer.invoke('ai:key-page', provider),
-  onAiChanged: (cb) => subscribe('ai:changed', () => cb())
+  onAiChanged: (cb) => subscribe('ai:changed', () => cb()),
+  onShowAiSettings: (cb) => subscribe('ai:show-settings', () => cb())
 }
 
 contextBridge.exposeInMainWorld('api', api)

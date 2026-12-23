@@ -1029,7 +1029,16 @@ async function openOutputDir(): Promise<void> {
 }
 
 function registerIpc(): void {
-  registerAiIpc(ipcMain, getSettings, () => mainWindow?.webContents.send('ai:changed'))
+  const aiChanged = (): void => {
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('ai:changed')
+  }
+  registerAiIpc(ipcMain, getSettings, aiChanged)
+  ipcMain.handle('ai:open-settings', () => {
+    showMainWindow()
+    const page = mainWindow?.webContents
+    if (page?.isLoading()) page.once('did-finish-load', () => page.send('ai:show-settings'))
+    else page?.send('ai:show-settings')
+  })
   ipcMain.handle('caps:get', (_e, refresh?: boolean) => getCapabilities(Boolean(refresh)))
   ipcMain.handle('settings:get', () => getSettings())
   ipcMain.handle('settings:set', async (_e, patch: Partial<Settings>) => {
@@ -1038,6 +1047,7 @@ function registerIpc(): void {
     }
     const updated = updateSettings(patch)
     if (patch.aiEnabled === false) stopAi()
+    if (Object.keys(patch).some((k) => k.startsWith('ai'))) aiChanged()
     if (patch.autoUpdate === true) void updater.check()
     if ('hotkeyRecord' in patch || 'hotkeyShot' in patch || 'hotkeyPause' in patch) {
       applyHotkeys()

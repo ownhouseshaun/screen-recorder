@@ -11,6 +11,7 @@ const { spawnSync } = require('node:child_process')
 const http = require('node:http')
 const { editorSuite } = require('./editor-suite.cjs')
 const { aiSettingsSuite } = require('./ai-settings-suite.cjs')
+const { aiVideoSuite } = require('./ai-video-suite.cjs')
 
 const ROOT = path.resolve(__dirname, '../..')
 const FFMPEG = require('ffmpeg-static')
@@ -1248,7 +1249,7 @@ async function save(app, editor, name) {
       const stored = () => editor.evaluate((m) => window.__editor.store.project.transcripts?.[m]?.segments.map((x) => x.text) ?? null, media)
       await editor.click('#tool-transcript')
       await editor.waitForSelector('#tr-sources-section', { timeout: 10000 })
-      check('Transcript: the editor has a Transcript tool among its tools', (await editor.locator('.rail-btn').count()) === 8 && (await editor.locator('#tool-transcript').count()) === 1)
+      check('Transcript: the editor has a Transcript tool among its tools', (await editor.locator('.rail-btn').count()) === 9 && (await editor.locator('#tool-transcript').count()) === 1)
       const rows = await editor.evaluate(() => [...document.querySelectorAll('#tr-sources-section .src')].map((r) => r.dataset.media))
       check('Transcript: it lists every sound in the video that can have speech (the recording and the added sound)', rows.length >= 2 && rows.includes(media), rows.join(', '))
       await editor.waitForSelector(`#tr-src-${media} [data-act="transcribe"]:not([disabled])`, { timeout: 15000 })
@@ -1311,6 +1312,14 @@ async function save(app, editor, name) {
       // a video with captions can be saved
       const out = await save(app, editor, 'Transcript video')
       check('Transcript: a video with captions can be saved', fs.existsSync(out) && fs.statSync(out).size > 10000, out)
+    }
+
+    // 7d) Ask AI in the video editor
+    if (only('aivideo')) {
+      log('--- Ask AI in the video editor ---')
+      await main.evaluate(() => { document.getElementById('settings-wrap').hidden || document.getElementById('settings-toggle').click() })
+      const { editor } = await record(app, main, 'aivideo', { seconds: 7 })
+      await aiVideoSuite({ app, main, editor, check, shot, sleep, info, save: (name) => save(app, editor, name) })
     }
 
     // 8) Discard deletes the recording and leaves nothing to review

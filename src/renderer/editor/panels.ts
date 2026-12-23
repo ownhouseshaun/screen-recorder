@@ -1,5 +1,6 @@
 import { cleanLook, clipLength, DISSOLVE, MAX_FREEZE, MIN_FREEZE, isFloating, isFullBox, isNeutralLook, LOOK_PRESETS, LOOK_RANGE, lookPresetId, MAX_SPEED, MIN_SPEED, moveClip, windowCorner, type Fade, type Clip, type ClipShape, type Corner, type Look, type Overlay, type Sound, type TextOverlay, type TitleCard } from '../../shared/project.ts'
 import type { Actions } from './actions.ts'
+import type { AskAi } from './ask-ai.ts'
 import { openBrandKit } from './brand.ts'
 import { CARD_STYLES, SYSTEM_FONTS } from './defaults.ts'
 import { audibleMedia, clock, hasCaptions, mediaOfPiece, transcriptLines, type Line } from '../../shared/transcript.ts'
@@ -17,6 +18,7 @@ const LANGUAGES: Array<[string, string]> = [
 const PRESET_COLORS = ['#ffffff', '#111827', '#fde047', '#ef4444', '#3b82f6', '#22c55e']
 
 const TOOLS: Array<{ id: Tool; label: string; icon: string }> = [
+  { id: 'ai', label: 'Ask AI', icon: 'M10 4l1.8 4.7L16.5 10.5l-4.7 1.8L10 17l-1.8-4.7L3.5 10.5l4.7-1.8zM18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9z' },
   { id: 'comments', label: 'Comments', icon: 'M4 5h16v11H9l-5 4z' },
   { id: 'shapes', label: 'Shapes', icon: 'M4 4h9v9H4zM11 11h9v9h-9z' },
   { id: 'media', label: 'Media', icon: 'M3 6h18v12H3zM10 9v6l5-3z' },
@@ -45,11 +47,13 @@ export class Panels {
     private readonly store: Store,
     private readonly actions: Actions,
     private readonly els: { rail: HTMLElement; drawer: HTMLElement; props: HTMLElement },
-    private readonly crop: { fit: () => void; select: HTMLSelectElement }
+    private readonly crop: { fit: () => void; select: HTMLSelectElement },
+    private readonly askAi: AskAi
   ) {
     for (const t of TOOLS) {
       const b = h('button', { type: 'button', class: 'rail-btn', id: `tool-${t.id}`, 'aria-pressed': 'false', title: t.label, onClick: () => store.setTool(t.id) }, icon(t.icon), h('span', { text: t.label }))
       els.rail.append(b)
+      if (t.id === 'ai') els.rail.append(h('div', { class: 'rail-line', 'aria-hidden': 'true' }))
     }
     store.on((what) => {
       if (what === 'playhead' && store.tool === 'transcript') this.markLine()
@@ -85,6 +89,11 @@ export class Panels {
     const d = this.els.drawer
     const heading = (t: string): HTMLElement => h('h2', { class: 'drawer-title', text: t })
     const tip = (t: string): HTMLElement => h('p', { class: 'tip', text: t })
+    if (s.tool === 'ai') {
+      // it draws itself, and stays in place so what is being typed is never lost
+      if (d.firstElementChild !== this.askAi.root) d.replaceChildren(this.askAi.root)
+      return
+    }
     const kids: HTMLElement[] = []
     switch (s.tool) {
       case 'comments':

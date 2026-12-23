@@ -1,5 +1,5 @@
 import {
-  addClip, cleanLook, insertClipPushing, isFloating, LOOK_PRESETS, newClipBase, newId, removeSpan, splitAt, totalDuration, windowCorner,
+  addClip, cleanLook, insertClipPushing, isFloating, LOOK_PRESETS, newClipBase, newId, removeSpan, SPEEDS, splitAt, totalDuration, windowCorner,
   type Clip, type Corner, type Look, type Overlay, type Project, type TextOverlay, type TitleCard
 } from './project.ts'
 import { transcriptLines, withCaptions } from './transcript.ts'
@@ -16,6 +16,8 @@ export const DEFAULT_PAUSE = 1.5
 /** How much of a pause stays after "cut the long pauses" (seconds), so the speech doesn't run together. */
 export const PAUSE_KEEP = 0.4
 export const MIN_CUT = 0.2
+/** The least that must be left of a video after its cuts (seconds). */
+export const MIN_LEFT = 0.5
 
 export type PlanKind = 'video' | 'shot'
 
@@ -227,9 +229,11 @@ function checkVideoStep(raw: Record<string, unknown>, p: Project, ctx: VideoCont
       return step({ op: 'look', preset: preset?.id ?? null, look }, `Change the colours (${preset ? preset.name : 'adjusted'})`)
     }
     case 'speed': {
-      const speed = num(raw.speed)
-      if (speed === null || speed < 0.25 || speed > 4) return { note: 'A speed change was outside 0.25× – 4×, so it was left out.' }
-      return step({ op: 'speed', speed }, `Play the whole video at ${Math.round(speed * 100) / 100}× speed`)
+      const asked = num(raw.speed)
+      if (asked === null || asked < 0.25 || asked > 4) return { note: 'A speed change was outside 0.25× – 4×, so it was left out.' }
+      // the nearest speed the editor's own Speed list has, so the list shows what was chosen
+      const speed = SPEEDS.reduce((best, v) => (Math.abs(v - asked) < Math.abs(best - asked) ? v : best))
+      return step({ op: 'speed', speed }, `Play the whole video at ${speed}× speed`)
     }
     case 'comment': {
       const text = str(raw.text, 140)
@@ -337,9 +341,18 @@ export function applyVideoPlan(p: Project, plan: Plan, chosen: ReadonlySet<strin
   return next
 }
 
-/** How long the video would be after the ticked steps. */
+/** How long the finished video plays (the whole-video speed counts). */
+export const finishedLength = (p: Project): number => totalDuration(p) / p.speed
+
+/** How long the finished video would be after the ticked steps. */
 export function lengthAfter(p: Project, plan: Plan, chosen: ReadonlySet<string>, ctx: ApplyContext): number {
-  return totalDuration(applyVideoPlan(p, plan, chosen, ctx))
+  return finishedLength(applyVideoPlan(p, plan, chosen, ctx))
+}
+
+/** Would the ticked cuts leave (next to) nothing of the video? Then they must not be applied. */
+export function cutsEverything(p: Project, plan: Plan, chosen: ReadonlySet<string>): boolean {
+  const spans = mergeSpans(plan.steps.filter((s) => chosen.has(s.id) && !s.needs).flatMap((s) => s.spans ?? []))
+  return spans.length > 0 && totalDuration(p) - total(spans) < MIN_LEFT
 }
 
 // ---------- screenshots: checking the steps ----------

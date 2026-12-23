@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { addCameraClip, isFloating, newProject, totalDuration, type Project } from '../src/shared/project.ts'
 import { putTranscript, transcriptLines, type Transcript } from '../src/shared/transcript.ts'
 import {
-  applyVideoPlan, doable, extractJson, lengthAfter, MAX_STEPS, mergeSpans, pauseSpans, readRawPlan, resolveShotPlan, resolveVideoPlan, sentSize, clockText,
+  applyVideoPlan, cutsEverything, doable, finishedLength, extractJson, lengthAfter, MAX_STEPS, mergeSpans, pauseSpans, readRawPlan, resolveShotPlan, resolveVideoPlan, sentSize, clockText,
   type ApplyContext, type Plan
 } from '../src/shared/ai.ts'
 import { buildVideoDigest, shotUserText, videoUserText, VIDEO_SYSTEM, SHOT_SYSTEM } from '../src/shared/ai-prompt.ts'
@@ -210,4 +210,23 @@ test('a long transcript is cut off with a note instead of growing without end', 
   const p = putTranscript(newProject({ duration: 60, width: 1920, height: 1080, hasAudio: true, tracks: { pc: false, mic: true } }), say(lots))
   const d = buildVideoDigest(p, { width: 1920, height: 1080, brandFonts: [] })
   assert.match(d, /\(200 more lines are not shown\)/)
+})
+
+test('a speed change shows in the length, and is one the editor offers', () => {
+  const p = base()
+  const pl = plan(p, [{ op: 'speed', speed: 1.9 }])
+  assert.match(pl.steps[0].title, /at 2× speed/)
+  assert.equal(lengthAfter(p, pl, all(pl), ctx(p)), 30)
+  assert.equal(finishedLength(p), 60)
+  assert.equal(lengthAfter(p, pl, new Set(), ctx(p)), 60, 'not ticked, not counted')
+})
+
+test('cuts that would leave nothing of the video are noticed, one by one or together', () => {
+  const p = base()
+  const whole = plan(p, [{ op: 'cut', from: 0, to: 60 }])
+  assert.equal(cutsEverything(p, whole, all(whole)), true)
+  assert.equal(cutsEverything(p, whole, new Set()), false)
+  const halves = plan(p, [{ op: 'cut', from: 0, to: 35 }, { op: 'cut', from: 30, to: 60 }])
+  assert.equal(cutsEverything(p, halves, all(halves)), true)
+  assert.equal(cutsEverything(p, halves, new Set(['s1'])), false)
 })

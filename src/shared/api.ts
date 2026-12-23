@@ -117,6 +117,8 @@ export interface Api {
   /** Opens the page where a key is made, in the browser. */
   aiOpenKeyPage(provider: AiProvider): Promise<void>
   onAiChanged(cb: () => void): () => void
+  /** An editor asked for the AI helper's settings to be shown. */
+  onShowAiSettings(cb: () => void): () => void
 }
 
 export interface AssetSave {
@@ -151,6 +153,10 @@ export interface EditorApi {
   /** Asks the AI helper for a plan for the video (only words are sent). */
   aiAsk(req: AiVideoAsk): Promise<AiAnswer>
   aiCancel(): Promise<void>
+  /** Brings up the main window with Settings open at the AI helper. */
+  aiOpenSettings(): Promise<void>
+  /** The AI helper was turned on or off, or set up differently. */
+  onAiChanged(cb: () => void): () => void
   onTranscribeProgress(cb: (p: { phase: 'model' | 'audio' | 'speech'; percent: number }) => void): () => void
   /** Saves a transcript as text or subtitles, asking where. */
   saveText(spec: { name: string; ext: 'txt' | 'srt' | 'vtt'; content: string }): Promise<{ path?: string }>

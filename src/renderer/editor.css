@@ -2139,3 +2139,356 @@ button.accent {
 .tr-actions select {
   width: auto;
 }
+
+/* ---------- Ask AI ---------- */
+.rail-line {
+  flex: none;
+  height: 1px;
+  margin: 2px 14px;
+  background: var(--border);
+}
+
+#tool-ai[aria-pressed='true'] {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: var(--accent);
+}
+
+.ask,
+.ask-part {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ask-part:empty {
+  display: none;
+}
+
+.ask [hidden],
+.ai-ghost[hidden],
+.plan-legend[hidden],
+#stage-hint[hidden] {
+  display: none;
+}
+
+.ask .primary.small {
+  align-self: flex-start;
+}
+
+.ask textarea {
+  width: 100%;
+  min-height: 60px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 9px;
+  font: inherit;
+  color: inherit;
+  resize: vertical;
+  user-select: text;
+}
+
+.ask textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.ask-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.ask-row .primary,
+.ask-row .ghost {
+  padding: 5px 12px;
+  font-size: 12px;
+}
+
+.ask .primary:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ask-cost {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ask-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ask-card > .ghost {
+  align-self: flex-start;
+}
+
+.ask-card.plan {
+  background: rgba(239, 68, 68, 0.07);
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+.ask-card.error {
+  background: rgba(245, 158, 11, 0.08);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fcd34d;
+}
+
+.ask-card.done {
+  background: rgba(34, 197, 94, 0.1);
+  border-color: rgba(34, 197, 94, 0.3);
+  color: #bbf7d0;
+}
+
+.plan-head {
+  display: flex;
+  justify-content: space-between;
+}
+
+.plan-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.plan-step input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.plan-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.plan-text .muted,
+.plan-text .needs {
+  font-size: 11px;
+}
+
+.plan-text .needs,
+.ask .tip.warn {
+  color: #fcd34d;
+}
+
+.plan-title {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.plan-title:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.plan-title:disabled {
+  cursor: default;
+}
+
+.plan-step.off .plan-title {
+  color: var(--muted);
+}
+
+.plan-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.plan-length b {
+  color: var(--text);
+}
+
+/* what the plan would do, on the timeline */
+.tl-plan {
+  position: absolute;
+  inset: 25px 0 31px;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.mark.cut,
+.key.cut {
+  border: 1px solid #ef4444;
+  border-radius: 4px;
+  background: repeating-linear-gradient(135deg, rgba(239, 68, 68, 0.7) 0 5px, rgba(239, 68, 68, 0.2) 5px 10px);
+}
+
+.mark.title,
+.mark.comment {
+  top: 5px;
+  bottom: auto;
+  height: 24px;
+  padding: 2px 6px;
+  overflow: hidden;
+  border: 1px dashed #f5d0fe;
+  border-radius: 6px;
+  background: #a855f7;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.plan-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.key {
+  width: 15px;
+  height: 11px;
+  margin-left: 8px;
+}
+
+.key.new {
+  border-radius: 3px;
+  background: #a855f7;
+}
+
+/* and on the picture */
+.ai-ghost {
+  position: absolute;
+  inset: 0;
+  z-index: 18;
+  container-type: size;
+  pointer-events: none;
+}
+
+.ghost-box {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 86%;
+  padding: 3cqh 4cqw;
+  border: 2px dashed rgba(255, 255, 255, 0.75);
+  border-radius: 8px;
+  background: rgba(17, 24, 39, 0.72);
+  color: #fff;
+  text-align: center;
+  font-size: 4cqh;
+  overflow-wrap: anywhere;
+}
+
+.ghost-box b {
+  font-size: 8cqh;
+  line-height: 1.2;
+}
+
+.ai-ghost.comment .ghost-box {
+  top: 84%;
+  padding: 1.5cqh 2cqw;
+}
+
+.ai-ghost.comment .ghost-box b {
+  font-size: 4cqh;
+}
+
+.ghost-note {
+  position: absolute;
+  left: 50%;
+  bottom: 2%;
+  transform: translateX(-50%);
+  color: #fca5a5;
+  font-size: 12px;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px #000;
+}
+
+.ai-ghost.comment .ghost-note {
+  bottom: auto;
+  top: 2%;
+}
+
+/* the nine tools fit whatever height there is: big, then compact, then without their names */
+.rail {
+  container: rail / size;
+  scrollbar-width: none;
+}
+
+@container rail (max-height: 650px) {
+  .rail-btn {
+    padding: 4px 2px;
+    gap: 1px;
+    font-size: 10.5px;
+    line-height: 1.25;
+  }
+  .rail-btn svg {
+    width: 17px;
+    height: 17px;
+  }
+}
+
+@container rail (max-height: 430px) {
+  .rail-btn {
+    padding: 0 2px;
+    gap: 0;
+    font-size: 9.5px;
+    line-height: 1.2;
+    border-radius: 7px;
+  }
+  .rail-btn svg {
+    width: 13.5px;
+    height: 13.5px;
+  }
+  .rail-line {
+    margin: 0 14px;
+  }
+}
+
+@container rail (max-height: 275px) {
+  .rail-btn span {
+    display: none;
+  }
+  .rail-btn svg {
+    width: 17px;
+    height: 17px;
+  }
+}
+
+/* the length and Apply stay in view however long the plan is */
+.plan-foot {
+  position: sticky;
+  bottom: -10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 -10px -10px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 10px 10px;
+  background: #26191d;
+}

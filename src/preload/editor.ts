@@ -14,6 +14,12 @@ const editor: EditorApi = {
   aiStatus: () => ipcRenderer.invoke('ai:status'),
   aiAsk: (req) => ipcRenderer.invoke('ai:ask-video', req),
   aiCancel: () => ipcRenderer.invoke('ai:cancel'),
+  aiOpenSettings: () => ipcRenderer.invoke('ai:open-settings'),
+  onAiChanged: (cb) => {
+    const listener = (): void => cb()
+    ipcRenderer.on('ai:changed', listener)
+    return () => ipcRenderer.removeListener('ai:changed', listener)
+  },
   onTranscribeProgress: (cb) => {
     const listener = (_e: IpcRendererEvent, p: { phase: 'model' | 'audio' | 'speech'; percent: number }): void => cb(p)
     ipcRenderer.on('editor:transcribe-progress', listener)

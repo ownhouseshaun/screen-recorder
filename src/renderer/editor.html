@@ -42,6 +42,7 @@
               <div id="layers" class="layers"></div>
               <div id="pips" class="pips"></div>
               <canvas id="overlay-canvas" class="overlay-canvas"></canvas>
+              <div id="ai-ghost" class="ai-ghost" aria-hidden="true" hidden></div>
               <div id="sel" class="sel-box" hidden></div>
               <div id="crop" class="crop" hidden>
                 <div id="crop-box" class="crop-box">
@@ -59,7 +60,8 @@
             </button>
             <span id="time" class="time">0:00.0 / 0:00.0</span>
             <span class="spacer"></span>
-            <span class="hint">Drag things on the video to move them · corner handles resize</span>
+            <span id="plan-legend" class="plan-legend" hidden></span>
+            <span id="stage-hint" class="hint">Drag things on the video to move them · corner handles resize</span>
           </div>
         </section>
         <div id="grip-props" class="grip v" role="separator" aria-orientation="vertical" title="Drag to make this panel wider or narrower (double-click to hide or show it)"></div>

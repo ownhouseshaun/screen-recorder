@@ -6,20 +6,29 @@ const http = require('node:http')
 
 const KEY = 'e2e-secret-key-7731'
 
-/** An OpenAI-style service: a list of models, a plan for the format test, and a colour for the picture test. */
-async function fakeService() {
+/**
+ * An OpenAI-style service: a list of models, a plan for the format test, and a colour for the picture test. `answer(request)` can give
+ * another plan for what was asked (or { status, body } for a failure, or { wait } to answer late).
+ */
+async function fakeService(answer) {
   const seen = []
   const server = http.createServer((req, res) => {
     let data = ''
     req.on('data', (c) => (data += c))
     req.on('end', () => {
-      seen.push({ url: req.url, auth: req.headers.authorization ?? '' })
+      seen.push({ url: req.url, auth: req.headers.authorization ?? '', body: data })
       const send = (status, body) => {
         res.writeHead(status, { 'content-type': 'application/json' })
         res.end(JSON.stringify(body))
       }
       if (req.url === '/v1/models') return send(200, { data: [{ id: 'text-only' }, { id: 'sees-pictures' }] })
       if (req.url !== '/v1/chat/completions') return send(404, {})
+      if (answer) {
+        const asked = /<request>\n([\s\S]*?)\n<\/request>/.exec(JSON.parse(data).messages.map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n'))?.[1] ?? ''
+        const a = answer(asked)
+        const reply = () => (a.status ? send(a.status, a.body ?? {}) : send(200, { choices: [{ message: { role: 'assistant', content: typeof a.plan === 'string' ? a.plan : JSON.stringify(a.plan) }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } }))
+        return void setTimeout(reply, a.wait ?? 0)
+      }
       const picture = data.includes('image_url')
       if (picture && JSON.parse(data).model === 'text-only') return send(400, { error: { message: 'this model does not support image input' } })
       const text = picture ? 'Red' : JSON.stringify({ summary: 'Cut', steps: [{ op: 'cut', from: 2, to: 4, why: 'asked' }], cannot: [] })
@@ -126,7 +135,7 @@ async function aiSettingsSuite({ main, check, shot, sleep, userData }) {
     check('AI settings: another address does not take the saved key along', !(await status()).keySaved && /belongs to another address/.test(await text('#ai-state')), await text('#ai-state'))
     await main.click('#ai-test')
     await resultShown()
-    check('AI settings: …and the key is really not sent to it', two.seen.length > 0 && two.seen.every((s) => !s.auth), JSON.stringify(two.seen))
+    check('AI settings: …and the key is really not sent to it', two.seen.length > 0 && two.seen.every((s) => !s.auth), JSON.stringify(two.seen.map((s) => [s.url, s.auth])))
 
     await main.click('#ai-on')
     await main.waitForSelector('#ai-more', { state: 'hidden' })
@@ -151,4 +160,4 @@ async function aiSettingsSuite({ main, check, shot, sleep, userData }) {
   }
 }
 
-module.exports = { aiSettingsSuite }
+module.exports = { aiSettingsSuite, fakeService }

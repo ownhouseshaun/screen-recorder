@@ -87,6 +87,7 @@ export class Timeline {
         <div class="tl-inner" id="tl-inner">
           <div class="tl-ruler" id="tl-ruler"></div>
           <div id="tl-rows"></div>
+          <div class="tl-plan" id="tl-plan"></div>
           <div class="tl-head" id="tl-head"><span></span></div>
         </div>
       </div>`
@@ -117,6 +118,7 @@ export class Timeline {
     )
     store.on((what) => {
       if (what === 'playhead') this.movePlayhead()
+      else if (what === 'marks') this.renderMarks()
       else if (what === 'project' || what === 'selection' || what === 'media') this.render()
     })
     this.render()
@@ -321,6 +323,23 @@ export class Timeline {
     this.labels.replaceChildren(...labels)
     this.root.querySelector<HTMLElement>('#tl-rows')!.replaceChildren(...rows)
     this.movePlayhead()
+    this.renderMarks()
+  }
+
+  /** Red stripes over what an AI plan would cut, and dashed bars for what it would add. They can't be clicked: they are only a preview. */
+  private renderMarks(): void {
+    const comments = videoTracks(this.store.project).length * VIDEO_H
+    this.root.querySelector<HTMLElement>('#tl-plan')!.replaceChildren(
+      ...this.store.marks.map((m) => {
+        const d = document.createElement('div')
+        d.className = `mark ${m.kind}`
+        d.style.left = `${this.x(m.from)}px`
+        d.style.width = `${Math.max(3, this.x(m.to - m.from))}px`
+        if (m.kind === 'comment') d.style.top = `${comments + 5}px`
+        d.textContent = m.label
+        return d
+      })
+    )
   }
 
   private clipBlock(c: Clip, t: Track): HTMLElement {

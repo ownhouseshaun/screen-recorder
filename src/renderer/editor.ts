@@ -2,6 +2,7 @@ import { addCameraClip, isDrawn, isPlain, newProject, pruneMissing, SPEEDS, type
 import { videoFormat, VIDEO_FORMATS } from '../shared/formats.ts'
 import type { DrawnPicture, EditorSource, VideoFormat } from '../shared/types.ts'
 import { Actions } from './editor/actions.ts'
+import { AskAi } from './editor/ask-ai.ts'
 import { loadBrandFonts } from './editor/brand.ts'
 import { frameFor, renderCardPicture, renderOverlayPicture } from './editor/draw.ts'
 import { initLayout } from './editor/layout.ts'
@@ -414,7 +415,8 @@ async function init(): Promise<void> {
   for (const [v, l] of [['free', 'Free'], ['16:9', '16:9'], ['9:16', '9:16 (vertical)'], ['1:1', '1:1'], ['4:3', '4:3']]) aspect.add(new Option(l, v))
   const stg = new Stage(store, { stage, frame, sel: $('sel'), cropLayer: $('crop'), cropBox: $('crop-box'), cropSize: $('crop-size'), aspect }, player)
   aspect.addEventListener('change', () => stg.fitAspect())
-  const panels = new Panels(store, actions, { rail: $('rail'), drawer: $('drawer'), props: $('props') }, { fit: () => stg.fitAspect(), select: aspect })
+  const askAi = new AskAi(store, $('ai-ghost'), $('plan-legend'), $('stage-hint'), (t) => timeline.reveal(t))
+  const panels = new Panels(store, actions, { rail: $('rail'), drawer: $('drawer'), props: $('props') }, { fit: () => stg.fitAspect(), select: aspect }, askAi)
   // entering the crop tool starts a crop if there isn't one
   store.on((what) => {
     if (what === 'tool' && store.cropMode && !store.project.crop) stg.fitAspect()

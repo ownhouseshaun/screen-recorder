@@ -1,9 +1,17 @@
 import { activeClips, tidy, totalDuration, type Clip, type Overlay, type Project, type Sound } from '../../shared/project.ts'
 import type { Brand, MediaInfo, RecordingMeta } from '../../shared/types.ts'
 
-export type Tool = 'comments' | 'shapes' | 'media' | 'music' | 'titles' | 'transcript' | 'cut' | 'crop'
+export type Tool = 'ai' | 'comments' | 'shapes' | 'media' | 'music' | 'titles' | 'transcript' | 'cut' | 'crop'
 export type Selection = { kind: 'clip' | 'overlay' | 'sound'; id: string } | null
-export type Change = 'project' | 'selection' | 'playhead' | 'tool' | 'brand' | 'media' | 'play'
+export type Change = 'project' | 'selection' | 'playhead' | 'tool' | 'brand' | 'media' | 'play' | 'marks'
+
+/** Something an AI plan would do, shown on the timeline before it is applied. */
+export interface PlanMark {
+  kind: 'cut' | 'title' | 'comment'
+  from: number
+  to: number
+  label: string
+}
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
 
@@ -20,6 +28,8 @@ export class Store {
   /** Camera time = screen recording time + this (the camera may have started a moment after or before the screen). */
   cameraOffset = 0
   brand: Brand
+  /** What the AI plan on show would change (nothing here is part of the project). */
+  marks: PlanMark[] = []
   readonly media = new Map<string, MediaInfo>()
   private past: Project[] = []
   private future: Project[] = []
@@ -111,6 +121,11 @@ export class Store {
     if (tool === 'crop') this.cropMode = true
     this.emit('tool')
     this.emit('project')
+  }
+
+  setMarks(marks: PlanMark[]): void {
+    this.marks = marks
+    this.emit('marks')
   }
 
   seek(t: number): void {

@@ -682,6 +682,11 @@ function bind(): void {
   })
   $('open-shot-dir').addEventListener('click', () => void api.openShotDir())
   setupSettingsScroll()
+  api.onShowAiSettings(() => {
+    setSettingsOpen(true)
+    // once the panel has grown, so there is something to scroll
+    requestAnimationFrame(() => requestAnimationFrame(() => el.jump.querySelector<HTMLButtonElement>('[data-target="g-ai"]')?.click()))
+  })
   el.countdown.addEventListener('change', () => void save({ countdown: Number(el.countdown.value) }))
   $('choose-dir').addEventListener('click', async () => {
     settings = await api.chooseOutputDir()
