@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
+import { AI_PROVIDERS, AI_TIERS } from '../shared/ai-providers.ts'
 import { IMAGE_FORMATS, VIDEO_FORMATS } from '../shared/formats.ts'
 import { DEFAULT_PAUSE_HOTKEY, DEFAULT_RECORD_HOTKEY, DEFAULT_SHOT_HOTKEY } from '../shared/hotkeys.ts'
 import { basename } from 'node:path'
@@ -52,6 +53,11 @@ function defaults(): Settings {
     cameraDevice: 'default',
     autoUpdate: true,
     keepProjects: true,
+    aiEnabled: false,
+    aiProvider: 'anthropic',
+    aiTier: 'balanced',
+    aiModel: '',
+    aiBaseUrl: '',
     brand: { colors: [...DEFAULT_BRAND_COLORS], fonts: [] }
   }
 }
@@ -72,6 +78,11 @@ function sanitize(s: Settings): Settings {
     cameraDevice: typeof s.cameraDevice === 'string' && s.cameraDevice ? s.cameraDevice : d.cameraDevice,
     autoUpdate: typeof s.autoUpdate === 'boolean' ? s.autoUpdate : d.autoUpdate,
     keepProjects: typeof s.keepProjects === 'boolean' ? s.keepProjects : d.keepProjects,
+    aiEnabled: s.aiEnabled === true,
+    aiProvider: AI_PROVIDERS.includes(s.aiProvider) ? s.aiProvider : d.aiProvider,
+    aiTier: AI_TIERS.includes(s.aiTier) ? s.aiTier : d.aiTier,
+    aiModel: typeof s.aiModel === 'string' ? s.aiModel.trim().slice(0, 120) : d.aiModel,
+    aiBaseUrl: typeof s.aiBaseUrl === 'string' ? s.aiBaseUrl.trim().slice(0, 300) : d.aiBaseUrl,
     brand: cleanBrand(s.brand, d.brand)
   }
 }

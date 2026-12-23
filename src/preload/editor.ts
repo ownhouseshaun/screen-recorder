@@ -11,6 +11,9 @@ const editor: EditorApi = {
   transcribeStatus: () => ipcRenderer.invoke('editor:transcribe-status'),
   transcribe: (spec) => ipcRenderer.invoke('editor:transcribe', spec),
   cancelTranscribe: () => ipcRenderer.invoke('editor:transcribe-cancel'),
+  aiStatus: () => ipcRenderer.invoke('ai:status'),
+  aiAsk: (req) => ipcRenderer.invoke('ai:ask-video', req),
+  aiCancel: () => ipcRenderer.invoke('ai:cancel'),
   onTranscribeProgress: (cb) => {
     const listener = (_e: IpcRendererEvent, p: { phase: 'model' | 'audio' | 'speech'; percent: number }): void => cb(p)
     ipcRenderer.on('editor:transcribe-progress', listener)

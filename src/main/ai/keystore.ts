@@ -1,0 +1,74 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import type { AiProvider } from '../../shared/ai-providers.ts'
+
+/** What can lock and unlock a key (Windows and macOS keep their own secret for the signed-in person). */
+export interface Cipher {
+  /** Can it really protect the key? (On Linux without a keyring it can't, and then no key is saved at all.) */
+  available(): boolean
+  encrypt(text: string): Buffer
+  decrypt(data: Buffer): string
+}
+
+/**
+ * The account keys, one per service, kept in a file of their own in the app's data folder, locked with the computer's own secret.
+ * The file never holds a key in plain text, and the keys are never handed to a page: pages only learn whether one is saved.
+ */
+export class KeyStore {
+  private readonly file: string
+  private readonly cipher: Cipher
+
+  constructor(file: string, cipher: Cipher) {
+    this.file = file
+    this.cipher = cipher
+  }
+
+  private read(): Record<string, string> {
+    try {
+      const raw = JSON.parse(readFileSync(this.file, 'utf8'))
+      return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+    } catch {
+      return {}
+    }
+  }
+
+  private write(all: Record<string, string>): void {
+    mkdirSync(dirname(this.file), { recursive: true })
+    writeFileSync(this.file, JSON.stringify(all), { mode: 0o600 })
+  }
+
+  get canProtect(): boolean {
+    return this.cipher.available()
+  }
+
+  has(p: AiProvider): boolean {
+    return typeof this.read()[p] === 'string'
+  }
+
+  /** False (and nothing saved) when the computer can't lock it. */
+  set(p: AiProvider, key: string): boolean {
+    if (!this.cipher.available()) return false
+    const all = this.read()
+    all[p] = this.cipher.encrypt(key).toString('base64')
+    this.write(all)
+    return true
+  }
+
+  /** The key, or null when none is saved or it can't be unlocked (a file from another account or computer). */
+  get(p: AiProvider): string | null {
+    const b = this.read()[p]
+    if (typeof b !== 'string' || !this.cipher.available()) return null
+    try {
+      return this.cipher.decrypt(Buffer.from(b, 'base64'))
+    } catch {
+      return null
+    }
+  }
+
+  clear(p: AiProvider): void {
+    const all = this.read()
+    if (!(p in all)) return
+    delete all[p]
+    this.write(all)
+  }
+}

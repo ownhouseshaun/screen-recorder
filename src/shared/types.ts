@@ -1,3 +1,4 @@
+import type { AiProvider, AiTier } from './ai-providers.ts'
 import type { Project } from './project.ts'
 export type Quality = 'high' | 'veryhigh' | 'maximum' | 'studio' | 'lossless'
 export type CaptureMode = 'fullscreen' | 'region'
@@ -52,6 +53,15 @@ export interface Settings {
   autoUpdate: boolean
   /** Keep a recording (with its edit) after the video is saved, so it can be opened and changed again later. */
   keepProjects: boolean
+  /** The optional "Ask AI" helper (off until the person turns it on and adds their own account key; the key itself is never in settings). */
+  aiEnabled: boolean
+  aiProvider: AiProvider
+  /** Anthropic: which of its models to use. */
+  aiTier: AiTier
+  /** OpenAI, OpenRouter and Custom: the model's name as that service knows it. */
+  aiModel: string
+  /** Custom: where the service is (an address that works like OpenAI's, which may be a program on this computer). */
+  aiBaseUrl: string
 }
 
 export interface DisplayInfo {

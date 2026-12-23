@@ -19,6 +19,7 @@
     "e2e": "node test/e2e/run.cjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "electron-updater": "6.3.9",
     "ffmpeg-static": "5.2.0"
   },

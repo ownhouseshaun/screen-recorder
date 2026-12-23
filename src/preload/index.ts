@@ -39,7 +39,13 @@ const api: Api = {
   onUpdate: (cb) => subscribe('update:status', cb),
   onStatus: (cb) => subscribe('rec:status', cb),
   onLevels: (cb) => subscribe('audio:levels', cb),
-  onCapsChanged: (cb) => subscribe('caps:changed', () => cb())
+  onCapsChanged: (cb) => subscribe('caps:changed', () => cb()),
+  aiStatus: () => ipcRenderer.invoke('ai:status'),
+  aiSaveKey: (provider, key) => ipcRenderer.invoke('ai:save-key', provider, key),
+  aiClearKey: (provider) => ipcRenderer.invoke('ai:clear-key', provider),
+  aiTest: () => ipcRenderer.invoke('ai:test'),
+  aiOpenKeyPage: (provider) => ipcRenderer.invoke('ai:key-page', provider),
+  onAiChanged: (cb) => subscribe('ai:changed', () => cb())
 }
 
 contextBridge.exposeInMainWorld('api', api)

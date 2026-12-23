@@ -1,3 +1,5 @@
+import type { RawPlan } from './ai.ts'
+import type { AiProvider, AiTier } from './ai-providers.ts'
 import type { Project } from './project.ts'
 import type { Segment } from './transcript.ts'
 import type { UpdateStatus } from './updates.ts'
@@ -5,6 +7,57 @@ import type {
   AudioLevels, Brand, BrandFont, CameraInfo, Capabilities, EditorSource, MediaInfo, MicInfo, PreviewRequest, ProjectEntry, RecordingStatus, Rect, SaveRequest, Settings, ShotCopyRequest,
   ShotSaveRequest, ShotSource
 } from './types.ts'
+
+/** What a window may know about the AI helper: never the key itself, only whether one is saved. */
+export interface AiStatus {
+  enabled: boolean
+  provider: AiProvider
+  tier: AiTier
+  /** The model that will be asked (its Anthropic name, or what was typed). */
+  model: string
+  /** 'Anthropic · Balanced' */
+  label: string
+  keySaved: boolean
+  keyRequired: boolean
+  /** Can this computer lock a key safely? (If not, no key is saved.) */
+  canProtectKey: boolean
+  /** Turned on, and everything needed is there. */
+  ready: boolean
+  /** What is missing, in plain words ('' when ready or turned off). */
+  problem: string
+  /** Can the model read pictures (known for Anthropic; for the others after pressing Test)? */
+  pictures: 'yes' | 'no' | 'unknown'
+}
+
+export interface AiTestLine {
+  label: string
+  state: 'ok' | 'warn' | 'fail'
+  note: string
+}
+
+export interface AiTestResult {
+  lines: AiTestLine[]
+  pictures: boolean | null
+  works: boolean
+}
+
+export type AiAnswer = { ok: true; raw: RawPlan; cost: string } | { ok: false; error: string; kind: string }
+
+export interface AiVideoAsk {
+  /** The video as words (see buildVideoDigest). */
+  digest: string
+  request: string
+}
+
+export interface AiShotAsk {
+  /** The picture to look at, already made smaller, as PNG bytes. */
+  png: Uint8Array
+  width: number
+  height: number
+  request: string
+  /** What is already drawn on it, in words. */
+  existing: string[]
+}
 
 export interface Api {
   getCapabilities(refresh?: boolean): Promise<Capabilities>
@@ -47,6 +100,16 @@ export interface Api {
   onStatus(cb: (status: RecordingStatus) => void): () => void
   onLevels(cb: (levels: AudioLevels) => void): () => void
   onCapsChanged(cb: () => void): () => void
+  /** The AI helper's state (the key is never included). */
+  aiStatus(): Promise<AiStatus>
+  /** Saves an account key, locked with this computer's own secret. */
+  aiSaveKey(provider: AiProvider, key: string): Promise<{ ok: boolean; error?: string }>
+  aiClearKey(provider: AiProvider): Promise<void>
+  /** Checks the chosen service and model (answers, follows the plan format, reads pictures). */
+  aiTest(): Promise<AiTestResult | { error: string }>
+  /** Opens the page where a key is made, in the browser. */
+  aiOpenKeyPage(provider: AiProvider): Promise<void>
+  onAiChanged(cb: () => void): () => void
 }
 
 export interface AssetSave {
@@ -77,6 +140,10 @@ export interface EditorApi {
   /** Writes down the speech in one sound file ('recording', 'recording-mic', 'camera', or an added file); downloads the model first when needed. */
   transcribe(spec: { media: string; language: string }): Promise<{ ok: true; language: string; segments: Segment[] } | { ok: false; error: string }>
   cancelTranscribe(): Promise<void>
+  aiStatus(): Promise<AiStatus>
+  /** Asks the AI helper for a plan for the video (only words are sent). */
+  aiAsk(req: AiVideoAsk): Promise<AiAnswer>
+  aiCancel(): Promise<void>
   onTranscribeProgress(cb: (p: { phase: 'model' | 'audio' | 'speech'; percent: number }) => void): () => void
   /** Saves a transcript as text or subtitles, asking where. */
   saveText(spec: { name: string; ext: 'txt' | 'srt' | 'vtt'; content: string }): Promise<{ path?: string }>
@@ -109,6 +176,10 @@ export type ShotLoad = { source: ShotSource } | { error: string }
 
 export interface ShotApi {
   load(): Promise<ShotLoad>
+  aiStatus(): Promise<AiStatus>
+  /** Asks the AI helper for a plan for the picture. */
+  aiAsk(req: AiShotAsk): Promise<AiAnswer>
+  aiCancel(): Promise<void>
   /** The captured picture as PNG bytes. */
   bytes(): Promise<Uint8Array>
   save(req: ShotSaveRequest): Promise<{ ok: boolean; path?: string; error?: string }>

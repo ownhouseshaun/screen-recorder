@@ -5,6 +5,7 @@ import {
   systemPreferences, Tray, type Display
 } from 'electron'
 import { buildConcatArgs, buildRemuxArgs, concatList, type AudioInput, type RecordArgsInput } from './args.ts'
+import { registerAiIpc } from './ai/index.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
 import { EditorController } from './editor.ts'
@@ -1028,6 +1029,7 @@ async function openOutputDir(): Promise<void> {
 }
 
 function registerIpc(): void {
+  registerAiIpc(ipcMain, getSettings, () => mainWindow?.webContents.send('ai:changed'))
   ipcMain.handle('caps:get', (_e, refresh?: boolean) => getCapabilities(Boolean(refresh)))
   ipcMain.handle('settings:get', () => getSettings())
   ipcMain.handle('settings:set', async (_e, patch: Partial<Settings>) => {
