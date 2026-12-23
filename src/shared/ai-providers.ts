@@ -53,9 +53,6 @@ export const ANTHROPIC_TIERS: Record<AiTier, TierInfo> = {
 /** Text is about 4 characters a token. */
 export const estimateTokens = (chars: number): number => Math.ceil(chars / 4)
 
-/** Pictures cost about (width × height) ÷ 750 tokens on Anthropic's models. */
-export const pictureTokens = (width: number, height: number): number => Math.ceil((width * height) / 750)
-
 /** Cost of one request in US cents, or null when the price isn't known (anything but Anthropic's own models). */
 export function costCents(provider: AiProvider, tier: AiTier, inputTokens: number, outputTokens: number): number | null {
   if (provider !== 'anthropic') return null

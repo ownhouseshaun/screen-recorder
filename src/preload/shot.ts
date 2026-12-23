@@ -6,6 +6,12 @@ const shot: ShotApi = {
   aiStatus: () => ipcRenderer.invoke('ai:status'),
   aiAsk: (req) => ipcRenderer.invoke('ai:ask-shot', req),
   aiCancel: () => ipcRenderer.invoke('ai:cancel'),
+  aiOpenSettings: () => ipcRenderer.invoke('ai:open-settings'),
+  onAiChanged: (cb) => {
+    const listener = (): void => cb()
+    ipcRenderer.on('ai:changed', listener)
+    return () => ipcRenderer.removeListener('ai:changed', listener)
+  },
   bytes: () => ipcRenderer.invoke('shot:bytes'),
   save: (req) => ipcRenderer.invoke('shot:save', req),
   copy: (req) => ipcRenderer.invoke('shot:copy', req),

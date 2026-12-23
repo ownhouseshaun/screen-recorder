@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, net, safeStorage, shell, type IpcMain } from 'electron'
 import { SHOT_SYSTEM, VIDEO_SYSTEM, shotUserText, videoUserText } from '../../shared/ai-prompt.ts'
+import { MAX_SENT_BYTES } from '../../shared/ai.ts'
 import { cleanKey, centsText, costCents, KEY_PAGES, PROVIDER_INFO, AI_PROVIDERS, type AiProvider } from '../../shared/ai-providers.ts'
 import type { AiAnswer, AiModels, AiShotAsk, AiStatus, AiTestResult, AiVideoAsk } from '../../shared/api.ts'
 import type { Settings } from '../../shared/types.ts'
@@ -14,7 +15,6 @@ import { AiError, askPlan, baseFor, listModels, modelFor, runTest, type Backend 
  */
 
 const MAX_DIGEST = 200_000
-const MAX_PICTURE = 4_500_000
 
 /** Only when running from source for the automated tests: a stand-in lock, so tests can run where no real one exists (a bare Linux desktop). */
 const testLock = (): boolean => !app.isPackaged && process.env.SCREEN_SNAP_AI_TESTLOCK === '1'
@@ -189,7 +189,7 @@ export function registerAiIpc(ipc: IpcMain, getSettings: () => Settings, changed
   })
 
   ipc.handle('ai:ask-shot', (_e, req: AiShotAsk): Promise<AiAnswer> | AiAnswer => {
-    if (!req || !(req.png instanceof Uint8Array) || req.png.length > MAX_PICTURE || !(req.width > 0) || !(req.height > 0) || typeof req.request !== 'string') {
+    if (!req || !(req.png instanceof Uint8Array) || req.png.length > MAX_SENT_BYTES || !(req.width > 0) || !(req.height > 0) || typeof req.request !== 'string') {
       return { ok: false, kind: 'bad', error: 'That picture could not be sent (it is too big or not valid).' }
     }
     const s = getSettings()

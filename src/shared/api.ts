@@ -193,6 +193,9 @@ export interface ShotApi {
   /** Asks the AI helper for a plan for the picture. */
   aiAsk(req: AiShotAsk): Promise<AiAnswer>
   aiCancel(): Promise<void>
+  /** Shows the main window with Settings open at the AI helper. */
+  aiOpenSettings(): Promise<void>
+  onAiChanged(cb: () => void): () => void
   /** The captured picture as PNG bytes. */
   bytes(): Promise<Uint8Array>
   save(req: ShotSaveRequest): Promise<{ ok: boolean; path?: string; error?: string }>

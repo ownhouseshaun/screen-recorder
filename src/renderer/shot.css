@@ -1,6 +1,27 @@
 /* Extra styles for the screenshot review window; the rest comes from editor.css. */
 .editor.shot {
-  grid-template-rows: auto 1fr auto auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+}
+
+/* The buttons sit side by side, in groups with a thin line between them, and wrap when the window is narrow. */
+.shot .tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.shot .group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 10px;
+  border-right: 1px solid var(--border);
+}
+
+.shot .group:last-child {
+  padding-right: 0;
+  border-right: 0;
 }
 
 .shot-wrap {
@@ -104,6 +125,232 @@
 }
 
 /* No divider before the (usually invisible) crop buttons. */
-.group:has(+ .group.ghosted) {
+.shot .group:has(+ .group.ghosted) {
   border-right: 0;
+}
+
+/* ---------- Ask AI ---------- */
+.ai-btn[aria-pressed='true'] {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: var(--accent);
+}
+
+.ask-bar {
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.ask-bar[hidden],
+.ai-marks[hidden] {
+  display: none;
+}
+
+.ask-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ask-line input {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 11px;
+  font: inherit;
+  color: inherit;
+  user-select: text;
+}
+
+.ask-line input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.ask-line .primary,
+.ask-line .ghost {
+  flex: none;
+  padding: 7px 16px;
+}
+
+.ask-line .ask-cost {
+  flex: none;
+}
+
+.ask-say {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.ask-bar .primary.small {
+  align-self: center;
+}
+
+.ask-out:empty {
+  display: none;
+}
+
+.ask-bar .ask-card {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+}
+
+.ask-bar .ask-card > .ghost {
+  flex: none;
+  align-self: center;
+}
+
+.shot-plan {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.shot-plan .ask-row {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+/* a long plan scrolls here, so the picture keeps its room */
+.shot-steps {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+  max-height: 112px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.shot-steps .tip {
+  flex: 0 0 100%;
+  margin: 0;
+  font-size: 12px;
+}
+
+.shot-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  max-width: 260px;
+  padding: 6px 11px 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.shot-step.on {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+.shot-step input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.shot-step b {
+  font-weight: 500;
+}
+
+.shot-step .muted {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* what the plan would do, over the picture */
+.ai-marks {
+  position: absolute;
+  inset: 0;
+  /* names next to a box may stick out a little, but never make the picture scroll */
+  overflow: clip;
+  overflow-clip-margin: 16px;
+  pointer-events: none;
+}
+
+.ai-mark {
+  position: absolute;
+}
+
+.ai-mark.blur {
+  background: rgba(239, 68, 68, 0.14);
+  outline: 2px dashed #ef4444;
+  border-radius: 3px;
+}
+
+.ai-mark.crop {
+  outline: 2px dashed #3b82f6;
+}
+
+.ai-mark span {
+  position: absolute;
+  max-width: 180px;
+  padding: 2px 6px;
+  overflow: hidden;
+  background: #ef4444;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ai-mark.left span {
+  right: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.ai-mark.right span {
+  left: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.ai-mark.above span {
+  left: 0;
+  bottom: calc(100% + 4px);
+}
+
+.ai-mark.arrow span {
+  transform: translate(-50%, -50%);
+}
+
+.ai-mark.crop span {
+  left: 4px;
+  bottom: 4px;
+  background: #3b82f6;
+}
+
+/* a short window: the picture matters more than seeing the whole plan at once */
+@media (max-height: 700px) {
+  .ask-bar {
+    gap: 7px;
+    padding: 7px 10px;
+  }
+
+  .shot-steps {
+    max-height: 74px;
+  }
+
+  .editor.shot:has(.ask-bar:not([hidden])) .notice.info {
+    display: none;
+  }
 }

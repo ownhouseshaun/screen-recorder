@@ -73,6 +73,8 @@ If anything fails, send a screenshot plus the newest file from the logs folder. 
 - [ ] **Apply and undo:** untick a step, press **Apply**: only the ticked steps happen. One *Undo* brings everything back.
 - [ ] **With a transcript:** transcribe first, then ask to cut the long pauses and add captions.
 - [ ] **A wrong key** says so plainly, and nothing in the video changes.
+- [ ] **Screenshot, private things:** take a screenshot with an email address in it, press **✦ Ask AI**, type "blur the email addresses", **Ask**. Dashed boxes appear over them and nothing has changed yet. **Apply**, then **Save**: in the saved file the addresses can't be read, and nothing next to them is smudged.
+- [ ] **Screenshot, pointing:** "point an arrow at the … button and crop to the window": the arrow ends on the button. Untick a step to leave it out; one *Undo* takes everything back.
 
 ## Quality and playback
 

@@ -292,13 +292,13 @@ export async function runTest(b: Backend, signal?: AbortSignal): Promise<TestRes
     pictures = /red/i.test(r.text)
     lines.push(
       pictures
-        ? { label: 'Can read pictures', state: 'ok', note: 'It can. Ask AI for videos does not need it.' }
-        : { label: 'Can read pictures', state: 'warn', note: 'It did not describe the test picture correctly. That does not matter for videos.' }
+        ? { label: 'Can read pictures', state: 'ok', note: 'Works in the video editor and the screenshot editor.' }
+        : { label: 'Can read pictures', state: 'warn', note: 'It did not describe the test picture correctly. It works for videos; screenshots may not work.' }
     )
   } catch (e) {
     const err = e instanceof AiError ? e : null
     pictures = err?.kind === 'pictures' ? false : null
-    lines.push({ label: 'Can read pictures', state: 'warn', note: err?.kind === 'pictures' ? "This model can't read pictures. That does not matter for videos." : (err?.message ?? 'Could not find out.') })
+    lines.push({ label: 'Can read pictures', state: 'warn', note: err?.kind === 'pictures' ? "This model can't read pictures: it works for videos, not for screenshots." : (err?.message ?? 'Could not find out.') })
   }
   return { lines, pictures, works }
 }

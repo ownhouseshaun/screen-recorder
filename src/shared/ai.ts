@@ -11,6 +11,8 @@ import { transcriptLines, withCaptions } from './transcript.ts'
  */
 
 export const MAX_STEPS = 12
+/** A screenshot can need many small blurs (one per name in a list), and leaving some out would be worse than a long plan. */
+export const SHOT_MAX_STEPS = 60
 /** Gaps between two lines of speech that are at least this long (seconds) count as a pause. */
 export const DEFAULT_PAUSE = 1.5
 /** How much of a pause stays after "cut the long pauses" (seconds), so the speech doesn't run together. */
@@ -53,6 +55,10 @@ export interface PlanStep {
   title: string
   /** The AI's reason, if it gave one. */
   detail: string
+  /** Screenshots: two or three words for the marker on the picture ("blur · email address"). */
+  tag?: string
+  /** Screenshots: what the step is about, as the AI named it ("email address"), or nothing. */
+  about?: string
   /** Video cuts: the stretches (in the video as it is now) that go, sorted and not touching. */
   spans?: Array<[number, number]>
   /** Video cuts: seconds taken out. */
@@ -363,7 +369,8 @@ export interface SentPicture {
   height: number
 }
 
-const MIN_BOX = 0.01
+/** Smaller than this (pixels of the picture the AI saw) is not a box but a slip. */
+const MIN_BOX = 3
 
 function boxOf(raw: Record<string, unknown>, sent: SentPicture): { x: number; y: number; w: number; h: number } | null {
   const x = num(raw.x)
@@ -375,7 +382,7 @@ function boxOf(raw: Record<string, unknown>, sent: SentPicture): { x: number; y:
   const y0 = clamp(y / sent.height, 0, 1)
   const x1 = clamp((x + w) / sent.width, 0, 1)
   const y1 = clamp((y + h) / sent.height, 0, 1)
-  if (x1 - x0 < MIN_BOX || y1 - y0 < MIN_BOX) return null
+  if ((x1 - x0) * sent.width < MIN_BOX || (y1 - y0) * sent.height < MIN_BOX) return null
   return { x: r4(x0), y: r4(y0), w: r4(x1 - x0), h: r4(y1 - y0) }
 }
 
@@ -384,7 +391,9 @@ const pct = (n: number): string => `${Math.round(n * 100)}%`
 function checkShotStep(raw: Record<string, unknown>, sent: SentPicture, id: string): { step: PlanStep } | { note: string } {
   const op = str(raw.op, 24)
   const detail = str(raw.why, 160)
-  const step = (action: ShotAction, title: string): { step: PlanStep } => ({ step: { id, action, title, detail } })
+  // "the Save button" and "Save button" are the same thing
+  const about = str(raw.label, 40).replace(/^(the|an?)\s+/i, '')
+  const step = (action: ShotAction, title: string, word: string): { step: PlanStep } => ({ step: { id, action, title, detail, about, tag: about ? `${word} · ${about}` : word } })
   const where = (x: number, y: number): string => `${pct(x)} across, ${pct(y)} down`
   switch (op) {
     case 'blur':
@@ -392,8 +401,7 @@ function checkShotStep(raw: Record<string, unknown>, sent: SentPicture, id: stri
       const b = boxOf(raw, sent)
       if (!b) return { note: 'A blur had no usable box on the picture, so it was left out.' }
       const mode = op === 'pixelate' || raw.mode === 'pixelate' ? 'pixelate' : 'blur'
-      const what = str(raw.label, 40)
-      return step({ op: 'blur', ...b, mode }, `${mode === 'pixelate' ? 'Pixelate' : 'Blur'} ${what ? `the ${what}` : 'one part'} (${where(b.x, b.y)})`)
+      return step({ op: 'blur', ...b, mode }, `${mode === 'pixelate' ? 'Pixelate' : 'Blur'} ${about ? `the ${about}` : `one part (${where(b.x, b.y)})`}`, mode)
     }
     case 'arrow': {
       const x1 = num(raw.x1)
@@ -403,15 +411,13 @@ function checkShotStep(raw: Record<string, unknown>, sent: SentPicture, id: stri
       if (x1 === null || y1 === null || x2 === null || y2 === null) return { note: 'An arrow had no start or end point, so it was left out.' }
       const a = { x1: r4(clamp(x1 / sent.width, 0, 1)), y1: r4(clamp(y1 / sent.height, 0, 1)), x2: r4(clamp(x2 / sent.width, 0, 1)), y2: r4(clamp(y2 / sent.height, 0, 1)) }
       if (Math.hypot((a.x2 - a.x1) * sent.width, (a.y2 - a.y1) * sent.height) < 10) return { note: 'An arrow was too short, so it was left out.' }
-      const what = str(raw.label, 40)
-      return step({ op: 'arrow', ...a }, `Draw an arrow ${what ? `to ${what} ` : ''}(ends ${where(a.x2, a.y2)})`)
+      return step({ op: 'arrow', ...a }, about ? `Arrow to the ${about}` : `Draw an arrow (ends ${where(a.x2, a.y2)})`, 'arrow')
     }
     case 'box':
     case 'highlight': {
       const b = boxOf(raw, sent)
       if (!b) return { note: 'A box had no usable place on the picture, so it was left out.' }
-      const what = str(raw.label, 40)
-      return step({ op: 'box', ...b }, `Draw a box ${what ? `round the ${what} ` : ''}(${where(b.x, b.y)})`)
+      return step({ op: 'box', ...b }, about ? `Box round the ${about}` : `Draw a box (${where(b.x, b.y)})`, 'box')
     }
     case 'text': {
       const text = str(raw.text, 60)
@@ -419,13 +425,13 @@ function checkShotStep(raw: Record<string, unknown>, sent: SentPicture, id: stri
       const y = num(raw.y)
       if (!text || x === null || y === null) return { note: 'A text label had no words or no place, so it was left out.' }
       const a = { x: r4(clamp(x / sent.width, 0, 1)), y: r4(clamp(y / sent.height, 0, 1)) }
-      return step({ op: 'text', ...a, text }, `Write "${text}" (${where(a.x, a.y)})`)
+      return step({ op: 'text', ...a, text }, `Write "${text}"`, 'text')
     }
     case 'crop': {
       const b = boxOf(raw, sent)
       if (!b) return { note: 'A crop had no usable box on the picture, so it was left out.' }
       if (b.w < 0.05 || b.h < 0.05) return { note: 'A crop was far too small, so it was left out.' }
-      return step({ op: 'crop', ...b }, `Crop to ${pct(b.w)} × ${pct(b.h)} of the picture`)
+      return step({ op: 'crop', ...b }, about ? `Crop to the ${about}` : `Crop to ${pct(b.w)} × ${pct(b.h)} of the picture`, 'crop')
     }
     default:
       return { note: op ? `I can't do "${op}" yet, so that step was left out.` : 'A step had no name, so it was left out.' }
@@ -437,24 +443,84 @@ export function resolveShotPlan(raw: RawPlan, sent: SentPicture): Plan {
   const notes: string[] = [...raw.cannot]
   const steps: PlanStep[] = []
   raw.steps.forEach((r, i) => {
-    if (steps.length >= MAX_STEPS) {
-      if (i === MAX_STEPS) notes.push(`Only the first ${MAX_STEPS} steps are shown.`)
+    if (steps.length >= SHOT_MAX_STEPS) {
+      if (i === SHOT_MAX_STEPS) notes.push(`Only the first ${SHOT_MAX_STEPS} steps are shown. Apply them, then ask again for the rest.`)
       return
     }
     const out = checkShotStep(r, sent, `s${i + 1}`)
-    if ('step' in out) steps.push(out.step)
-    else notes.push(out.note)
+    if ('note' in out) notes.push(out.note)
+    else if (out.step.action.op === 'crop' && steps.some((s) => s.action.op === 'crop')) notes.push('A picture can be cropped once at a time, so the second crop was left out.')
+    else steps.push(out.step)
   })
   return { kind: 'shot', summary: raw.summary, steps, notes }
 }
 
-/** The picture is sent smaller than this (long side, pixels) so the answer comes quickly and cheaply. */
-export const SHOT_MAX_SIDE = 1568
+/** Steps shown as one line with one tick: all the blurs over the same kind of thing go together. */
+export interface ShotGroup {
+  ids: string[]
+  title: string
+  detail: string
+}
 
-/** How the real screenshot is shrunk for sending: the size of the copy the AI sees (never larger than the original). */
-export function sentSize(width: number, height: number, maxSide = SHOT_MAX_SIDE): SentPicture {
-  const k = Math.min(1, maxSide / Math.max(width, height, 1))
-  return { width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)) }
+export function groupShot(steps: PlanStep[]): ShotGroup[] {
+  const groups = new Map<string, PlanStep[]>()
+  for (const s of steps) {
+    const a = s.action
+    const key = a.op === 'blur' ? `${a.mode}|${(s.about ?? '').toLowerCase()}` : s.id
+    groups.set(key, [...(groups.get(key) ?? []), s])
+  }
+  return [...groups.values()].map((g) => {
+    const a = g[0].action
+    const verb = a.op === 'blur' && a.mode === 'pixelate' ? 'Pixelate' : 'Blur'
+    return {
+      ids: g.map((s) => s.id),
+      title: g.length === 1 ? g[0].title : g[0].about ? `${verb} ${g.length} × ${g[0].about}` : `${verb} ${g.length} parts`,
+      detail: g.find((s) => s.detail)?.detail ?? ''
+    }
+  })
+}
+
+const SHOT_ORDER = ['blur', 'box', 'arrow', 'text', 'crop']
+
+/** The order the ticked steps are carried out in: hiding first (so a blur never smears an arrow), cropping last (positions are of the whole picture). */
+export const shotActions = (steps: PlanStep[]): ShotAction[] =>
+  steps.map((s) => s.action as ShotAction).sort((a, b) => SHOT_ORDER.indexOf(a.op) - SHOT_ORDER.indexOf(b.op))
+
+/**
+ * The biggest picture a service looks at without shrinking it first. If it did shrink it, every position it gives back would be off.
+ * Anthropic's numbers are from its "image coordinates" guide (December 2026) and hold for all the models offered here; the smaller
+ * limits are its older models' and are used for every other service.
+ */
+export interface PictureLimit {
+  side: number
+  tokens: number
+}
+export const ANTHROPIC_PICTURE: PictureLimit = { side: 2576, tokens: 4784 }
+export const OTHER_PICTURE: PictureLimit = { side: 1568, tokens: 1568 }
+
+/** Services refuse a picture file over 5 MB once it is written out as text, which makes it a third longer. */
+export const MAX_SENT_BYTES = 3_700_000
+
+/** What a picture costs to look at: one token for each square of 28 pixels. */
+export const pictureTokens = (width: number, height: number): number => Math.ceil(width / 28) * Math.ceil(height / 28)
+
+/** The size of the copy the AI sees: as big as the service takes as it is, never bigger than the original. */
+export function sentSize(width: number, height: number, limit: PictureLimit = OTHER_PICTURE): SentPicture {
+  const fits = (w: number, h: number): boolean => Math.ceil(Math.max(w, h) / 28) * 28 <= limit.side && pictureTokens(w, h) <= limit.tokens
+  if (fits(width, height)) return { width, height }
+  const at = (long: number): SentPicture => {
+    const short = Math.max(1, Math.round((long * Math.min(width, height)) / Math.max(width, height)))
+    return width >= height ? { width: long, height: short } : { width: short, height: long }
+  }
+  let lo = 1
+  let hi = Math.max(width, height)
+  while (lo + 1 < hi) {
+    const mid = Math.floor((lo + hi) / 2)
+    const s = at(mid)
+    if (fits(s.width, s.height)) lo = mid
+    else hi = mid
+  }
+  return at(lo)
 }
 
 // ---------- on the whole ----------

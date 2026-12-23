@@ -24,8 +24,9 @@ async function fakeService(answer) {
       if (req.url === '/v1/models') return send(200, { data: [{ id: 'text-only' }, { id: 'sees-pictures' }] })
       if (req.url !== '/v1/chat/completions') return send(404, {})
       if (answer) {
-        const asked = /<request>\n([\s\S]*?)\n<\/request>/.exec(JSON.parse(data).messages.map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n'))?.[1] ?? ''
-        const a = answer(asked)
+        const words = JSON.parse(data).messages.map((m) => (typeof m.content === 'string' ? m.content : m.content.map((c) => c.text ?? '').join('\n'))).join('\n')
+        const asked = /<request>\n([\s\S]*?)\n<\/request>/.exec(words)?.[1] ?? ''
+        const a = answer(asked, words)
         const reply = () => (a.status ? send(a.status, a.body ?? {}) : send(200, { choices: [{ message: { role: 'assistant', content: typeof a.plan === 'string' ? a.plan : JSON.stringify(a.plan) }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } }))
         return void setTimeout(reply, a.wait ?? 0)
       }
@@ -129,7 +130,7 @@ async function aiSettingsSuite({ main, check, shot, sleep, userData }) {
     await main.click('#ai-test')
     await resultShown()
     lines = await main.$$eval('#ai-result .ai-line', (l) => l.map((x) => x.className.replace('ai-line ', '')).join(','))
-    check('AI settings: a model that can’t read pictures is said to work for video only', lines === 'ok,ok,warn' && /does not matter for videos/.test(await text('#ai-result')), await text('#ai-result'))
+    check('AI settings: a model that can’t read pictures is said to work for video only', lines === 'ok,ok,warn' && /not for screenshots/.test(await text('#ai-result')), await text('#ai-result'))
 
     await type('#ai-url', two.url)
     check('AI settings: another address does not take the saved key along', !(await status()).keySaved && /belongs to another address/.test(await text('#ai-state')), await text('#ai-state'))

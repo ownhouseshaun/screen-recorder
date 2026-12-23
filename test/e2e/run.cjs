@@ -12,6 +12,7 @@ const http = require('node:http')
 const { editorSuite } = require('./editor-suite.cjs')
 const { aiSettingsSuite } = require('./ai-settings-suite.cjs')
 const { aiVideoSuite } = require('./ai-video-suite.cjs')
+const { aiShotSuite } = require('./ai-shot-suite.cjs')
 
 const ROOT = path.resolve(__dirname, '../..')
 const FFMPEG = require('ffmpeg-static')
@@ -417,6 +418,13 @@ async function record(app, main, label, { seconds, region, checkAffinity, pauses
 }
 
 /** Starts a screenshot from the panel; returns the review window once the picture is ready. */
+/** A click that makes its window close: it may be gone before Playwright has finished the click. What the click did is checked by the caller. */
+async function clickAway(page, sel) {
+  await page.click(sel).catch((e) => {
+    if (!/has been closed/.test(e.message) || !page.isClosed()) throw e
+  })
+}
+
 async function snap(app, main, label, { region, delay = 0 } = {}) {
   log(`--- screenshot: ${label} ---`)
   await setSettings(main, { shotMode: region ? 'region' : 'fullscreen', shotDelay: delay })
@@ -1472,7 +1480,7 @@ async function save(app, editor, name) {
         const defName = await review.inputValue('#name')
         check('Screenshot: default name is "Screenshot <date> <time>"', /^Screenshot \d{4}-\d\d-\d\d \d\d-\d\d-\d\d$/.test(defName), defName)
         await review.fill('#name', 'e2e-shot-whole')
-        await review.click('#save')
+        await clickAway(review, '#save')
         await waitGone(app, 'shot.html', 60000)
         const f = shotFile('e2e-shot-whole')
         check('Screenshot: file saved in the screenshots folder', fs.existsSync(f), f)
@@ -1495,7 +1503,7 @@ async function save(app, editor, name) {
         const infoLine = await review.textContent('#info')
         check('Screenshot: region picture is exactly the selected size', infoLine.startsWith(`${wantW} × ${wantH} px`), `${infoLine} (wanted ${wantW}×${wantH})`)
         await review.fill('#name', 'e2e-shot-region')
-        await review.click('#save')
+        await clickAway(review, '#save')
         await waitGone(app, 'shot.html', 60000)
         const img = decodeImage(shotFile('e2e-shot-region'))
         check('Screenshot: region PNG has the selected pixel size', img.width === wantW && img.height === wantH, imgDims(img))
@@ -1546,7 +1554,7 @@ async function save(app, editor, name) {
         const nd = /(\d+) × (\d+) px/.exec(after)
         check('Screenshot editor: Crop makes the picture smaller', +nd[1] < +dims[1] * 0.9 && +nd[2] < +dims[2] * 0.9, `${dims[1]}×${dims[2]} → ${nd[1]}×${nd[2]}`)
         await review.fill('#name', 'e2e-shot-edit')
-        await review.click('#save')
+        await clickAway(review, '#save')
         await waitGone(app, 'shot.html', 60000)
         const img = decodeImage(shotFile('e2e-shot-edit'))
         check('Screenshot editor: saved picture has the cropped size', img.width === +nd[1] && img.height === +nd[2], `${imgDims(img)} (wanted ${nd[1]}×${nd[2]})`)
@@ -1578,7 +1586,7 @@ async function save(app, editor, name) {
           await review.selectOption('#format', id)
         }
         await review.fill('#name', `e2e-shot-${id}`)
-        await review.click('#save')
+        await clickAway(review, '#save')
         await waitGone(app, 'shot.html', 60000)
         const f = shotFile(`e2e-shot-${id}`, ext)
         check(`Screenshot: ${id.toUpperCase()} file saved`, fs.existsSync(f), f)
@@ -1655,7 +1663,7 @@ async function save(app, editor, name) {
         const took = (Date.now() - t0) / 1000
         check('Screenshot: the delay waits before capturing', took >= 2.5, `${took.toFixed(1)}s`)
         await review.fill('#name', 'e2e-shot-delay')
-        await review.click('#save')
+        await clickAway(review, '#save')
         await waitGone(app, 'shot.html', 60000)
         if (desktop) {
           const d = diffFromDesktop(decodeImage(shotFile('e2e-shot-delay')), desktop, 0, 0)
@@ -1672,6 +1680,15 @@ async function save(app, editor, name) {
         await setSettings(main, { shotDelay: 0 })
         await main.click('#tab-record')
       }
+    }
+
+    // 11b) Ask AI in the screenshot editor
+    if (only('aishot')) {
+      log('--- Ask AI in the screenshot editor ---')
+      await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })
+      fs.mkdirSync(shotDir, { recursive: true })
+      await aiShotSuite({ app, main, check, shot, sleep, display, decodeImage, shotFile, dragOnCanvas, clickAway, snap: (label) => snap(app, main, label), gone: () => waitGone(app, 'shot.html', 60000) })
+      await main.click('#tab-record')
     }
 
     // 10) Cancel during the countdown leaves nothing behind

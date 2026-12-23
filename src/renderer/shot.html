@@ -25,6 +25,7 @@
       <section id="wrap" class="stage-wrap shot-wrap">
         <div id="box" class="canvas-box">
           <canvas id="view"></canvas>
+          <div id="ai-marks" class="ai-marks" hidden></div>
           <div id="crop" class="crop-layer" hidden>
             <div id="crop-box" class="crop-box">
               <span class="crop-size" id="crop-size"></span>
@@ -49,6 +50,9 @@
           <button id="t-text" type="button" class="ghost tool" data-tool="text" aria-pressed="false">Text</button>
         </div>
         <div class="group">
+          <button id="t-ai" type="button" class="ghost ai-btn" aria-pressed="false" aria-expanded="false" aria-controls="ask-bar">✦ Ask AI</button>
+        </div>
+        <div class="group">
           <span id="swatches" class="swatches" role="radiogroup" aria-label="Colour"></span>
           <select id="size" aria-label="Thickness">
             <option value="1">Thin</option>
@@ -65,6 +69,8 @@
           <button id="crop-cancel" type="button" class="ghost">Cancel</button>
         </div>
       </section>
+
+      <section id="ask-bar" class="ask ask-bar" aria-label="Ask AI" hidden></section>
 
       <footer class="save">
         <div class="save-row">

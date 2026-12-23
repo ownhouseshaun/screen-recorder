@@ -8,7 +8,7 @@ import { inflateSync } from 'node:zlib'
 import { AiError, askPlan, baseFor, listModels, modelFor, runTest, type Backend } from '../src/main/ai/service.ts'
 import { KeyStore, keySlot, type Cipher } from '../src/main/ai/keystore.ts'
 import { testPicture } from '../src/main/ai/png.ts'
-import { centsText, cleanKey, costCents, estimateTokens, pictureTokens, safeServiceUrl } from '../src/shared/ai-providers.ts'
+import { centsText, cleanKey, costCents, estimateTokens, safeServiceUrl } from '../src/shared/ai-providers.ts'
 
 const PLAN = JSON.stringify({ summary: 'Cut a bit', steps: [{ op: 'cut', from: 2, to: 4, why: 'asked' }], cannot: [] })
 
@@ -269,7 +269,7 @@ test("Test: a model that cannot see pictures still passes for videos, and says s
     assert.equal(r.works, true)
     assert.equal(r.pictures, false)
     assert.equal(r.lines[2].state, 'warn')
-    assert.match(r.lines[2].note, /does not matter for videos/)
+    assert.match(r.lines[2].note, /not for screenshots/)
   } finally {
     f.server.close()
   }
@@ -324,7 +324,6 @@ test('service addresses, keys and prices', () => {
   assert.equal(centsText(0.1), 'under 1¢')
   assert.equal(centsText(null), 'price set by your service')
   assert.equal(costCents('openai', 'fast', 1000, 1000), null)
-  assert.ok(pictureTokens(1568, 784) > 1500 && pictureTokens(1568, 784) < 1700)
 })
 
 test('a Custom key is only ever used for the address it was saved for', () => {

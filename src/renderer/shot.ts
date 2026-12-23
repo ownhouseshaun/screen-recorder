@@ -1,5 +1,8 @@
+import type { ShotAction } from '../shared/ai.ts'
 import { imageFormat, IMAGE_FORMATS } from '../shared/formats.ts'
+import { mosaic, squareSize } from '../shared/hide.ts'
 import type { ImageFormat, ShotSource } from '../shared/types.ts'
+import { ShotAsk } from './shot/ask.ts'
 
 const api = window.shot
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
@@ -21,6 +24,9 @@ type Op =
   | { t: 'hl'; color: string; width: number; pts: Pt[] }
   | { t: 'arrow'; color: string; width: number; a: Pt; b: Pt }
   | { t: 'text'; color: string; size: number; at: Pt; text: string }
+  | { t: 'box'; color: string; width: number; x: number; y: number; w: number; h: number }
+  /** A part that is hidden: `squares` holds its few average colours, painted over it (see hide.ts). */
+  | { t: 'hide'; mode: 'blur' | 'pixelate'; x: number; y: number; w: number; h: number; squares: HTMLCanvasElement }
 type Tool = 'none' | 'crop' | 'pen' | 'hl' | 'arrow' | 'text'
 interface Snapshot {
   base: HTMLCanvasElement
@@ -34,6 +40,8 @@ let src: ShotSource | null = null
 let base = document.createElement('canvas')
 let ops: Op[] = []
 let live: Op | null = null
+/** What an AI plan would draw: shown on screen only, never part of the picture. */
+let planned: Op[] = []
 let undoStack: Snapshot[] = []
 let redoStack: Snapshot[] = []
 let edited = false
@@ -51,6 +59,8 @@ let textInput: HTMLInputElement | null = null
 const unit = (): number => Math.max(1, base.width / 900)
 const stroke = (): number => Math.round(unit() * 2.5 * Number(sizeSel.value))
 const fontSize = (): number => Math.round(unit() * 12 * (1 + (Number(sizeSel.value) - 1) * 0.6)) + 6
+
+const fontOf = (size: number): string => `600 ${size}px "Segoe UI", system-ui, -apple-system, sans-serif`
 
 function drawOp(ctx: CanvasRenderingContext2D, op: Op): void {
   ctx.save()
@@ -92,9 +102,16 @@ function drawOp(ctx: CanvasRenderingContext2D, op: Op): void {
       ctx.closePath()
       ctx.fill()
     }
+  } else if (op.t === 'box') {
+    ctx.strokeStyle = op.color
+    ctx.lineWidth = op.width
+    ctx.strokeRect(op.x, op.y, op.w, op.h)
+  } else if (op.t === 'hide') {
+    ctx.imageSmoothingEnabled = op.mode === 'blur'
+    ctx.drawImage(op.squares, op.x, op.y, op.w, op.h)
   } else {
     ctx.fillStyle = op.color
-    ctx.font = `600 ${op.size}px "Segoe UI", system-ui, -apple-system, sans-serif`
+    ctx.font = fontOf(op.size)
     ctx.textBaseline = 'top'
     op.text.split('\n').forEach((line, i) => ctx.fillText(line, op.at[0], op.at[1] + i * op.size * 1.2))
   }
@@ -105,6 +122,7 @@ function render(): void {
   const ctx = view.getContext('2d')!
   ctx.drawImage(base, 0, 0)
   for (const op of ops) drawOp(ctx, op)
+  for (const op of planned) drawOp(ctx, op)
   if (live) drawOp(ctx, live)
 }
 
@@ -190,7 +208,86 @@ function redo(): void {
 function updateButtons(): void {
   ;($('undo') as HTMLButtonElement).disabled = !undoStack.length
   ;($('redo') as HTMLButtonElement).disabled = !redoStack.length
+  ask.changed()
 }
+
+// ---------- Ask AI ----------
+
+/** A step of an AI plan as something to draw. `under` is the picture as it is, for the colours of a hidden part. */
+function plannedOp(a: ShotAction, under: HTMLCanvasElement): Op | null {
+  const W = base.width
+  const H = base.height
+  switch (a.op) {
+    case 'arrow':
+      return { t: 'arrow', color, width: stroke(), a: [a.x1 * W, a.y1 * H], b: [a.x2 * W, a.y2 * H] }
+    case 'box':
+      return { t: 'box', color, width: stroke(), x: a.x * W, y: a.y * H, w: a.w * W, h: a.h * H }
+    case 'text': {
+      const size = fontSize()
+      const ctx = view.getContext('2d')!
+      ctx.save()
+      ctx.font = fontOf(size)
+      const wide = ctx.measureText(a.text).width
+      ctx.restore()
+      // kept on the picture when it would run off the right or the bottom
+      return { t: 'text', color, size, at: [Math.max(0, Math.min(a.x * W, W - wide - 4)), Math.max(0, Math.min(a.y * H, H - size * 1.2))], text: a.text }
+    }
+    case 'blur': {
+      // whole pixels, rounded outwards, so no sliver of what is hidden is left along an edge
+      const x = Math.floor(a.x * W)
+      const y = Math.floor(a.y * H)
+      const w = Math.min(W, Math.ceil((a.x + a.w) * W)) - x
+      const h = Math.min(H, Math.ceil((a.y + a.h) * H)) - y
+      const m = mosaic(under.getContext('2d')!.getImageData(x, y, w, h).data, w, h, squareSize(w, h, unit()))
+      const squares = document.createElement('canvas')
+      squares.width = m.cols
+      squares.height = m.rows
+      const ctx = squares.getContext('2d')!
+      const img = ctx.createImageData(m.cols, m.rows)
+      img.data.set(m.rgba)
+      ctx.putImageData(img, 0, 0)
+      return { t: 'hide', mode: a.mode, x, y, w, h, squares }
+    }
+    case 'crop':
+      return null
+  }
+}
+
+function applyPlan(actions: ShotAction[]): void {
+  const under = flatten()
+  const drawn = actions.map((a) => plannedOp(a, under)).filter((o): o is Op => !!o)
+  pushUndo()
+  planned = []
+  ops.push(...drawn)
+  const crop = actions.find((a) => a.op === 'crop')
+  if (crop) {
+    const x = Math.round(crop.x * base.width)
+    const y = Math.round(crop.y * base.height)
+    cropTo(x, y, Math.max(1, Math.min(Math.round(crop.w * base.width), base.width - x)), Math.max(1, Math.min(Math.round(crop.h * base.height), base.height - y)))
+  }
+  touched()
+  render()
+}
+
+const WORDS: Record<Op['t'], string> = { pen: 'a line drawn by hand', hl: 'a highlighter stroke', arrow: 'an arrow', text: 'a text label', box: 'a box', hide: 'a part that is already hidden' }
+
+const ask = new ShotAsk($('ask-bar'), $('ai-marks'), {
+  state: () => ({ base, ops: ops.slice() }),
+  picture: flatten,
+  drawn: () => ops.map((o) => (o.t === 'text' ? `text "${o.text}"` : WORDS[o.t])),
+  settle: () => {
+    commitText()
+    if (tool !== 'none') setTool(tool)
+  },
+  preview: (actions) => {
+    if (!actions.length && !planned.length) return
+    // hidden and cropped parts are shown as dashed boxes over the picture instead
+    planned = actions.filter((a) => a.op !== 'blur' && a.op !== 'crop').map((a) => plannedOp(a, base)!)
+    render()
+  },
+  apply: applyPlan,
+  undo
+})
 
 // ---------- tools ----------
 
@@ -357,19 +454,23 @@ function applyCrop(): void {
   const y = Math.round(cropRect.y)
   const w = Math.max(1, Math.min(Math.round(cropRect.w), base.width - x))
   const h = Math.max(1, Math.min(Math.round(cropRect.h), base.height - y))
-  const flat = flatten()
   if (w === base.width && h === base.height) return setTool('crop')
   pushUndo()
+  setTool('crop')
+  cropTo(x, y, w, h)
+  updateButtons()
+}
+
+/** Burns in what is drawn and keeps only this part of the picture. */
+function cropTo(x: number, y: number, w: number, h: number): void {
   const out = document.createElement('canvas')
   out.width = w
   out.height = h
-  out.getContext('2d')!.drawImage(flat, x, y, w, h, 0, 0, w, h)
+  out.getContext('2d')!.drawImage(flatten(), x, y, w, h, 0, 0, w, h)
   ops = []
-  setTool('crop')
   edited = true
   api.setDirty(true)
   applyBase(out)
-  updateButtons()
 }
 
 // ---------- saving ----------
@@ -428,6 +529,12 @@ function bind(): void {
   $('crop-cancel').addEventListener('click', () => setTool('crop'))
   $('zoom-fit').addEventListener('click', () => ((zoom = 'fit'), layout()))
   $('zoom-100').addEventListener('click', () => ((zoom = 1), layout()))
+  $('t-ai').addEventListener('click', () => {
+    const open = ask.toggle()
+    $('t-ai').setAttribute('aria-pressed', String(open))
+    $('t-ai').setAttribute('aria-expanded', String(open))
+    layout()
+  })
   $('undo').addEventListener('click', undo)
   $('redo').addEventListener('click', redo)
   $('copy').addEventListener('click', () => void copy())
@@ -439,6 +546,7 @@ function bind(): void {
     renderFormat()
   })
   formatSel.addEventListener('change', renderFormat)
+  sizeSel.addEventListener('change', () => ask.changed())
 
   const swatches = $('swatches')
   for (const c of COLORS) {
@@ -451,6 +559,7 @@ function bind(): void {
     b.addEventListener('click', () => {
       color = c
       swatches.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x === b)))
+      ask.changed()
     })
     swatches.append(b)
   }
@@ -458,6 +567,8 @@ function bind(): void {
   window.addEventListener('keydown', (e) => {
     const typing = (e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT'
     const mod = e.ctrlKey || e.metaKey
+    // in the Ask AI box, undo and redo are for the words being typed
+    if (mod && (e.target as HTMLElement).id === 'ai-request' && ['z', 'y'].includes(e.key.toLowerCase())) return
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault()
       if (e.shiftKey) redo()
@@ -480,7 +591,7 @@ function showLoadError(message: string): void {
   const msg = $('stage-msg')
   msg.textContent = message
   msg.hidden = false
-  for (const id of ['save', 'save-as', 'copy']) ($(id) as HTMLButtonElement).disabled = true
+  for (const id of ['save', 'save-as', 'copy', 't-ai']) ($(id) as HTMLButtonElement).disabled = true
 }
 
 async function init(): Promise<void> {

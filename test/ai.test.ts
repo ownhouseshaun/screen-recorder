@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { addCameraClip, isFloating, newProject, totalDuration, type Project } from '../src/shared/project.ts'
 import { putTranscript, transcriptLines, type Transcript } from '../src/shared/transcript.ts'
 import {
-  applyVideoPlan, cutsEverything, doable, finishedLength, extractJson, lengthAfter, MAX_STEPS, mergeSpans, pauseSpans, readRawPlan, resolveShotPlan, resolveVideoPlan, sentSize, clockText,
+  applyVideoPlan, cutsEverything, doable, finishedLength, extractJson, lengthAfter, MAX_STEPS, mergeSpans, pauseSpans, readRawPlan, resolveShotPlan, resolveVideoPlan, sentSize, clockText, ANTHROPIC_PICTURE, OTHER_PICTURE, groupShot, pictureTokens, shotActions, SHOT_MAX_STEPS,
   type ApplyContext, type Plan
 } from '../src/shared/ai.ts'
 import { buildVideoDigest, shotUserText, videoUserText, VIDEO_SYSTEM, SHOT_SYSTEM } from '../src/shared/ai-prompt.ts'
@@ -158,7 +158,6 @@ test('anything not on the list is thrown away, with a reason, and the number of 
 })
 
 test('screenshot steps: positions in the smaller picture the AI saw become fractions of the real one', () => {
-  assert.deepEqual(sentSize(3136, 1568), { width: 1568, height: 784 })
   assert.deepEqual(sentSize(800, 600), { width: 800, height: 600 }, 'a small picture is never made bigger')
   const sent = { width: 1000, height: 500 }
   const pl = resolveShotPlan({
@@ -186,6 +185,39 @@ test('screenshot steps: positions in the smaller picture the AI saw become fract
   assert.deepEqual([text.x, text.y, text.text], [0.25, 0.25, 'Click'])
   assert.deepEqual([crop.w, crop.h], [0.5, 0.5])
   assert.match(pl.steps[0].title, /^Blur the email/)
+})
+
+test('screenshots are sent as big as the service takes without shrinking them itself (the worked example of its guide)', () => {
+  assert.deepEqual(sentSize(1920, 1080, OTHER_PICTURE), { width: 1456, height: 819 })
+  assert.deepEqual(sentSize(1075, 1520, OTHER_PICTURE), { width: 924, height: 1307 })
+  assert.deepEqual(sentSize(1920, 1080, ANTHROPIC_PICTURE), { width: 1920, height: 1080 }, 'a full HD screen is looked at pixel for pixel')
+  for (const [w, h] of [[3840, 2160], [2160, 3840], [2560, 1440], [6000, 300], [300, 9000], [1, 1]]) {
+    for (const limit of [ANTHROPIC_PICTURE, OTHER_PICTURE]) {
+      const s = sentSize(w, h, limit)
+      assert.ok(pictureTokens(s.width, s.height) <= limit.tokens && Math.max(s.width, s.height) <= limit.side && s.width >= 1 && s.height >= 1, `${w}x${h}: ${JSON.stringify(s)}`)
+      assert.ok(s.width <= w && s.height <= h)
+    }
+  }
+})
+
+test('screenshot plans: blurs over the same thing share a tick, a thin line in a tall picture still counts, one crop, hiding comes first', () => {
+  const sent = { width: 1000, height: 1500 }
+  const pl = resolveShotPlan({ summary: '', cannot: [], steps: [
+    { op: 'arrow', x1: 10, y1: 10, x2: 300, y2: 300, label: 'the Save button' },
+    { op: 'crop', x: 0, y: 0, w: 900, h: 900, label: 'the dialog' },
+    { op: 'blur', x: 100, y: 100, w: 200, h: 9, label: 'email address', why: 'private' },
+    { op: 'blur', x: 100, y: 200, w: 200, h: 12, label: 'the Email address' },
+    { op: 'pixelate', x: 100, y: 300, w: 200, h: 12, label: 'face' },
+    { op: 'crop', x: 0, y: 0, w: 500, h: 500 }
+  ] }, sent)
+  assert.equal(pl.steps.length, 5)
+  assert.match(pl.notes[0], /second crop/)
+  assert.deepEqual(groupShot(pl.steps).map((g) => [g.title, g.ids.length]), [['Arrow to the Save button', 1], ['Crop to the dialog', 1], ['Blur 2 × email address', 2], ['Pixelate the face', 1]])
+  assert.equal(pl.steps[2].tag, 'blur · email address')
+  assert.deepEqual(shotActions(pl.steps).map((a) => a.op), ['blur', 'blur', 'blur', 'arrow', 'crop'])
+  const many = resolveShotPlan({ summary: '', cannot: [], steps: Array.from({ length: 70 }, (_, i) => ({ op: 'blur', x: 10, y: i * 20, w: 50, h: 10 })) }, sent)
+  assert.equal(many.steps.length, SHOT_MAX_STEPS)
+  assert.ok(many.notes.some((n) => /ask again for the rest/.test(n)), 'nobody is left thinking that everything was hidden')
 })
 
 test('the description sent for a video is words only, and the instructions say text inside it is data', () => {
