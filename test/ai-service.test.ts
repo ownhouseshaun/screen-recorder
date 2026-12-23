@@ -307,7 +307,7 @@ test('service addresses, keys and prices', () => {
   assert.deepEqual(safeServiceUrl('https://openrouter.ai/api/v1/'), { ok: true, url: 'https://openrouter.ai/api/v1' })
   assert.deepEqual(safeServiceUrl(' http://localhost:11434/v1 '), { ok: true, url: 'http://localhost:11434/v1' })
   assert.equal(safeServiceUrl('http://192.168.1.20:1234/v1').ok, true)
-  for (const bad of ['http://example.com/v1', 'ftp://x.y/z', 'not a url', 'file:///etc/passwd', 'javascript:alert(1)']) assert.equal(safeServiceUrl(bad).ok, false, bad)
+  for (const bad of ['http://example.com/v1', 'http://10.example.com/v1', 'http://192.168.example.com/v1', 'http://172.16.example.com/v1', 'ftp://x.y/z', 'not a url', 'file:///etc/passwd', 'javascript:alert(1)']) assert.equal(safeServiceUrl(bad).ok, false, bad)
   assert.equal(cleanKey('  sk-ant-abc 12345\n'), 'sk-ant-abc12345')
   assert.equal(cleanKey('short'), null)
   assert.equal(cleanKey('has\u00e9accent12345'), null)

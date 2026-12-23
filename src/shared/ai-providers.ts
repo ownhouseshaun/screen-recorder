@@ -83,7 +83,9 @@ export function safeServiceUrl(raw: string): { ok: true; url: string } | { ok: f
   if (u.protocol === 'https:') return { ok: true, url: tidy() }
   if (u.protocol !== 'http:') return { ok: false, reason: 'The address must start with https:// (or http:// for a program on this computer).' }
   const h = u.hostname.toLowerCase()
-  const local = h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h.endsWith('.local') || /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+  // Only a real IPv4 address counts as a home-network one: "10.example.com" is a name on the internet.
+  const homeIp = /^\d+\.\d+\.\d+\.\d+$/.test(h) && (/^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h))
+  const local = h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h.endsWith('.local') || homeIp
   if (!local) return { ok: false, reason: 'A plain http:// address is only allowed for a program on this computer or home network. Use https:// for anything on the internet.' }
   return { ok: true, url: tidy() }
 }
