@@ -32,7 +32,7 @@ async function clicksSuite(c) {
   }
   const openTarget = () => app.evaluate(async ({ BrowserWindow, screen }, html) => {
     const d = screen.getPrimaryDisplay()
-    const w = new BrowserWindow({ ...d.bounds, frame: false, resizable: false, skipTaskbar: true, webPreferences: { backgroundThrottling: false } })
+    const w = new BrowserWindow({ ...d.bounds, frame: false, resizable: false, skipTaskbar: true, alwaysOnTop: true, webPreferences: { backgroundThrottling: false } }) // (on top: an earlier part's clicks can have brought another program to the front)
     await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
     w.setBounds(d.bounds)
     w.focus()
@@ -195,6 +195,7 @@ async function clicksSuite(c) {
       n++
       x0 = Math.min(x0, x), x1 = Math.max(x1, x), y0 = Math.min(y0, y), y1 = Math.max(y1, y)
     }
+    if (!n && buf.length) return { n, corner: [...buf.subarray(0, 3)], spot: [...buf.subarray((Math.floor(H * A[1]) * W + Math.floor(W * A[0])) * 3).subarray(0, 3)] }
     return { n, x: (x0 + x1 + 1) / 2 / W, y: (y0 + y1 + 1) / 2 / H, w: x1 - x0 + 1, h: y1 - y0 + 1 }
   }
   const pink = (r, g, b) => r > 190 && b > 190 && g < 90
