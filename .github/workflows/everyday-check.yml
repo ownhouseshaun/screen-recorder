@@ -13,7 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         # "published" tries the version people have now, to see that this check finds what is wrong with it (only when asked for)
-        which: ${{ fromJSON(contains(github.event.head_commit.message, '[compare]') && '["this","published"]' || '["this"]') }}
+        # and this version three times over, each on a computer of its own, because some faults only show now and then
+        which: ${{ fromJSON(contains(github.event.head_commit.message, '[compare]') && '["1","2","3","published"]' || '["1","2","3"]') }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -38,7 +39,7 @@ jobs:
           curl -sSfL -o "Screen-Snap-Setup-$v.exe" "$feed/Screen-Snap-Setup-$v.exe"
           node test/e2e/everyday.cjs "Screen-Snap-Setup-$v.exe" dist-newer --report
       - name: This version
-        if: matrix.which == 'this'
+        if: matrix.which != 'published'
         run: |
           npx electron-builder --win nsis --publish never -c.extraMetadata.version=1.9.0 -c.directories.output=dist-older -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
           node test/e2e/everyday.cjs dist-older/Screen-Snap-Setup-1.9.0.exe dist-newer

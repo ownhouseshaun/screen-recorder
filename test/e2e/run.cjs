@@ -1224,9 +1224,12 @@ async function save(app, editor, name) {
       // opening and closing without saving leaves it as it was
       await main.click('#project-list .prow .open')
       const third = await waitForWindow(app, 'editor.html', 30000)
-      await third.waitForSelector('#save', { timeout: 20000 })
+      await third.waitForFunction(() => !!window.__editor?.store?.project, null, { timeout: 20000 })
+      await sleep(600)
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('editor.html'))?.close())
       await waitGone(app, 'editor.html', 30000)
+      const noted = pend().filter((f) => /\.project\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(path.join(userData, 'pending', f), 'utf8')).fileName)
+      check('Projects: opening and closing it without changing anything keeps its name', noted.includes('My project v2'), JSON.stringify(noted))
       check('Projects: closing it without saving keeps it', (await main.evaluate(() => document.querySelectorAll('#project-list .prow').length)) === 1)
       // deleting asks first, then removes the recording and everything that goes with it
       await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false }) })

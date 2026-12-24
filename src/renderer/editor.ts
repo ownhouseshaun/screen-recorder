@@ -375,6 +375,9 @@ async function init(): Promise<void> {
   store.media.set('recording', { id: 'recording', name: 'Recording', kind: 'video', duration: m.duration, width: m.width, height: m.height, hasAudio: m.hasAudio, url: src.url })
   void loadBrandFonts(src.brand)
 
+  // (before the first writing down below, or that would write down an empty name)
+  nameInput.value = src.saved?.fileName || src.defaultName
+
   // The edit is written next to the recording as the person works, so the recording can be opened again later exactly as it was left.
   let persistTimer = 0
   persistNow = async (): Promise<void> => {
@@ -486,7 +489,6 @@ async function init(): Promise<void> {
   $('discard').addEventListener('click', () => void api.discard())
   bindDrops()
 
-  nameInput.value = src.saved?.fileName || src.defaultName
   formatSel.replaceChildren(
     ...VIDEO_FORMATS.filter((f) => src.formats.includes(f.id)).map((f) => {
       const o = document.createElement('option')
