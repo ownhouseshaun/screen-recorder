@@ -9,7 +9,7 @@ export type { Click } from './project.ts'
 
 export type ZoomLevel = 'gentle' | 'normal' | 'close'
 /** How many times bigger the picture gets. */
-export const ZOOM_LEVELS: Record<ZoomLevel, number> = { gentle: 1.5, normal: 1.8, close: 2.4 }
+export const ZOOM_LEVELS: Record<ZoomLevel, number> = { gentle: 1.5, normal: 2, close: 2.8 }
 
 /** Seconds to glide in, out, or across to the next spot. */
 const GLIDE = 0.7
@@ -19,8 +19,10 @@ const LEAD = 0.25
 const HOLD = 1.6
 /** With less of the whole screen than this between two zooms, the picture moves straight across instead of out and in again. */
 const BREATH = 1.4
-/** Clicks may be this far out from the middle of the zoomed picture (1 = up to its edge). */
+/** When two clicks have to share a picture they may be this far out from its middle (1 = up to its edge). */
 const ROOM = 0.76
+/** Clicks no further apart than this (part of the screen) are on the same spot. Any others get the picture's middle for themselves. */
+const SAME_SPOT = 0.02
 /** A zoom that has to be wider than this to hold its clicks isn't worth making. */
 const LEAST = 1.2
 /** The person is on their way to stop: a click in the last moments isn't part of the story. */
@@ -91,14 +93,14 @@ const factorFor = (s: Shot, most: number): number => Math.min(most, ROOM / Math.
 export function autoZooms(p: Project, level: ZoomLevel = 'normal'): ZoomOverlay[] {
   const most = ZOOM_LEVELS[level]
   const total = totalDuration(p)
-  // clicks close together in place share a shot, for as long as the picture would still be there
+  // clicking the same spot again keeps the picture there, for as long as it would still be there
   let shots: Shot[] = []
   for (const k of clicksOnTimeline(p)) {
     if (k.t > total - TAIL) continue
     const one: Shot = { first: k.t, last: k.t, x0: k.x, y0: k.y, x1: k.x, y1: k.y }
     const now = shots[shots.length - 1]
-    const both = now && join(now, one)
-    if (both && k.t - now.last < HOLD + LEAD + 2 * GLIDE + BREATH && factorFor(both, most) >= most - 1e-9) shots[shots.length - 1] = both
+    const same = now && Math.max(Math.abs(k.x - now.x0), Math.abs(k.y - now.y0)) <= SAME_SPOT
+    if (same && k.t - now.last < HOLD + LEAD + 2 * GLIDE + BREATH) now.last = k.t
     else shots.push(one)
   }
   // too little time to move from one to the next: one wider shot for both

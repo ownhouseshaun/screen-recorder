@@ -150,7 +150,7 @@ async function clicksSuite(c) {
     return { shown: !!r && r.style.display !== 'none', x: b ? (b.x + b.width / 2 - f.x) / f.width : 0, y: b ? (b.y + b.height / 2 - f.y) / f.height : 0, zoom: document.getElementById('layers').style.transform }
   })
   const want = (() => { const z = s.zooms[0], f = 1 / z.w; return [(at[0].x - z.x) * f, (at[0].y - z.y) * f] })()
-  check('Rings: the preview shows one at the click, where the zoom has put it', look.shown && Math.abs(look.x - want[0]) < 0.01 && Math.abs(look.y - want[1]) < 0.01 && /scale\(1\.8/.test(look.zoom), JSON.stringify({ look, want }))
+  check('Rings: the preview shows one at the click, where the zoom has put it', look.shown && Math.abs(look.x - want[0]) < 0.01 && Math.abs(look.y - want[1]) < 0.01 && /scale\(2\)/.test(look.zoom), JSON.stringify({ look, want }))
   await shot(editor, 'clicks-preview')
   await seek(at[0].t + 1)
   check('Rings: and it is gone a moment later', await editor.evaluate(() => document.querySelector('.click-ring').style.display === 'none'))
@@ -161,7 +161,7 @@ async function clicksSuite(c) {
   await shot(editor, 'clicks-panel')
   await editor.selectOption('#auto-zoom-level', 'close')
   s = await state()
-  check('Auto zoom: "Very close" makes them closer', s.zooms.length >= 2 && s.zooms.every((z) => Math.abs(1 / z.w - 2.4) < 0.01), JSON.stringify(s.zooms.map((z) => 1 / z.w)))
+  check('Auto zoom: "Very close" makes them closer', s.zooms.length >= 2 && s.zooms.every((z) => Math.abs(1 / z.w - 2.8) < 0.01), JSON.stringify(s.zooms.map((z) => 1 / z.w)))
   await editor.selectOption('#auto-zoom-level', 'normal')
   // one changed by hand stays when the rest are made again
   await editor.click('.blk.k-zoom >> nth=0')
@@ -205,7 +205,7 @@ async function clicksSuite(c) {
   const z0 = s.zooms.find((z) => covers({ ...z, ease: 0.5 }, at[0]))
   const place = [(at[0].x - z0.x) / z0.w, (at[0].y - z0.y) / z0.h]
   check('Auto zoom: the saved video starts with the whole screen', Math.abs(before.w - side) <= 3 && Math.abs(before.x - A[0]) < 0.01, JSON.stringify(before))
-  check('Auto zoom: and has zoomed in on the spot by the time of the click, as the preview shows', Math.abs(zoomed.w - side * 1.8) <= 5 && Math.abs(zoomed.x - place[0]) < 0.01 && Math.abs(zoomed.y - place[1]) < 0.01, JSON.stringify({ zoomed, place }))
+  check('Auto zoom: and has zoomed in on the spot by the time of the click, as the preview shows', Math.abs(zoomed.w - side * 2) <= 5 && Math.abs(zoomed.x - place[0]) < 0.01 && Math.abs(zoomed.y - place[1]) < 0.01, JSON.stringify({ zoomed, place }))
   const none = find(picture(at[0].t - 0.1), amber), ring = find(picture(at[0].t + 0.25), amber), after = find(picture(at[0].t + 0.9), amber)
   check('Rings: the saved video shows a ring round the click, only then', none.n < 40 && after.n < 40 && ring.n > 400 && Math.abs(ring.x - place[0]) < 0.02 && Math.abs(ring.y - place[1]) < 0.02 && ring.w > side, JSON.stringify({ none: none.n, ring, after: after.n }))
   const i = ff(['-hide_banner', '-i', saved]).stderr

@@ -27,13 +27,29 @@ test('one click: the picture has zoomed in on it by the time it happens, stays a
   assert.equal(zoomState(z, 14).z, 1)
 })
 
-test('clicks near each other share one zoom, with every one of them well inside the picture', () => {
-  const at = [c(10, 0.3, 0.3), c(12, 0.4, 0.35), c(14.5, 0.35, 0.45)]
-  const z = zooms(project(at))
-  assert.equal(z.length, 1)
-  for (const k of at) {
-    const s = seen(z, k.t, k.x, k.y)
-    assert.ok(s.x > 0.08 && s.x < 0.92 && s.y > 0.08 && s.y < 0.92 && s.z > 1.5, JSON.stringify(s))
+test('every click is in the exact middle of the picture when it happens, also with others near it', () => {
+  // (it once took the middle between clicks that were not far apart, and then none of them was)
+  const at = [c(10, 0.3, 0.3), c(12, 0.4, 0.35), c(14.5, 0.35, 0.45), c(16, 0.6, 0.6), c(17.2, 0.55, 0.52), c(30, 0.7, 0.4)]
+  for (const level of ['normal', 'close'] as const) {
+    const z = zooms(project(at), level)
+    for (const k of at) {
+      const s = seen(z, k.t, k.x, k.y)
+      assert.ok(Math.abs(s.x - 0.5) < 0.005 && Math.abs(s.y - 0.5) < 0.005 && Math.abs(s.z - ZOOM_LEVELS[level]) < 0.01, `${JSON.stringify(k)}: ${JSON.stringify(s)}`)
+    }
+  }
+})
+
+test('a double click, or a few clicks on the same spot, is one zoom', () => {
+  assert.equal(zooms(project([c(10, 0.3, 0.3), c(10.2, 0.301, 0.3), c(12, 0.31, 0.31)])).length, 1)
+})
+
+test('near the edge of the screen the spot is as near to the middle as the screen allows, and always in view', () => {
+  for (const [x, y] of [[0.02, 0.5], [0.99, 0.01], [0.5, 0.97], [0, 0]]) {
+    const z = zooms(project([c(10, x, y)]))
+    const s = seen(z, 10, x, y)
+    const half = 0.5 / ZOOM_LEVELS.normal
+    assert.ok(Math.abs(s.x - (x < half ? x / half / 2 : x > 1 - half ? 1 - (1 - x) / half / 2 : 0.5)) < 0.005, `${x}: ${s.x}`)
+    assert.ok(Math.abs(s.y - (y < half ? y / half / 2 : y > 1 - half ? 1 - (1 - y) / half / 2 : 0.5)) < 0.005, `${y}: ${s.y}`)
   }
 })
 
@@ -99,9 +115,10 @@ test('zooms stay inside the video, whatever the clicks', () => {
 test('a drag is followed from where it starts to where it ends, but only presses get a ring', () => {
   const p = project([c(10, 0.35, 0.5), { ...c(11.5, 0.6, 0.55), up: true }])
   const z = zooms(p)
-  assert.equal(z.length, 1)
-  const s = seen(z, 11.5, 0.6, 0.55)
-  assert.ok(s.x > 0.05 && s.x < 0.95)
+  for (const [t, x, y] of [[10, 0.35, 0.5], [11.5, 0.6, 0.55]]) {
+    const s = seen(z, t, x, y)
+    assert.ok(Math.abs(s.x - 0.5) < 0.005 && Math.abs(s.y - 0.5) < 0.005, JSON.stringify(s))
+  }
   assert.equal(clipClicks(p, p.clips[0]).length, 1)
 })
 
