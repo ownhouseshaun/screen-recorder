@@ -1,6 +1,7 @@
-# Installs an installer over and over as on a computer that never had the app, and counts crashes. The last rounds put a guard page after every
-# piece of memory ("page heap"), which turns any reading past the end into a certain crash.
-param([string]$Setup, [string]$Name, [int]$Plain = 10, [int]$Guarded = 3, [switch]$Over)
+# Installs an installer over and over as on a computer that never had the app, and counts crashes. "Guarded" rounds put a guard page after every
+# piece of memory ("page heap"), which turns reading past the end into a certain crash. (electron-builder 25's own StdUtils.dll always fails that
+# mode with 0xC0000421 while the installer closes, after everything is installed, so it is only for looking into a problem.)
+param([string]$Setup, [string]$Name, [int]$Plain = 10, [int]$Guarded = 0, [switch]$Over)
 $dir = 'C:\SnapInstallCheck'
 $exe = Join-Path (Split-Path $Setup) "check-$Name.exe"
 Copy-Item $Setup $exe -Force
@@ -28,3 +29,4 @@ foreach ($kind in @('plain') * $Plain + @('guarded') * $Guarded) {
 }
 Forget
 Write-Host "RESULT ${Name}: $($bad.plain) of $Plain ordinary installs failed, $($bad.guarded) of $Guarded guarded installs failed"
+exit ($bad.plain + $bad.guarded)

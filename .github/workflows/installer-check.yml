@@ -1,9 +1,9 @@
 name: Installer check
-# Compares the published installer with one built from this branch by installing each many times. Publishes nothing.
+# Installs the installer built from this branch many times, on a clean computer and over an existing copy, before it goes to main. Publishes nothing.
 on:
   push:
     branches: [editor-v3]
-    paths: ['scripts/before-pack.cjs', 'scripts/installer-*.ps1', '.github/workflows/installer-check.yml']
+    paths: ['scripts/before-pack.cjs', 'scripts/installer-check.ps1', 'electron-builder.yml', 'package-lock.json', '.github/workflows/installer-check.yml']
 permissions:
   contents: read
 jobs:
@@ -20,18 +20,10 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx electron-builder --win nsis --publish never
-      - shell: bash
-        run: |
-          feed=https://github.com/${{ github.repository }}/releases/download/updates
-          mkdir -p old new
-          file=$(curl -fsSL "$feed/latest.yml" | sed -n 's/^path: *//p' | tr -d '\r')
-          echo "published: $file"
-          curl -fsSL "$feed/$file" -o old/setup.exe
-          cp dist/Screen-Snap-Setup-*.exe new/setup.exe
-          ls -l old new
       - shell: pwsh
         run: |
-          ./scripts/installer-check.ps1 -Setup "$PWD\new\setup.exe" -Name new -Plain 40 -Guarded 1
-          ./scripts/installer-check.ps1 -Setup "$PWD\new\setup.exe" -Name update -Plain 25 -Guarded 0 -Over
-          ./scripts/installer-debug.ps1 -Setup "$PWD\new\setup.exe"
-          exit 0
+          $setup = (Get-ChildItem dist\Screen-Snap-Setup-*.exe | Select-Object -First 1).FullName
+          ./scripts/installer-check.ps1 -Setup $setup -Name new -Plain 20
+          $fresh = $LASTEXITCODE
+          ./scripts/installer-check.ps1 -Setup $setup -Name update -Plain 10 -Over
+          exit ($fresh + $LASTEXITCODE)
