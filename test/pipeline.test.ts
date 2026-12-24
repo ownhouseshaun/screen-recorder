@@ -18,7 +18,7 @@ const ffmpeg: string = createRequire(import.meta.url)('ffmpeg-static')
 const run = (args: string[]): void => void execFileSync(ffmpeg, args, { stdio: 'pipe' })
 
 function withSyntheticInput(args: string[], fps: number, seconds: number): string[] {
-  const start = args.indexOf('-f')
+  const start = args.indexOf('gdigrab') - 1
   const end = args.indexOf('desktop')
   const size = args[args.indexOf('-video_size') + 1]
   return [
@@ -121,7 +121,7 @@ test('audio streamed over a unix socket (the macOS path) is recorded', { skip: p
     run(['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=3', '-ac', '2', '-f', 'f32le', pcmFile])
     const pcm = readFileSync(pcmFile)
     const sock = join(dir, 'audio.sock')
-    const server = createServer((s) => s.end(pcm))
+    const server = createServer((s) => s.end(pcm)).unref()
     await new Promise<void>((r) => server.listen(sock, () => r()))
     const { execFile } = await import('node:child_process')
     const temp = join(dir, 'a.recording.mp4')
@@ -134,7 +134,7 @@ test('audio streamed over a unix socket (the macOS path) is recorded', { skip: p
       2
     )
     await new Promise<void>((resolve, reject) => execFile(ffmpeg, args, (err) => (err ? reject(err) : resolve())))
-    server.close()
+
     assert.match(probe(temp), /Audio: aac/)
   } finally {
     rmSync(dir, { recursive: true, force: true })

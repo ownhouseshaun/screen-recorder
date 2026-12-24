@@ -62,7 +62,7 @@ for (let turn = 1; turn <= 2; turn++) {
   const shown = [await click()]
   await sleep(2500)
   shown.push(await click())
-  await sleep(1000)
+  await sleep(2500)
   ff.stdin.write('q')
   await Promise.race([new Promise((r) => ff.once('exit', r)), sleep(10000)])
   ff.kill()
