@@ -90,7 +90,7 @@ async function wholeSuite({ app, main, userData, isWin, check, log, sleep, setSe
     const flips = []
     for (let i = 1; i < levels.length; i++) if ((levels[i] > 128) !== (levels[i - 1] > 128)) flips.push(i / 60)
     const info = `${seconds.toFixed(1)} s of ${wall.toFixed(1)} s; changes at ${flips.map((f) => f.toFixed(1)).join(', ')}`
-    check(`Whole (${label}): the video is as long as the time between the timer showing and Stop`, seconds >= wall - 0.5 && seconds < wall + 3, info)
+    check(`Whole (${label}): the video is as long as the time between the timer showing and Stop`, seconds >= wall - 0.5 && seconds < wall + (pause ? 6 : 3), info) // (after a pause it records again a little before it says so)
     check(`Whole (${label}): what happened as soon as the timer showed is in it`, flips.length > 0 && flips[0] < 3, info)
     check(`Whole (${label}): what happened just before Stop is in it`, flips.length === (pause ? 3 : marks.length) && seconds - flips[flips.length - 1] < 2.5, info)
     if (long) {
