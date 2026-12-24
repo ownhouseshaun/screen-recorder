@@ -32,7 +32,9 @@ async function keysSuite({ app, main, userData, outDir, isWin, check, log, sleep
     if (isWin) {
       const done = says(mouse, `press ${vks.join(' ')}`)
       mouse.stdin.write(`press ${vks.join(' ')}\n`)
-      return done
+      const said = (await done).trim()
+      if (said !== 'pressed') throw new Error(said)
+      return
     }
     const key = vks[vks.length - 1]
     const mods = (vks.includes(17) ? 1 : 0) | (vks.includes(18) ? 2 : 0) | (vks.includes(16) ? 4 : 0)
@@ -40,6 +42,13 @@ async function keysSuite({ app, main, userData, outDir, isWin, check, log, sleep
     fs.appendFileSync(process.env.SCREEN_SNAP_MOUSE_FILE, `key ${Date.now()} ${key} ${mods}\n`)
   }
   const during = async () => {
+    if (isWin) {
+      // a click on the light window puts it in front, so the keys go there
+      const done = says(mouse, 'a click')
+      mouse.stdin.write('500 300\n')
+      await done
+      await sleep(300)
+    }
     await press(17, 67)
     await sleep(2600)
     for (const c of 'SECRET') await press(c.charCodeAt(0))
