@@ -1,0 +1,529 @@
+// The small Windows helper that comes with Screen Snap. It is a program without a console, so nothing it does can ever show a terminal
+// window (the app used to start PowerShell for these two jobs, and Windows shows its window for an instant before it can be hidden).
+// Compiled while packaging (scripts/before-pack.cjs) with the C# compiler that is part of Windows, so it is written in C# 5.
+//
+//   snap-helper displays
+//       Prints the monitors the way FFmpeg's ddagrab numbers them (adapter, output), with each one's place on the desktop, as JSON.
+//
+//   snap-helper mouse
+//       While a recording runs: prints when and where a mouse button goes down or up ("down <ms since 1970> <x> <y>"), so the editor can
+//       zoom in there. It asks Windows for the mouse only, never for the keyboard, and in a way that can't slow the mouse down or change
+//       anything. It ends when its input is closed, which also happens when the app is gone.
+//
+//   snap-helper update --installer <exe> --app <exe> --pid <n> --version <x.y.z> --work <folder> --open <1|0> [--limit <seconds>]
+//       Sees one update through from beginning to end: waits until the app has closed, runs the installer, checks that the new version is
+//       really there, opens it, and goes away once its window is on the screen. Every wait has an end, so it can't be left hanging; if the
+//       installer fails it says so and opens the version that was there. Exit code 0 = updated, 1 = not, 2 = another one is at work.
+//       In the work folder: "lock" is held while the program files are being replaced (a copy of the app that is started meanwhile sees
+//       it, leaves a file called "open-after" and closes again), and "update.log" says what happened.
+//
+//   "Screen Snap.exe" (a copy of this program under the app's own name)
+//       For some seconds of every update the installer has taken the old program away and not put the new one there yet. Windows then
+//       calls the shortcut broken and offers to delete it. So a copy of this helper stands in for the app during the update: when it is
+//       clicked, it asks the update to open the app when it is done. If the computer went off half way, it finishes the update.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+[assembly: AssemblyTitle("Screen Snap")]
+[assembly: AssemblyProduct("Screen Snap")]
+[assembly: AssemblyVersion("0.0.0.0")]
+
+static class Program {
+  [STAThread]
+  static int Main(string[] args) {
+    try {
+      if (args.Length > 0 && args[0] == "displays") { Console.Out.Write(Displays.List()); return 0; }
+      if (args.Length > 0 && args[0] == "mouse") return Mouse.Listen();
+      if (args.Length > 0 && args[0] == "update") return new Update(args).Run();
+      string self = Process.GetCurrentProcess().MainModule.FileName;
+      if (!string.Equals(Path.GetFileName(self), "snap-helper.exe", StringComparison.OrdinalIgnoreCase)) return StandIn.Clicked();
+    } catch (Exception e) { try { Console.Error.Write(e.ToString()); } catch { } }
+    return 1;
+  }
+}
+
+// ---------- mouse ----------
+
+static class Mouse {
+  [StructLayout(LayoutKind.Sequential)] struct Device { public ushort Page, Usage; public uint Flags; public IntPtr Window; }
+  [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
+  [DllImport("user32.dll", SetLastError = true)] static extern bool RegisterRawInputDevices(Device[] devices, uint count, uint size);
+  [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr input, uint command, IntPtr data, ref uint size, uint headerSize);
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out Point p);
+  [DllImport("kernel32.dll")] static extern void GetSystemTimePreciseAsFileTime(out long time);
+
+  const int WM_INPUT = 0x00FF;
+  const uint RID_INPUT = 0x10000003, RIDEV_INPUTSINK = 0x100;
+  // left, right and middle button
+  const int DOWN = 0x01 | 0x04 | 0x10, UP = 0x02 | 0x08 | 0x20;
+
+  class Listener : NativeWindow {
+    readonly IntPtr buffer = Marshal.AllocHGlobal(256);
+    static readonly int Header = 8 + 2 * IntPtr.Size;
+
+    protected override void WndProc(ref Message m) {
+      if (m.Msg == WM_INPUT) try { Read(m.LParam); } catch { }
+      base.WndProc(ref m);
+    }
+
+    void Read(IntPtr input) {
+      uint size = 256;
+      uint got = GetRawInputData(input, RID_INPUT, buffer, ref size, (uint)Header);
+      // type 0 = a mouse
+      if (got == uint.MaxValue || got < Header + 8 || Marshal.ReadInt32(buffer) != 0) return;
+      int buttons = Marshal.ReadInt16(buffer, Header + 4) & 0xFFFF;
+      if ((buttons & (DOWN | UP)) == 0) return;
+      long time;
+      Point p;
+      GetSystemTimePreciseAsFileTime(out time);
+      if (!GetCursorPos(out p)) return;
+      long ms = time / 10000 - 11644473600000L;
+      if ((buttons & DOWN) != 0) Say("down", ms, p);
+      if ((buttons & UP) != 0) Say("up", ms, p);
+    }
+
+    static void Say(string what, long ms, Point p) {
+      try {
+        Console.Out.Write(what + " " + ms + " " + p.X + " " + p.Y + "\n");
+        Console.Out.Flush();
+      } catch { Environment.Exit(0); }
+    }
+  }
+
+  public static int Listen() {
+    Listener window = new Listener();
+    // a window that only gets messages: it is never on the screen
+    CreateParams make = new CreateParams();
+    make.Parent = new IntPtr(-3);
+    window.CreateHandle(make);
+    Device mouse = new Device { Page = 1, Usage = 2, Flags = RIDEV_INPUTSINK, Window = window.Handle };
+    if (!RegisterRawInputDevices(new Device[] { mouse }, 1, (uint)Marshal.SizeOf(typeof(Device)))) return 1;
+    Thread end = new Thread(delegate() {
+      try {
+        Stream input = Console.OpenStandardInput();
+        byte[] some = new byte[64];
+        while (input.Read(some, 0, some.Length) > 0) { }
+      } catch { }
+      Environment.Exit(0);
+    });
+    end.IsBackground = true;
+    end.Start();
+    Console.Out.Write("ready\n");
+    Console.Out.Flush();
+    Application.Run();
+    return 0;
+  }
+}
+
+// ---------- displays ----------
+
+// FFmpeg's ddagrab addresses monitors by (adapter, output) index, which Electron doesn't expose. This goes through DXGI in the same order
+// FFmpeg does and reports each output's rectangle on the desktop, so it can be matched to an Electron display.
+static class Displays {
+  [DllImport("dxgi.dll")] static extern int CreateDXGIFactory1(ref Guid riid, out IntPtr factory);
+
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct OutputDesc {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+    public int Left, Top, Right, Bottom;
+    public int AttachedToDesktop;
+    public int Rotation;
+    public IntPtr Monitor;
+  }
+
+  [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int EnumFn(IntPtr self, uint index, out IntPtr result);
+  [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int DescFn(IntPtr self, out OutputDesc desc);
+  [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate uint ReleaseFn(IntPtr self);
+
+  static T Slot<T>(IntPtr obj, int index) where T : class {
+    IntPtr fn = Marshal.ReadIntPtr(Marshal.ReadIntPtr(obj), index * IntPtr.Size);
+    return (T)(object)Marshal.GetDelegateForFunctionPointer(fn, typeof(T));
+  }
+
+  public static string List() {
+    Guid iid = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
+    IntPtr factory;
+    if (CreateDXGIFactory1(ref iid, out factory) < 0) return "[]";
+    StringBuilder sb = new StringBuilder("[");
+    bool first = true;
+    for (uint a = 0; a < 16; a++) {
+      IntPtr adapter;
+      if (Slot<EnumFn>(factory, 7)(factory, a, out adapter) < 0) break;
+      for (uint o = 0; o < 16; o++) {
+        IntPtr output;
+        if (Slot<EnumFn>(adapter, 7)(adapter, o, out output) < 0) break;
+        OutputDesc d;
+        if (Slot<DescFn>(output, 7)(output, out d) >= 0 && d.AttachedToDesktop != 0) {
+          if (!first) sb.Append(",");
+          first = false;
+          sb.AppendFormat("{{\"adapter\":{0},\"output\":{1},\"name\":\"{2}\",\"left\":{3},\"top\":{4},\"right\":{5},\"bottom\":{6}}}",
+            a, o, d.DeviceName.Replace("\\", "\\\\"), d.Left, d.Top, d.Right, d.Bottom);
+        }
+        Slot<ReleaseFn>(output, 2)(output);
+      }
+      Slot<ReleaseFn>(adapter, 2)(adapter);
+    }
+    Slot<ReleaseFn>(factory, 2)(factory);
+    return sb.Append("]").ToString();
+  }
+}
+
+// ---------- the stand-in ----------
+
+static class StandIn {
+  /** What an update is busy with, in the work folder: installer, app, version. It is there from the beginning to the end of an update. */
+  public const string Job = "job.txt";
+
+  public static bool Is(string file) {
+    try { return new FileInfo(file).Length < 5000000 && FileVersionInfo.GetVersionInfo(file).OriginalFilename == "snap-helper.exe"; } catch { return false; }
+  }
+
+  public static int Clicked() {
+    string work = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Screen Snap", "updating");
+    string gate = Path.Combine(work, "lock");
+    bool busy = false;
+    if (File.Exists(gate)) {
+      try { new FileStream(gate, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose(); } catch { busy = true; }
+    }
+    if (busy) { File.WriteAllText(Path.Combine(work, "open-after"), ""); return 0; }
+    // no update at work, and still this is here instead of the app: the update was cut off
+    string job = Path.Combine(work, Job), helper = Path.Combine(work, "snap-helper.exe");
+    if (File.Exists(job) && File.Exists(helper)) {
+      string[] j = File.ReadAllLines(job);
+      if (j.Length >= 3 && File.Exists(j[0])) {
+        ProcessStartInfo info = new ProcessStartInfo(helper, "update --installer \"" + j[0] + "\" --app \"" + j[1] + "\" --pid 0 --version " + j[2] + " --work \"" + work + "\" --open 1");
+        info.UseShellExecute = false;
+        info.WorkingDirectory = work;
+        Process.Start(info).Dispose();
+        return 0;
+      }
+    }
+    MessageBox.Show("An update was cut off before it was finished. Please install Screen Snap again; your recordings and settings are kept.", "Screen Snap", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    return 1;
+  }
+}
+
+// ---------- update ----------
+
+class Update {
+  const string Title = "Updating Screen Snap";
+  readonly Dictionary<string, string> opt = new Dictionary<string, string>();
+  readonly string installer, app, version, work;
+  readonly int pid, limit;
+  readonly bool open;
+  FileStream held;
+  Notice notice;
+  int result = 1;
+
+  public Update(string[] args) {
+    for (int i = 1; i + 1 < args.Length; i += 2) opt[args[i].TrimStart('-')] = args[i + 1];
+    installer = opt["installer"];
+    app = opt["app"];
+    version = opt["version"];
+    work = opt["work"];
+    pid = int.Parse(opt["pid"]);
+    open = opt["open"] == "1";
+    limit = opt.ContainsKey("limit") ? int.Parse(opt["limit"]) : 240;
+  }
+
+  void Note(string text) {
+    try { File.AppendAllText(Path.Combine(work, "update.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + text + Environment.NewLine); } catch { }
+  }
+
+  public int Run() {
+    Directory.CreateDirectory(work);
+    try {
+      string old = Path.Combine(work, "update.log");
+      if (File.Exists(old) && new FileInfo(old).Length > 200000) File.Delete(old);
+    } catch { }
+    try { held = new FileStream(Path.Combine(work, "lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+    catch (IOException) { Note("another update is at work already"); return 2; }
+    try { File.Delete(OpenAfter); } catch { }
+    Note("start: to " + version + ", open afterwards: " + open);
+    try { File.WriteAllLines(JobFile, new string[] { installer, app, version }); } catch { }
+
+    Application.EnableVisualStyles();
+    notice = new Notice(Title, app, open);
+    notice.Shown += (s, e) => {
+      Thread t = new Thread(() => {
+        try { Work(); } catch (Exception x) { Note("error: " + x); }
+        Release();
+        Note("done: " + (result == 0 ? "updated" : "not updated"));
+        notice.Finish();
+      });
+      t.IsBackground = true;
+      t.Start();
+    };
+    Application.Run(notice);
+    return result;
+  }
+
+  string OpenAfter { get { return Path.Combine(work, "open-after"); } }
+  string JobFile { get { return Path.Combine(work, StandIn.Job); } }
+  void Release() { if (held != null) { held.Dispose(); held = null; } }
+
+  void Work() {
+    bool cutOff = StandIn.Is(app); // an earlier update that never got to its end
+    WaitForExit();
+    bool held = !cutOff && Hold();
+    bool good = false;
+    for (int attempt = 1; attempt <= 2 && !good; attempt++) {
+      if (attempt > 1) Thread.Sleep(1500);
+      int code = Install("--updated /S" + (cutOff || attempt > 1 ? Where() : ""), limit);
+      good = Installed();
+      Note("installer, try " + attempt + ": exit " + code + ", version now " + VersionNow());
+      if (code == TimedOut) break;
+    }
+    if (good) { try { File.Delete(Held); } catch { } }
+    else if (File.Exists(Held) && (held || cutOff)) GiveBack();
+    // half way is the one state that must not be left behind: without the program the shortcut opens nothing
+    if (!good && !File.Exists(app)) {
+      Note("the program is missing: running the installer with its own window");
+      notice.Say("Please finish the installation in the window that opens.");
+      Install("--updated" + Where(), 900);
+      good = Installed();
+    }
+    result = good ? 0 : 1;
+    bool wanted = open || File.Exists(OpenAfter);
+    try { File.Delete(JobFile); } catch { }
+    Release(); // from here on the app may start
+    if (!wanted) { Thread.Sleep(400); wanted = File.Exists(OpenAfter); } // someone clicked at the very last moment
+    try { File.Delete(OpenAfter); } catch { }
+    if (!good) notice.Say(File.Exists(app) ? "The update didn’t go through, so nothing was changed. Screen Snap will try again later." : "The update didn’t go through. Please install Screen Snap again.");
+    if (File.Exists(app) && wanted) OpenApp();
+    if (!good) Thread.Sleep(6000); // long enough to read it
+  }
+
+  string Held { get { return Path.Combine(work, "app.exe"); } }
+
+  /**
+   * Takes the program itself out of the way and puts the stand-in in its place, before the installer begins. From then on a click can't start
+   * the old version in the middle of it all, and if the installer fails the program is put back.
+   */
+  bool Hold() {
+    string dir = Path.GetDirectoryName(app), spare = Path.Combine(dir, "stand-in.tmp");
+    try {
+      File.Copy(Process.GetCurrentProcess().MainModule.FileName, spare, true);
+      File.Delete(Held);
+      File.Move(app, Held);
+    } catch (Exception e) { // (a folder this program may not write in: the installer asks for permission itself)
+      Note("the app stays where it is: " + e.Message);
+      try { File.Delete(spare); } catch { }
+      return false;
+    }
+    try { File.Move(spare, app); } catch (Exception e) { Note("no stand-in yet: " + e.Message); }
+    Note("the stand-in is in place");
+    return true;
+  }
+
+  /** The installer failed. If the rest of the old version is still there, its program goes back where it was. */
+  void GiveBack() {
+    string dir = Path.GetDirectoryName(app);
+    if (!File.Exists(Path.Combine(dir, "resources", "app.asar"))) { Note("the old version is not whole any more"); return; }
+    for (int i = 0; i < 30; i++) {
+      try {
+        if (StandIn.Is(app)) File.Delete(app);
+        if (!File.Exists(app)) File.Move(Held, app);
+        Note("the old version is back");
+        return;
+      } catch (Exception e) { if (i == 29) Note("could not put the old version back: " + e.Message); Thread.Sleep(200); }
+    }
+  }
+
+  /** The folder the app was in. Needed when the old version's entry in Windows is gone already, because the installer reads the folder there. */
+  string Where() {
+    string dir = Path.GetDirectoryName(app);
+    bool everyone = false;
+    foreach (Environment.SpecialFolder f in new Environment.SpecialFolder[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }) {
+      string p = Environment.GetFolderPath(f);
+      if (p != "" && dir.StartsWith(p + "\\", StringComparison.OrdinalIgnoreCase)) everyone = true;
+    }
+    return (everyone ? " /allusers" : " /currentuser") + " \"/D=" + dir + "\""; // (quotes around all of it: the installer reads it up to the first space otherwise)
+  }
+
+  /** The app was told to close; if it hasn't after a while it is closed for it (everything is saved before it asks for the update). */
+  void WaitForExit() {
+    DateTime t0 = DateTime.UtcNow;
+    while ((DateTime.UtcNow - t0).TotalSeconds < 20) {
+      if (Running().Count == 0 && !Alive(pid)) { Note("the app has closed"); return; }
+      Thread.Sleep(100);
+    }
+    foreach (Process p in Running()) { try { Note("closing " + p.Id + " (it was still there after 20 s)"); p.Kill(); p.WaitForExit(5000); } catch (Exception e) { Note("could not close it: " + e.Message); } }
+    Thread.Sleep(500);
+  }
+
+  static bool Alive(int id) {
+    if (id <= 0) return false;
+    try { using (Process p = Process.GetProcessById(id)) return !p.HasExited; } catch { return false; }
+  }
+
+  /** Every process of this very copy of the app (another copy, somewhere else on the computer, is left alone). */
+  List<Process> Running() {
+    List<Process> found = new List<Process>();
+    foreach (Process p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(app))) {
+      try { if (string.Equals(p.MainModule.FileName, app, StringComparison.OrdinalIgnoreCase)) found.Add(p); } catch { }
+    }
+    return found;
+  }
+
+  const int TimedOut = -999;
+  int Install(string args, int seconds) {
+    ManualResetEvent stop = new ManualResetEvent(false);
+    Thread keeper = new Thread(() => Keep(stop));
+    keeper.IsBackground = true;
+    keeper.Priority = ThreadPriority.AboveNormal;
+    keeper.Start();
+    try { return RunInstaller(args, seconds); }
+    finally {
+      stop.Set();
+      keeper.Join(5000);
+      for (int i = 0; i < 20 && StandIn.Is(app); i++) { try { File.Delete(app); } catch { Thread.Sleep(100); } }
+    }
+  }
+
+  /**
+   * Puts the stand-in back whenever the installer has taken it away and has nothing there yet. Only when every old file is gone: before that
+   * the installer may still change its mind and put the old files back, and then nothing may be in their way. (When Hold has put the
+   * program itself in a safe place, there is nothing to be in the way of.)
+   */
+  void Keep(ManualResetEvent stop) {
+    string dir = Path.GetDirectoryName(app), spare = Path.Combine(work, "stand-in.exe"), self = Process.GetCurrentProcess().MainModule.FileName;
+    int times = 0;
+    try { File.Copy(self, spare, true); } catch (Exception e) { Note("no stand-in: " + e.Message); return; }
+    while (!stop.WaitOne(10)) {
+      try {
+        if (File.Exists(app) || !(File.Exists(Held) || Empty(dir))) continue;
+        Directory.CreateDirectory(dir);
+        File.Move(spare, app); // in one go, and never over the real one
+        if (times++ == 0) Note("the old version is gone: the stand-in is in its place");
+      } catch { }
+      try { if (!File.Exists(spare)) File.Copy(self, spare, true); } catch { }
+    }
+    try { File.Delete(spare); } catch { }
+  }
+
+  static bool Empty(string dir) {
+    if (!Directory.Exists(dir)) return true;
+    foreach (string f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)) return false;
+    return true;
+  }
+
+  int RunInstaller(string args, int seconds) {
+    try {
+      ProcessStartInfo info = new ProcessStartInfo(installer, args);
+      info.UseShellExecute = false;
+      info.EnvironmentVariables["SCREEN_SNAP_UPDATING"] = "1"; // see installer.nsh
+      info.CreateNoWindow = true; // the installer has no console, but whatever is run here: never a terminal
+      using (Process p = Process.Start(info)) {
+        if (p.WaitForExit(seconds * 1000)) return p.ExitCode;
+        Note("the installer did not finish in " + seconds + " s: stopping it");
+        try { p.Kill(); p.WaitForExit(5000); } catch { }
+        return TimedOut;
+      }
+    } catch (Exception e) { Note("could not run the installer: " + e.Message); return -1; }
+  }
+
+  string VersionNow() {
+    try { return FileVersionInfo.GetVersionInfo(app).ProductVersion ?? ""; } catch { return ""; }
+  }
+  bool Installed() {
+    string v = VersionNow().Trim();
+    return File.Exists(app) && (v == version || v.StartsWith(version + "."));
+  }
+
+  /** Opens the app and waits for its window; if it is gone again without one, tries once more. */
+  void OpenApp() {
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      try {
+        ProcessStartInfo info = new ProcessStartInfo(app, "--updated");
+        info.UseShellExecute = false;
+        info.WorkingDirectory = Path.GetDirectoryName(app);
+        AllowSetForegroundWindow(-1); // so that the app may come to the front
+        Process.Start(info).Dispose();
+      } catch (Exception e) { Note("could not open the app: " + e.Message); Thread.Sleep(1500); continue; }
+      DateTime t0 = DateTime.UtcNow;
+      while ((DateTime.UtcNow - t0).TotalSeconds < 45) {
+        Thread.Sleep(150);
+        if (HasWindow()) { Note("the app's window is open"); return; }
+        if ((DateTime.UtcNow - t0).TotalSeconds > 5 && Running().Count == 0) break;
+      }
+      Note("no window yet (try " + attempt + ")");
+      if (Running().Count > 0) return; // it is there, only slow
+    }
+  }
+
+  [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+  delegate bool EnumProc(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  bool HasWindow() {
+    HashSet<uint> ids = new HashSet<uint>();
+    foreach (Process p in Running()) ids.Add((uint)p.Id);
+    bool found = false;
+    EnumWindows((h, l) => {
+      uint id;
+      GetWindowThreadProcessId(h, out id);
+      if (ids.Contains(id) && IsWindowVisible(h) && GetWindowTextLength(h) > 0) found = true;
+      return !found;
+    }, IntPtr.Zero);
+    return found;
+  }
+}
+
+/** The small window that says what is going on. */
+class Notice : Form {
+  readonly Label words = new Label();
+  readonly System.Windows.Forms.ProgressBar bar = new System.Windows.Forms.ProgressBar();
+  readonly bool quiet;
+  bool finished;
+
+  public Notice(string title, string app, bool open) {
+    quiet = !open;
+    float k;
+    using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) k = g.DpiX / 96f;
+    Func<int, int> px = n => (int)Math.Round(n * k);
+    AutoScaleMode = AutoScaleMode.None;
+    Text = title;
+    try { Icon = Icon.ExtractAssociatedIcon(app); } catch { }
+    FormBorderStyle = FormBorderStyle.FixedSingle;
+    ControlBox = false;
+    MaximizeBox = MinimizeBox = false;
+    ClientSize = new Size(px(400), px(112));
+    BackColor = Color.FromArgb(24, 27, 33);
+    TopMost = true;
+    words.ForeColor = Color.White;
+    words.Font = new Font("Segoe UI", 10f * 96f / 72f * k, GraphicsUnit.Pixel);
+    words.SetBounds(px(20), px(16), px(360), px(50));
+    words.Text = open ? "Installing the new version of Screen Snap.\nIt opens by itself in a moment." : "Installing the new version of Screen Snap.\nIt will be ready to open in a moment.";
+    bar.Style = ProgressBarStyle.Marquee;
+    bar.MarqueeAnimationSpeed = 25;
+    bar.SetBounds(px(20), px(78), px(360), px(12));
+    Controls.Add(words);
+    Controls.Add(bar);
+    // the person is waiting for it: in the middle. The app was closed: out of the way, in the corner.
+    if (open) StartPosition = FormStartPosition.CenterScreen;
+    else {
+      StartPosition = FormStartPosition.Manual;
+      Rectangle a = Screen.PrimaryScreen.WorkingArea;
+      Location = new Point(a.Right - Width - px(16), a.Bottom - Height - px(16));
+    }
+  }
+
+  protected override bool ShowWithoutActivation { get { return quiet; } }
+  protected override void OnFormClosing(FormClosingEventArgs e) {
+    if (!finished && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; // Alt+F4 would leave the update without anyone watching it
+    base.OnFormClosing(e);
+  }
+  public void Say(string text) { try { BeginInvoke((Action)(() => { words.Text = text; bar.Visible = false; })); } catch { } }
+  public void Finish() { try { BeginInvoke((Action)(() => { finished = true; Close(); })); } catch { Environment.Exit(1); } }
+}

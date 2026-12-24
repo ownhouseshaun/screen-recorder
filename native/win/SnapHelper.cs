@@ -98,8 +98,12 @@ static class Mouse {
     }
   }
 
+  // Held on to for as long as the program runs. As a local variable it was thrown away as rubbish while the mouse was being moved about
+  // (nothing in the code uses it after the start), and from then on no click was noticed any more.
+  static Listener window;
+
   public static int Listen() {
-    Listener window = new Listener();
+    window = new Listener();
     // a window that only gets messages: it is never on the screen
     CreateParams make = new CreateParams();
     make.Parent = new IntPtr(-3);
