@@ -1,21 +1,43 @@
-# Moves the real mouse and clicks, one line of input ("x y") at a time, in physical pixels. "x y X Y" = a drag.
+# Moves the real mouse and clicks, one line of input ("x y") at a time, in physical pixels.
+# A small window of its own in the bottom left corner turns from black to white (and back) at the very moment of each click, so a video of
+# the screen shows when that was. It answers with "done <pressed> <shown>", in ms since 1970.
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -TypeDefinition @'
 using System.Runtime.InteropServices;
 public static class M {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern void DisableProcessWindowsGhosting();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);
+  [DllImport("gdi32.dll")] public static extern bool GdiFlush();
+  [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+  [DllImport("kernel32.dll")] static extern void GetSystemTimePreciseAsFileTime(out long t);
   public static void B(uint f) { mouse_event(f, 0, 0, 0, System.UIntPtr.Zero); }
+  public static long Now() { long t; GetSystemTimePreciseAsFileTime(out t); return t / 10000 - 11644473600000L; }
 }
 '@
 [void][M]::SetProcessDPIAware()
+[M]::DisableProcessWindowsGhosting()
+$s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$f = New-Object System.Windows.Forms.Form
+$f.FormBorderStyle = 'None'; $f.ShowInTaskbar = $false; $f.TopMost = $true; $f.StartPosition = 'Manual'; $f.BackColor = 'Black'
+$f.Bounds = New-Object System.Drawing.Rectangle ([int]($s.Width * 0.03)), ([int]($s.Height * 0.87)), ([int]($s.Width * 0.09)), ([int]($s.Height * 0.1))
+$f.Show(); $f.Refresh(); [System.Windows.Forms.Application]::DoEvents()
+$white = $false
 [Console]::Out.WriteLine('ready'); [Console]::Out.Flush()
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $p = $line.Trim().Split(' ')
   if ($p.Length -lt 2) { continue }
+  [System.Windows.Forms.Application]::DoEvents()
+  $f.TopMost = $false; $f.TopMost = $true
   [void][M]::SetCursorPos([int]$p[0], [int]$p[1]); Start-Sleep -Milliseconds 120
-  [M]::B(2); Start-Sleep -Milliseconds 50
-  if ($p.Length -ge 4) { [void][M]::SetCursorPos([int]$p[2], [int]$p[3]); Start-Sleep -Milliseconds 300 }
+  $white = -not $white
+  $down = [M]::Now()
+  [M]::B(2)
+  if ($white) { $f.BackColor = 'White' } else { $f.BackColor = 'Black' }
+  $f.Refresh(); [void][M]::GdiFlush(); [void][M]::DwmFlush()
+  $shown = [M]::Now()
+  Start-Sleep -Milliseconds 50
   [M]::B(4)
-  [Console]::Out.WriteLine('done'); [Console]::Out.Flush()
+  [Console]::Out.WriteLine("done $down $shown"); [Console]::Out.Flush()
 }

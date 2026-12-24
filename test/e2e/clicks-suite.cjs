@@ -1,7 +1,7 @@
 'use strict'
 // Clicks while recording → zooms on the timeline and rings in the picture. On Windows with a real mouse and the real helper; elsewhere
-// a stand-in for the mouse. A test window covers the screen and turns from black to white (and back) at every press, so the video
-// itself says when each click really happened.
+// a stand-in for the mouse. A corner of the screen turns from black to white (and back) at every press, so the video itself says when each
+// click really happened. (On Windows real-mouse.ps1 draws that corner: a web page can take seconds to repaint on a computer without a GPU.)
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
@@ -39,13 +39,16 @@ async function clicksSuite(c) {
   }, PAGE)
   const inTarget = (js) => app.evaluate(({ BrowserWindow }, code) => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.webContents.getURL().startsWith('data:'))?.webContents.executeJavaScript(code), js)
   const closeTarget = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.webContents.getURL().startsWith('data:'))?.destroy())
+  /** On Windows: when each press was made, and when the corner had changed. */
+  const pressed = []
   /** Presses the button at a place on the screen (fractions of it, or pixels with `px`). */
   const click = async ([x, y], px = false) => {
     const X = Math.round(px ? x * scr.f : (scr.x + x * scr.width) * scr.f), Y = Math.round(px ? y * scr.f : (scr.y + y * scr.height) * scr.f)
     if (isWin) {
       const done = new Promise((r) => mouse.stdout.once('data', r))
       mouse.stdin.write(`${X} ${Y}\n`)
-      await done
+      const m = /done (\d+) (\d+)/.exec(String(await done))
+      if (!px) pressed.push({ down: Number(m?.[1]), shown: Number(m?.[2]) })
       return
     }
     const at = Date.now()
@@ -54,14 +57,12 @@ async function clicksSuite(c) {
   }
 
   await openTarget()
-  // a second, independent capture of an empty corner, with the clock time of every picture: it says when the window really changed on the screen
+  // elsewhere: a second, independent capture of an empty corner, with the clock time of every picture: it says when the window really changed on the screen
   const corner = [Math.round((scr.x + scr.width * 0.06) * scr.f), Math.round((scr.y + scr.height * 0.92) * scr.f)]
-  const witness = spawn(FFMPEG, ['-hide_banner', '-nostats', '-copyts', ...(isWin
-    ? ['-f', 'gdigrab', '-framerate', '60', '-draw_mouse', '0', '-offset_x', String(corner[0]), '-offset_y', String(corner[1]), '-video_size', '32x32', '-i', 'desktop']
-    : ['-f', 'x11grab', '-framerate', '60', '-draw_mouse', '0', '-video_size', '32x32', '-i', `${process.env.DISPLAY}+${corner[0]},${corner[1]}`]),
-  '-vf', 'format=gray,showinfo', '-f', 'null', '-'], { windowsHide: true })
+  const witness = isWin ? null : spawn(FFMPEG, ['-hide_banner', '-nostats', '-copyts', '-f', 'x11grab', '-framerate', '60', '-draw_mouse', '0', '-video_size', '32x32', '-i', `${process.env.DISPLAY}+${corner[0]},${corner[1]}`,
+    '-vf', 'format=gray,showinfo', '-f', 'null', '-'])
   let told = ''
-  witness.stderr.setEncoding('utf8').on('data', (d) => (told += d))
+  witness?.stderr.setEncoding('utf8').on('data', (d) => (told += d))
   let listening = 0
   let barAt = null
   const { editor, barVisible } = await record(app, main, 'clicks', {
@@ -89,7 +90,7 @@ async function clicksSuite(c) {
     }
   })
   const seen = await inTarget('seen')
-  witness.kill()
+  witness?.kill()
   // (pts is in microseconds since 1970; pts_time is rounded too far)
   const lit = [...told.matchAll(/ pts: *(\d{15,}) .*?mean:\[(\d+)/g)].map((m) => ({ at: Number(m[1]) / 1000, on: Number(m[2]) > 128 }))
   const changes = lit.filter((k, i) => i && k.on !== lit[i - 1].on).map((k) => k.at)
@@ -111,7 +112,9 @@ async function clicksSuite(c) {
   // (the picture is made black again during the pause, so that can show as a change too: only the ones near a click count)
   const late = at.map((k) => Math.round(1000 * (flips.reduce((m, f) => (Math.abs(f - k.t) < Math.abs(m - k.t) ? f : m), 1e9) - k.t)))
   // how long the window itself took to change (the press while paused is the third)
-  const own = [seen[0], seen[1], seen[3]].map((k) => Math.round((changes.find((w) => k && w >= k.down) ?? NaN) - (k?.down ?? NaN)))
+  const own = isWin
+    ? [pressed[0], pressed[1], pressed[3]].map((k) => (k ? k.shown - k.down : NaN))
+    : [seen[0], seen[1], seen[3]].map((k) => Math.round((changes.find((w) => k && w >= k.down) ?? NaN) - (k?.down ?? NaN)))
   check('Clicks: each at its moment in the video, also after a pause (within a tenth of a second)', late.length === 3 && late.every((ms, i) => ms - own[i] > -50 && ms - own[i] <= 100), `${late.join(', ')} ms after the click in the video, ${own.join(', ')} ms on the screen itself; flips at ${flips.map((f) => f.toFixed(2)).join(', ')}`)
   const logs = fs.readdirSync(path.join(userData, 'logs')).filter((f) => /^recording/.test(f)).sort()
   log((fs.readFileSync(path.join(userData, 'logs', logs[logs.length - 1]), 'utf8').match(/> first picture.*/g) ?? ['no clock lines']).join(' | '))
