@@ -8,6 +8,15 @@ const { spawn, spawnSync } = require('node:child_process')
 const FAKE = [{ id: 1001, title: 'Snap test, in front', color: '#00ff00', r: [380, 260, 560, 420] }, { id: 1002, title: 'Snap test, behind', color: '#ff0000', r: [60, 60, 640, 460] }]
 const WINDOWS = FAKE.map((w) => `${w.id} ${w.r.join(' ')} ${w.title}`).join('\n')
 
+/** The next thing a helper program says; when it says nothing, what went wrong. */
+const says = (proc, what) => new Promise((resolve, reject) => {
+  let err = ''
+  const onErr = (d) => { err += d }
+  proc.stderr.on('data', onErr)
+  const t = setTimeout(() => reject(new Error(`${what} did not answer: ${err.slice(0, 400)}`)), 60000)
+  proc.stdout.once('data', (d) => { clearTimeout(t); proc.stderr.off('data', onErr); resolve(String(d)) })
+})
+
 async function windowSuite({ app, main, userData, isWin, check, log, sleep, shot, setSettings, waitForWindow, waitGone, FFMPEG }) {
   log('--- one window ---')
   await setSettings(main, { autoZoom: false, clickRings: false, countdown: 1, keepProjects: false })
@@ -26,7 +35,7 @@ async function windowSuite({ app, main, userData, isWin, check, log, sleep, shot
   }
   if (isWin) {
     other = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'two-windows.ps1')], { windowsHide: true })
-    await new Promise((r) => other.stdout.once('data', r))
+    await says(other, 'two-windows.ps1')
     await sleep(500)
   } else await fake([FAKE[1], FAKE[0]])
 
@@ -80,4 +89,4 @@ async function windowSuite({ app, main, userData, isWin, check, log, sleep, shot
   await setSettings(main, { mode: 'fullscreen', autoZoom: true, clickRings: true })
 }
 
-module.exports = { windowSuite, WINDOWS }
+module.exports = { windowSuite, WINDOWS, says }

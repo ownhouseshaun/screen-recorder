@@ -2722,6 +2722,14 @@ button.accent {
   }
 }
 
+/* the very shortest window: six rows of two, close together */
+@container rail (max-height: 166px) {
+  .rail-btn {
+    min-height: 20px;
+    margin-bottom: -1px;
+  }
+}
+
 @media (max-height: 720px) {
   .undo-note {
     display: none;

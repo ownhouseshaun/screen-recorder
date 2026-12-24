@@ -36,7 +36,18 @@ const ONLY = (process.env.E2E_ONLY || '').split(',').filter((x) => x && x !== 'a
 const only = (name) => !ONLY.length || ONLY.includes(name)
 const results = []
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const log = (...a) => console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a)
+let saidLast = { at: Date.now(), text: '' }
+const log = (...a) => {
+  saidLast = { at: Date.now(), text: a.join(' ').slice(0, 200) }
+  console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a)
+}
+// A test that hangs says where, and ends (it once took the whole time there was, without a word).
+setInterval(() => {
+  if (Date.now() - saidLast.at < 8 * 60000) return
+  console.log(`E2E ERROR: nothing happened for 8 minutes after: ${saidLast.text}\n${results.filter((r) => r.ok).length}/${results.length} checks passed (run aborted early)`)
+  results.filter((r) => !r.ok).forEach((b) => console.log(`  FAILED: ${b.name} — ${b.detail}`))
+  process.exit(1)
+}, 10000).unref()
 function warn(name, detail = '') {
   results.push({ name, ok: true, warn: true, detail })
   log('WARN', name, detail ? `— ${detail}` : '')

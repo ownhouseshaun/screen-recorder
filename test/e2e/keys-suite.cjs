@@ -3,6 +3,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
+const { says } = require('./window-suite.cjs')
 
 async function keysSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, finishSaved, FFMPEG }) {
   log('--- shortcuts in the video ---')
@@ -17,7 +18,7 @@ async function keysSuite({ app, main, userData, outDir, isWin, check, log, sleep
   let mouse = null
   if (isWin) {
     mouse = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'real-mouse.ps1')], { windowsHide: true })
-    await new Promise((r) => mouse.stdout.once('data', r))
+    await says(mouse, 'real-mouse.ps1')
   }
   // a plain light screen, so the dark key can be seen on it
   const open = () => app.evaluate(async ({ BrowserWindow, screen }) => {
@@ -29,7 +30,7 @@ async function keysSuite({ app, main, userData, outDir, isWin, check, log, sleep
   const close = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.webContents.getURL().startsWith('data:'))?.destroy())
   const press = async (...vks) => {
     if (isWin) {
-      const done = new Promise((r) => mouse.stdout.once('data', r))
+      const done = says(mouse, `press ${vks.join(' ')}`)
       mouse.stdin.write(`press ${vks.join(' ')}\n`)
       return done
     }

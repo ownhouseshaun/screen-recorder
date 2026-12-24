@@ -11,5 +11,6 @@ $back = Win 'Snap test, behind' 'Red' 60 60 640 460
 $front = Win 'Snap test, in front' 'Lime' 380 260 560 420
 $front.Activate(); [System.Windows.Forms.Application]::DoEvents()
 [Console]::Out.WriteLine('ready'); [Console]::Out.Flush()
-$end = [Console]::In.ReadLineAsync()
+# (not [Console]::In.ReadLineAsync(): that waits there and then, and the windows would hang)
+$end = [Console]::OpenStandardInput().ReadAsync((New-Object byte[] 8), 0, 8)
 while (-not $end.IsCompleted) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 15 }
