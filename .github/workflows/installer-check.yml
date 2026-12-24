@@ -20,13 +20,17 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx electron-builder --win nsis --publish never
+      - shell: bash
+        run: |
+          feed=https://github.com/${{ github.repository }}/releases/download/updates
+          mkdir -p old new
+          file=$(curl -fsSL "$feed/latest.yml" | sed -n 's/^path: *//p' | tr -d '\r')
+          echo "published: $file"
+          curl -fsSL "$feed/$file" -o old/setup.exe
+          cp dist/Screen-Snap-Setup-*.exe new/setup.exe
+          ls -l old new
       - shell: pwsh
         run: |
-          $feed = 'https://github.com/${{ github.repository }}/releases/download/updates'
-          $file = ((Invoke-WebRequest "$feed/latest.yml").Content | ForEach-Object { if ($_ -is [byte[]]) { [Text.Encoding]::UTF8.GetString($_) } else { $_ } }) -split "`n" | Where-Object { $_ -match '^path: (.+)$' } | ForEach-Object { $Matches[1].Trim() }
-          New-Item old, new -ItemType Directory -Force | Out-Null
-          Invoke-WebRequest "$feed/$file" -OutFile old\setup.exe
-          Copy-Item (Get-ChildItem dist\Screen-Snap-Setup-*.exe | Select-Object -First 1) new\setup.exe
-          ./scripts/installer-check.ps1 -Setup (Resolve-Path old\setup.exe) -Name old
-          ./scripts/installer-check.ps1 -Setup (Resolve-Path new\setup.exe) -Name new
+          ./scripts/installer-check.ps1 -Setup "$PWD\old\setup.exe" -Name old
+          ./scripts/installer-check.ps1 -Setup "$PWD\new\setup.exe" -Name new
           exit 0
