@@ -94,8 +94,11 @@ async function wholeSuite({ app, main, userData, isWin, check, log, sleep, setSe
     check(`Whole (${label}): what happened as soon as the timer showed is in it`, flips.length > 0 && flips[0] < 3, info)
     check(`Whole (${label}): what happened just before Stop is in it`, flips.length === (pause ? 3 : marks.length) && seconds - flips[flips.length - 1] < 2.5, info)
     if (long) {
+      // (On a busy computer the test's own window can take most of a second to change. That comes and goes; a part that is missing, or there
+      // twice, moves everything after it. So: the quickest of the first half against the quickest of the second.)
+      const steady = (list) => Math.min(...list)
       const off = marks.map((m, i) => (flips[i] - flips[0]) - (m - marks[0]) / 1000)
-      check(`Whole (${label}): everything in between is at its own moment, nothing is missing or there twice`, flips.length === marks.length && off.every((o) => Math.abs(o) < 0.8), off.map((o) => o.toFixed(2)).join(' '))
+      check(`Whole (${label}): everything in between is at its own moment, nothing is missing or there twice`, flips.length === marks.length && off.every((o) => Math.abs(o) < 1.5) && Math.abs(steady(off.slice(1, 5)) - steady(off.slice(5))) < 0.4, off.map((o) => o.toFixed(2)).join(' '))
     }
     await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })
     await editor.click('#discard', { noWaitAfter: true }).catch(() => undefined)

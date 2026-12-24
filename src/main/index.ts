@@ -690,6 +690,9 @@ async function workingFirst(attempts: Attempt[]): Promise<Attempt[]> {
   return [...attempts.filter((a) => !bad(a)), ...attempts.filter(bad)]
 }
 
+/** Displays and ways of capturing for which the bar was seen to stay out of the picture: that needn't be looked at before every recording. */
+const barStaysOut = new Set<string>()
+
 async function barLeaksIntoCapture(
   win: BrowserWindow,
   attemptsFor: (dipRect: Rect) => Promise<Attempt[]>,
@@ -703,9 +706,14 @@ async function barLeaksIntoCapture(
       (a, i, all) => all.findIndex((b) => JSON.stringify([b.backend, b.dda, b.avf]) === JSON.stringify([a.backend, a.dda, a.avf])) === i
     )
     note(`bar at ${JSON.stringify(bounds)}; capture methods: ${attempts.map((a) => `${a.backend} ${JSON.stringify(a.rect)}`).join(' | ')}`)
+    const known = JSON.stringify([screen.getDisplayMatching(bounds).id, captureKey(attempts[0])])
+    if (barStaysOut.has(known)) {
+      note('it stayed out of the picture before')
+      return false
+    }
     let decidedAny = false
     for (let i = 1; i <= 3; i++) {
-      await new Promise((r) => setTimeout(r, 1000))
+      await new Promise((r) => setTimeout(r, 600))
       if (win.isDestroyed() || startAborted) return false
       for (const attempt of attempts) {
         const { width, height } = attempt.rect
@@ -733,7 +741,8 @@ async function barLeaksIntoCapture(
       }
     }
     note(decidedAny ? 'the bar never showed up in the capture — keeping it on screen' : 'could not capture to compare — hiding the bar to be safe')
-    if (!decidedAny) onLeak()
+    if (decidedAny) barStaysOut.add(known)
+    else onLeak()
     return !decidedAny
   } catch (err) {
     note(`check failed (${(err as Error).message}) — hiding the bar to be safe`)

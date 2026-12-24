@@ -321,9 +321,28 @@ export function buildJoinReencodeArgs(inputs: string[], output: string, hasAudio
   return args
 }
 
-/** The text of an FFmpeg concat list: one `file` line per piece, with quotes escaped, and where to end it if that is before its end. */
-export function concatList(files: string[], seconds: Array<number | undefined> = []): string {
-  return files.map((f, i) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'${seconds[i] ? `\noutpoint ${seconds[i].toFixed(3)}` : ''}`).join('\n') + '\n'
+/** Where a piece is cut off, and where the next one starts (seconds). */
+export interface Cut {
+  end: number
+  next: number
+}
+
+/**
+ * The cut nearest before `seconds`. It falls between two pictures, and so does the start of the next piece, so the whole video keeps its even
+ * rhythm. The next piece starts a tenth of a second later, because the piece can still have a few pictures from just after the cut in it (some
+ * pictures are stored before others that are shown earlier) and they must not get mixed up.
+ */
+export function cutAt(seconds: number, fps: number): Cut {
+  const pictures = Math.floor(seconds * fps)
+  return { end: pictures / fps, next: (pictures + Math.ceil(fps / 10)) / fps }
+}
+
+/** The text of an FFmpeg concat list: one `file` line per piece, with quotes escaped, and where to cut it if that is before its end. */
+export function concatList(files: string[], cuts: Array<Cut | undefined> = []): string {
+  return files.map((f, i) => {
+    const cut = cuts[i]
+    return `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'${cut ? `\noutpoint ${cut.end.toFixed(6)}\nduration ${cut.next.toFixed(6)}` : ''}`
+  }).join('\n') + '\n'
 }
 
 /** Small H.264 4:2:0 copy for previewing recordings the built-in player can't decode (e.g. 4:4:4). */

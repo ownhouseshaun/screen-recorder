@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { constants, setPriority } from 'node:os'
 import { createWriteStream, existsSync, rmSync, statSync, writeFileSync, type WriteStream } from 'node:fs'
 import {
-  buildConcatArgs, buildJoinReencodeArgs, buildRecordArgs, buildRemuxArgs, concatList, effectiveEncoder, ENCODER_LABELS, outputSize,
-  type RecordArgsInput
+  buildConcatArgs, buildJoinReencodeArgs, buildRecordArgs, buildRemuxArgs, concatList, cutAt, effectiveEncoder, ENCODER_LABELS, outputSize,
+  type Cut, type RecordArgsInput
 } from './args.ts'
 import { ClockLines, type Stretch } from './click-times.ts'
 import { ffmpegPath, runFfmpeg } from './ffmpeg.ts'
@@ -36,7 +37,9 @@ const BACKEND_LABELS: Record<Attempt['backend'], string> = {
 const FIRST_FRAME_TIMEOUT_MS = 10000
 const LAST_FIRST_FRAME_TIMEOUT_MS = 15000
 /** After Stop, FFmpeg may still have pictures from before it to work on. It is waited for, until nothing has moved for this long. */
-const STUCK_MS = 10000
+const STUCK_MS = 30000
+/** When going on in a lighter way did not work, it is tried again after this long. */
+const LIGHTEN_AGAIN_MS = 30000
 /** Further behind than this (seconds), and the computer can't keep up. (The tests set their own, to see what happens then.) */
 const behindLimit = (): number => Number(process.env.SCREEN_SNAP_BEHIND_S) || 4
 const STOP_TIMEOUT_MS = 20000
@@ -66,8 +69,11 @@ export class Recorder extends EventEmitter {
   /** An FFmpeg whose piece is being finished while the next one already records the piece after it. */
   private retired = new Set<ChildProcess>()
   private lightening = false
+  private notBefore = 0
+  /** The FFmpeg that was started and hasn't given a picture yet. */
+  private starting: ChildProcess | null = null
   /** Where each piece ends: when Stop or Pause was pressed (FFmpeg goes on a little longer). */
-  private ends = new Map<string, number>()
+  private ends = new Map<string, Cut>()
   /** How long the video should be: the time from the first picture to Stop, without the pauses. */
   private expected = 0
   private doneSeconds = 0
@@ -118,6 +124,7 @@ export class Recorder extends EventEmitter {
     this.doneSeconds = this.doneBytes = this.doneDropped = 0
     this.resumeWarning = undefined
     this.autoRestartCount = 0
+    this.notBefore = 0
     this.lastAutoRestart = 0
 
     const errors: string[] = []
@@ -140,6 +147,13 @@ export class Recorder extends EventEmitter {
   private launch(attempt: Attempt, piecePath: string, patience = LAST_FIRST_FRAME_TIMEOUT_MS, began?: (clock: number) => void): Promise<void> {
     const args = buildRecordArgs({ ...attempt, clock: true, outputPath: piecePath })
     const proc = spawn(ffmpegPath(), args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    // The recording goes before what other programs are doing: they can wait a moment, the screen can't.
+    try {
+      if (proc.pid) setPriority(proc.pid, constants.priority.PRIORITY_ABOVE_NORMAL)
+    } catch {
+      // (not allowed: then it is one of many)
+    }
+    this.starting = proc
     const spawnedAt = Date.now()
     const parser = new ProgressParser()
     const clock = new ClockLines()
@@ -177,6 +191,7 @@ export class Recorder extends EventEmitter {
       const fail = (msg: string): void => {
         if (settled) return
         settled = true
+        if (this.starting === proc) this.starting = null
         clearTimeout(watchdog)
         rmSync(piecePath, { force: true })
         reject(new Error(msg.trim().split(/\r?\n/).slice(-3).join(' ') || 'exited immediately'))
@@ -190,6 +205,7 @@ export class Recorder extends EventEmitter {
         if (settled) return
         settled = true
         started = true
+        this.starting = null
         clearTimeout(watchdog)
         this.proc = proc
         this.startedAt = clock.clock || Date.now()
@@ -215,7 +231,7 @@ export class Recorder extends EventEmitter {
           if (clock.clock) this.startedAt = clock.clock
           this.update({ elapsed: this.doneSeconds + (Date.now() - this.startedAt) / 1000 })
           slow = clock.behind(Date.now()) > behindLimit() ? slow + 1 : 0
-          if (slow >= 4 && attempt.repeats !== false && this.proc === proc && !this.transition && !this.stopping && !this.pausing) {
+          if (slow >= 4 && Date.now() > this.notBefore && attempt.repeats !== false && this.proc === proc && !this.transition && !this.stopping && !this.pausing) {
             this.lightening = true
             this.transition = this.lighten(proc, attempt).finally(() => {
               this.transition = null
@@ -272,6 +288,7 @@ export class Recorder extends EventEmitter {
       await this.launch(light, segmentPathFor(this.finalPath, ++this.pieceCount), undefined, (clock) => (this.doneSeconds = before + (clock - from) / 1000))
     } catch (err) {
       this.retired.delete(old)
+      this.notBefore = Date.now() + LIGHTEN_AGAIN_MS
       this.log?.write(`\n! that did not work: ${(err as Error).message}\n`)
       return
     }
@@ -286,7 +303,10 @@ export class Recorder extends EventEmitter {
 
   /** Pauses: the capture stops and the piece recorded so far is closed. Resume starts a new piece from here. */
   pause(): Promise<void> {
-    if (this.lightening && this.transition) return this.transition.then(() => this.pause())
+    if (this.lightening && this.transition) {
+      this.starting?.kill('SIGKILL') // (not started yet: then it needn't any more)
+      return this.transition.then(() => this.pause())
+    }
     if (this.transition) return this.transition
     const proc = this.proc
     if (this.status.state !== 'recording' || !proc || this.stopping) return Promise.resolve()
@@ -307,7 +327,7 @@ export class Recorder extends EventEmitter {
     // The timer should match the video exactly, so use the real length of the piece (the clock above includes FFmpeg's start-up).
     const piece = this.pieces[this.pieces.length - 1]
     const whole = piece && existsSync(piece) ? (await probeMedia(piece))?.duration : undefined
-    const real = whole && Math.min(whole, this.ends.get(piece) ?? whole)
+    const real = whole && Math.min(whole, this.ends.get(piece)?.end ?? whole)
     this.doneSeconds += real && real > 0 && real < seconds + 5 ? real : seconds
     this.doneBytes = this.status.bytes
     this.doneDropped = this.status.droppedFrames
@@ -340,7 +360,10 @@ export class Recorder extends EventEmitter {
   async stop(): Promise<void> {
     const pressed = Date.now()
     if (this.stopping) return this.stopping
-    if (this.lightening) this.update({ state: 'saving' })
+    if (this.lightening) {
+      this.update({ state: 'saving' })
+      this.starting?.kill('SIGKILL')
+    }
     if (this.transition) await this.transition
     if (this.stopping) return this.stopping
     if (!this.proc && this.status.state !== 'paused') return
@@ -362,7 +385,7 @@ export class Recorder extends EventEmitter {
     const t0 = Date.now()
     while (clock.last < end && proc.exitCode === null && Date.now() - Math.max(t0, clock.saidAt) < STUCK_MS) await new Promise((r) => setTimeout(r, 50))
     const got = clock.last >= end
-    if (got) this.ends.set(piece, end)
+    if (got) this.ends.set(piece, cutAt(end, this.attempt?.fps ?? 60))
     this.log?.write(`\n> pressed at ${end.toFixed(2)}s of this piece; FFmpeg was ${got ? 'there' : `at ${clock.last.toFixed(2)}s`} ${((Date.now() - t0) / 1000).toFixed(1)}s later\n`)
   }
 
@@ -393,7 +416,7 @@ export class Recorder extends EventEmitter {
   /** One piece → a normal faststart MP4 (falling back to the raw fragmented file if that can't be proven to play). */
   private async finishOne(piece: string): Promise<Verdict> {
     let verdict: Verdict = { ok: false, reason: 'FFmpeg did not create a recording.' }
-    const remux = await runFfmpeg(buildRemuxArgs(piece, this.finalPath, this.ends.get(piece)), 10 * 60 * 1000)
+    const remux = await runFfmpeg(buildRemuxArgs(piece, this.finalPath, this.ends.get(piece)?.end), 10 * 60 * 1000)
     if (remux.ok) verdict = await verifyRecording(this.finalPath)
     if (verdict.ok) {
       rmSync(piece, { force: true })
@@ -431,7 +454,7 @@ export class Recorder extends EventEmitter {
 
     const first = await verifyRecording(pieces[0])
     const again = await runFfmpeg(
-      buildJoinReencodeArgs(pieces, this.finalPath, first.meta?.hasAudio ?? false, this.attempt?.quality ?? 'veryhigh', ends), 60 * 60 * 1000
+      buildJoinReencodeArgs(pieces, this.finalPath, first.meta?.hasAudio ?? false, this.attempt?.quality ?? 'veryhigh', ends.map((c) => c?.end)), 60 * 60 * 1000
     )
     verdict = again.ok ? await verifyRecording(this.finalPath) : { ok: false, reason: 'Could not join the pieces.' }
     if (verdict.ok) {
@@ -475,7 +498,7 @@ export class Recorder extends EventEmitter {
     const looked: Array<{ p: string; clock: number; length: number }> = []
     for (const p of pieces) {
       const clock = this.clocks.get(p)?.clock
-      if (clock) looked.push({ p, clock: clock - (await firstPicture(p)) * 1000, length: Math.min((await probeMedia(p))?.duration ?? 0, this.ends.get(p) ?? Infinity) })
+      if (clock) looked.push({ p, clock: clock - (await firstPicture(p)) * 1000, length: Math.min((await probeMedia(p))?.duration ?? 0, this.ends.get(p)?.end ?? Infinity) })
     }
     let only: string | undefined
     if (pieces.length === 1) verdict = await this.finishOne(pieces[0])
@@ -493,7 +516,7 @@ export class Recorder extends EventEmitter {
       for (const { p, clock, length } of looked) {
         if (only && p !== only) continue
         stretches.push({ clock, offset, length })
-        offset += length
+        offset += this.ends.get(p)?.next ?? length
       }
     }
     for (const c of this.clocks.values()) if (c.clock) this.log?.write(`\n> first picture at ${new Date(c.clock).toISOString()} (lines came ${c.delays()} ms later)\n`)

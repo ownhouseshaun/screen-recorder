@@ -1,14 +1,14 @@
 // Runs the real FFmpeg pipelines, with a synthetic source standing in for the screen.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  buildConcatArgs, buildJoinReencodeArgs, buildProxyArgs, buildRecordArgs, buildRemuxArgs, concatList, type RecordArgsInput
+  buildConcatArgs, buildJoinReencodeArgs, buildProxyArgs, buildRecordArgs, buildRemuxArgs, concatList, cutAt, type RecordArgsInput
 } from '../src/main/args.ts'
 import { parseMediaInfo } from '../src/main/parse.ts'
 import { buildProjectArgs } from '../src/main/project-export.ts'
@@ -262,3 +262,29 @@ test('the fallback join (re-encode) also produces one playable file of the right
 test('the concat list quotes awkward file names', () => {
   assert.equal(concatList(['C:\\Users\\Jo\'s PC\\a.mp4']), "file 'C:/Users/Jo'\\''s PC/a.mp4'\n")
 })
+
+test('pieces that end where Pause was pressed join without pictures out of order', { timeout: 120000 }, () =>
+  inTemp((dir) => {
+    const pcm = join(dir, 'audio.f32')
+    run(['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=4', '-ac', '2', '-f', 'f32le', pcm])
+    const pieces = [0, 1, 2].map((i) => {
+      const file = join(dir, `piece${i}.mp4`)
+      run(withSyntheticInput(buildRecordArgs({
+        backend: 'gdigrab', rect: { x: 0, y: 0, width: 640, height: 360 }, fps: 60, outputHeight: null, quality: 'maximum', encoder: 'libx264',
+        audio: [{ url: pcm, volume: 1, kind: 'mic' }], showCursor: true, outputPath: file
+      }), 60, 3))
+      return file
+    })
+    for (const ends of [[1.371, 2.013, 2.5], [0.55, 2.997, undefined], [1.4333, 1.45, 1.4666]]) {
+      const list = join(dir, 'list.txt')
+      const out = join(dir, 'joined.mp4')
+      writeFileSync(list, concatList(pieces, ends.map((e) => (e ? cutAt(e, 60) : undefined))))
+      run(buildConcatArgs(list, out))
+      const said = spawnSync(ffmpeg, ['-hide_banner', '-v', 'warning', '-i', out, '-f', 'null', '-'], { encoding: 'utf8' }).stderr
+      assert.equal(said.trim(), '', ends.join())
+      assert.match(probe(out), / 60 tbr/)
+      const want = ends.reduce((a: number, b) => a + (b ?? 3), 0)
+      const got = parseMediaInfo(probe(out))!.duration
+      assert.ok(got > want - 0.1 && got < want + 0.35, `${got} for ${want}`)
+    }
+  }))
