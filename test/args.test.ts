@@ -61,9 +61,11 @@ test('ddagrab binds to the monitor’s own GPU adapter and output', () => {
 test('one pre-mixed audio pipe maps straight through (index depends on capture input)', () => {
   const pipe = [{ url: '\\\\.\\pipe\\a', volume: 1, kind: 'mic' as const }]
   const gdi = buildRecordArgs({ ...base, audio: pipe })
-  assert.equal(after(gdi, '-f'), 'gdigrab')
-  assert.ok(gdi.includes('f32le'))
-  assert.ok(gdi.includes('1:a'))
+  // the sound is opened first and without a look at it, so that sound and picture start together (test/e2e/sync.ts measures it)
+  assert.ok(gdi.indexOf('f32le') < gdi.indexOf('gdigrab'))
+  assert.ok(gdi.includes('0:a'))
+  assert.match(after(gdi, '-filter_complex')!, /^\[1:v\]/)
+  assert.equal(after(gdi, '-analyzeduration'), '0')
   assert.equal(after(gdi, '-c:a'), 'aac')
 
   const dda = buildRecordArgs({ ...base, backend: 'ddagrab', dda: { adapter: 0, output: 0 }, audio: pipe })
@@ -80,7 +82,7 @@ test('two audio sources are gain-adjusted, mixed, and also kept as tracks of the
   })
   assert.match(
     after(args, '-filter_complex')!,
-    /;\[1:a\]volume=0\.50,asplit=2\[m0\]\[t0\];\[2:a\]volume=1\.00,asplit=2\[m1\]\[t1\];\[m0\]\[m1\]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0\.95\[aout\]$/
+    /^\[2:v\].*;\[0:a\]volume=0\.50,asplit=2\[m0\]\[t0\];\[1:a\]volume=1\.00,asplit=2\[m1\]\[t1\];\[m0\]\[m1\]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0\.95\[aout\]$/
   )
   const maps = args.flatMap((a, i) => (a === '-map' ? [args[i + 1]] : []))
   assert.deepEqual(maps, ['[v]', '[aout]', '[t0]', '[t1]'], 'the mix first, then each source')

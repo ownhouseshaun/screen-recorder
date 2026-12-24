@@ -175,7 +175,9 @@ export function audioEncodeArgs(quality: Quality): string[] {
 export const SWS_FLAGS = 'flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp'
 
 function audioInputArgs(source: string): string[] {
-  return ['-f', 'f32le', '-ar', String(AUDIO_RATE), '-ac', '2', '-thread_queue_size', '16384', '-i', source]
+  // Everything about this sound is known, so FFmpeg needn't look at it first: that took it a second for each source, during which nothing
+  // else was opened, and put computer sound, microphone and picture that much out of step.
+  return ['-probesize', '32', '-analyzeduration', '0', '-f', 'f32le', '-ar', String(AUDIO_RATE), '-ac', '2', '-thread_queue_size', '16384', '-i', source]
 }
 
 /**
@@ -237,13 +239,17 @@ export function buildRecordArgs(o: RecordArgsInput): string[] {
       '-video_size', `${w}x${h}`, '-i', `${o.x11Display ?? ':0'}+${o.rect.x},${o.rect.y}`
     )
   } else {
+    // After the sound: opening the screen takes a moment, in which its first pictures are already being taken.
+    videoLabel = `[${o.audio.length}:v]`
+    audioIndex = 0
+    for (const a of o.audio) args.push(...audioInputArgs(a.url))
     args.push(
       '-f', 'gdigrab', '-thread_queue_size', '8192', '-framerate', String(o.fps), '-draw_mouse', cursor,
       '-probesize', '50M', '-offset_x', String(o.rect.x), '-offset_y', String(o.rect.y), '-video_size', `${w}x${h}`, '-i', 'desktop'
     )
   }
 
-  for (const a of o.audio) args.push(...audioInputArgs(a.url))
+  if (o.backend !== 'gdigrab') for (const a of o.audio) args.push(...audioInputArgs(a.url))
 
   // The first pictures and then one a second for a while. The pictures themselves are not touched.
   if (o.clock) filters.push(`metadata=add:key=snapclock:value=1:enable='lt(n,3)+not(mod(n,${o.fps}))*lt(n,${o.fps * 20})'`, "metadata=print:key=snapclock:file='pipe\\:2':direct=1")

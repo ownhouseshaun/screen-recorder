@@ -26,7 +26,7 @@ const run = (args: string[]): ReturnType<typeof spawnSync> => spawnSync(FFMPEG, 
 for (let turn = 1; turn <= 2; turn++) {
   const file = join(dir, `${turn}.mp4`)
   const beep = Date.now() + 6000
-  const servers = ['system', 'mic'].map((kind) => {
+  const servers = (['pc', 'mic'] as const).map((kind) => {
     const url = `\\\\.\\pipe\\sync-${process.pid}-${turn}-${kind}`
     // like the app: only sound from after FFmpeg connects is sent, as it comes in
     const server = createServer((sock) => {
@@ -47,7 +47,7 @@ for (let turn = 1; turn <= 2; turn++) {
       }, 10)
       sock.on('error', () => undefined).on('close', () => clearInterval(timer))
     }).listen(url)
-    return { url, kind: kind as 'system' | 'mic', server }
+    return { url, kind, server }
   })
   const input: RecordArgsInput = {
     backend: 'gdigrab', rect: { x: 0, y: 0, width: 1024, height: 768 }, fps: 60, outputHeight: null, quality: 'maximum', encoder: 'libx264', showCursor: true,
