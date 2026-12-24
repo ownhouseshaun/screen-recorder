@@ -1204,7 +1204,8 @@ function registerIpc(): void {
 
 recorder.on('status', (status) => {
   if (status.state === 'saving') {
-    clicks.stop()
+    const seen = clicks.stop()
+    if (clickArea) recorder.addNote(`clicks noticed: ${seen.filter((k) => !k.up).length}; sound connected at ${new Date(audio.firstConnectAt).toISOString()}`)
     closeSelfView()
   }
   if (status.state === 'saving' && cameraSession && !cameraSession.stopping) cameraSession.stopping = stopCameraAndConvert(cameraSession)

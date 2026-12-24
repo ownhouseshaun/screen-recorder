@@ -1,4 +1,4 @@
-# Moves the real mouse and clicks, one line of input ("x y") at a time, in physical pixels.
+# Moves the real mouse and clicks, one line of input ("x y") at a time, in physical pixels. "move 20000" moves it about that many times.
 # A small window of its own in the bottom left corner turns from black to white (and back) at the very moment of each click, so a video of
 # the screen shows when that was. It answers with "done <pressed> <shown>", in ms since 1970.
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -12,6 +12,13 @@ public static class M {
   [DllImport("gdi32.dll")] public static extern bool GdiFlush();
   [DllImport("dwmapi.dll")] public static extern int DwmFlush();
   [DllImport("kernel32.dll")] static extern void GetSystemTimePreciseAsFileTime(out long t);
+  public static void Move(int n) {
+    for (int i = 0; i < n; i++) {
+      uint s = (i / 25) % 2 == 0 ? 3u : unchecked((uint)-3);
+      mouse_event(1, s, s, 0, System.UIntPtr.Zero);
+      if (i % 100 == 0) System.Threading.Thread.Sleep(1);
+    }
+  }
   public static void B(uint f) { mouse_event(f, 0, 0, 0, System.UIntPtr.Zero); }
   public static long Now() { long t; GetSystemTimePreciseAsFileTime(out t); return t / 10000 - 11644473600000L; }
 }
@@ -28,6 +35,7 @@ $white = $false
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $p = $line.Trim().Split(' ')
   if ($p.Length -lt 2) { continue }
+  if ($p[0] -eq 'move') { [M]::Move([int]$p[1]); [Console]::Out.WriteLine('moved'); [Console]::Out.Flush(); continue }
   [System.Windows.Forms.Application]::DoEvents()
   $f.TopMost = $false; $f.TopMost = $true
   [void][M]::SetCursorPos([int]$p[0], [int]$p[1]); Start-Sleep -Milliseconds 120

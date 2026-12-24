@@ -1,20 +1,27 @@
 name: Probe
+# Temporary: the click test has to fail with the helper that went deaf.
 on:
   push:
     branches: [editor-v3]
-    paths: ['test/probe/**']
+    paths: ['.github/workflows/probe.yml']
 permissions:
   contents: read
 jobs:
-  probe:
+  old-helper:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - shell: powershell
-        run: ./test/probe/click.ps1
+      - run: npm run build
+      - shell: bash
+        run: |
+          git show 4dce625:native/win/SnapHelper.cs > native/win/SnapHelper.cs
+          npx electron-builder --win dir --publish never -c.extraMetadata.version=1.9.0 -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
+          E2E_ONLY=clicks node test/e2e/run.cjs "dist/win-unpacked/Screen Snap.exe"

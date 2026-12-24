@@ -56,6 +56,15 @@ async function clicksSuite(c) {
     fs.appendFileSync(process.env.SCREEN_SNAP_MOUSE_FILE, `down ${at} ${X} ${Y}\nup ${at + 60} ${X} ${Y}\n`)
   }
 
+  /** On Windows: the mouse is really moved about, as a person does between two clicks. (Jumping from spot to spot isn't the same: the
+   *  helper once went deaf after some seconds of movement, and no test noticed.) */
+  const wander = async () => {
+    if (!isWin) return
+    const done = new Promise((r) => mouse.stdout.once('data', r))
+    mouse.stdin.write('move 20000\n')
+    await done
+  }
+
   await openTarget()
   // elsewhere: a second, independent capture of an empty corner, with the clock time of every picture: it says when the window really changed on the screen
   const corner = [Math.round((scr.x + scr.width * 0.06) * scr.f), Math.round((scr.y + scr.height * 0.92) * scr.f)]
@@ -70,7 +79,9 @@ async function clicksSuite(c) {
     during: async () => {
       listening = helpers()
       await click(A)
-      await sleep(2400)
+      await sleep(1200)
+      await wander()
+      await sleep(1200)
       await click(B)
       await sleep(700)
       // the app's own bar: Pause and Stop aren't part of the story
@@ -84,6 +95,7 @@ async function clicksSuite(c) {
       await sleep(500)
       await main.evaluate(() => window.api.togglePause())
       for (let i = 0; i < 200 && (await main.evaluate(() => window.api.getStatus().then((s) => s.state))) !== 'recording'; i++) await sleep(100)
+      await wander()
       await sleep(6000)
       await click(A)
       await sleep(3500)

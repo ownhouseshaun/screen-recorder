@@ -574,6 +574,9 @@ async function save(app, editor, name) {
     ? { executablePath: path.resolve(target), args: flags }
     : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...flags] }
   log('launching', target ? path.resolve(target) : 'Electron from source', '| platform', process.platform)
+  // The helper is a .NET program, which clears away what it no longer uses once there is a certain amount of it: 256 KB here, as on an ordinary
+  // computer. On these test computers it would be hundreds of MB, and mistakes that only show after that would never be seen.
+  if (isWin) process.env.COMPlus_GCgen0size = '40000'
   // elsewhere than on Windows a file stands in for the mouse (see clicks-suite.cjs)
   if (!isWin) {
     process.env.SCREEN_SNAP_MOUSE = path.join(__dirname, 'pretend-mouse.cjs')

@@ -27,6 +27,9 @@ export class ClickWatcher {
       let rest = ''
       let skipped = false
       proc.on('error', (e) => note(`clicks: ${e.message}`))
+      proc.on('exit', (code) => {
+        if (this.proc === proc) note(`clicks: the helper stopped by itself (${code})`)
+      })
       proc.stdin!.on('error', () => undefined)
       proc.stdout!.setEncoding('utf8').on('data', (chunk: string) => {
         const lines = (rest + chunk).split('\n')
