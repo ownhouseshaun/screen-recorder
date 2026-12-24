@@ -1,0 +1,21 @@
+name: Sync check
+# Are picture, computer sound and microphone in step? On a real Windows computer, for every change to the recording command.
+on:
+  push:
+    branches: [editor-v3]
+    paths: ['src/main/args.ts', 'src/main/audio.ts', 'src/main/click-times.ts', 'test/e2e/sync.ts', '.github/workflows/sync-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sync:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node test/e2e/sync.ts
