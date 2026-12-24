@@ -20,6 +20,8 @@ export const cameraFileFor = (file: string): string => file.replace(/\.mp4$/i, '
 export const cameraInfoFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.json')
 /** Where the person clicked while it was recorded. */
 export const clicksFileFor = (file: string): string => file.replace(/\.mp4$/i, '.clicks.json')
+/** Which shortcuts were pressed while it was recorded. */
+export const keysFileFor = (file: string): string => file.replace(/\.mp4$/i, '.keys.json')
 /** Pictures and other files that belong to one recording's edit (freeze-frame pictures, copies of files added to it). */
 export const mediaDirFor = (file: string): string => file.replace(/\.mp4$/i, '.media')
 /** The edit itself (every cut, comment, sound and effect), saved as the person works so it can be opened again. */
@@ -122,7 +124,7 @@ export function retryBusy<T>(run: () => T, tries = 12, pauseMs = 250): T {
 }
 
 export function removePending(file: string): void {
-  for (const p of [file, proxyPathFor(file), joinListFor(file), cameraRawFor(file), cameraFileFor(file), cameraInfoFor(file), clicksFileFor(file), trackFileFor(file, 'pc'), trackFileFor(file, 'mic'), projectFileFor(file), keptFileFor(file), thumbFileFor(file), ...segmentsOf(file)]) {
+  for (const p of [file, proxyPathFor(file), joinListFor(file), cameraRawFor(file), cameraFileFor(file), cameraInfoFor(file), clicksFileFor(file), keysFileFor(file), trackFileFor(file, 'pc'), trackFileFor(file, 'mic'), projectFileFor(file), keptFileFor(file), thumbFileFor(file), ...segmentsOf(file)]) {
     retryBusy(() => rmSync(p, { force: true }))
   }
   retryBusy(() => rmSync(mediaDirFor(file), { recursive: true, force: true }))

@@ -2,6 +2,8 @@ import {
   activeClips, addAudioTrack, addCameraClip, addClip, addSound, addVideoTrack, clipEnd, deleteClip, detachSound, duplicateClip, duplicateSound, freezeFrame, insertClipPushing, newId, patchTrack,
   isFloating, removeTrack, setClipSpeed, setSoundSpeed, splitAt, splitSound, trackById, type Clip, type Overlay, type Sound, type Track
 } from '../../shared/project.ts'
+import { BACKDROPS, cleanBackdrop, NEW_BACKDROP, type Backdrop } from '../../shared/backdrop.ts'
+import { withKeys, withoutKeys } from '../../shared/key-labels.ts'
 import { autoCount, remakeAutoZooms, removeAutoZooms, ZOOM_LEVELS, type ZoomLevel } from '../../shared/auto-zoom.ts'
 import { dropTranscript, putTranscript, setSegmentText, toSrt, toText, toVtt, transcriptLines, withCaptions, withoutCaptions } from '../../shared/transcript.ts'
 import type { MediaInfo } from '../../shared/types.ts'
@@ -9,6 +11,16 @@ import { CARD_STYLES, newCardClip, newClipFrom, newOverlay, newPipClip, type New
 import type { Store } from './store.ts'
 
 const api = window.editor
+
+const BACKDROP_KEY = 'screen-snap-backdrop'
+/** The background for every new recording, or null (remembered on this computer). */
+export function usualBackdrop(): Backdrop | null {
+  try {
+    return cleanBackdrop(JSON.parse(localStorage.getItem(BACKDROP_KEY) ?? 'null'))
+  } catch {
+    return null
+  }
+}
 
 const LEVEL_KEY = 'screen-snap-zoom-level'
 /** How close the automatic zooms go (remembered for the next recording). */
@@ -42,6 +54,26 @@ export class Actions {
 
   clearAutoZooms(): void {
     this.store.edit((p) => (autoCount(p) ? removeAutoZooms(p) : null))
+  }
+
+  showKeys(on: boolean, where: 'bottom' | 'top' = 'bottom'): void {
+    this.store.edit((p) => (on ? withKeys(p, this.store.aspect, where) : withoutKeys(p)))
+  }
+
+  /** Changes the background; null takes it away. When it is used for new recordings too, that one follows. */
+  setBackdrop(patch: Partial<Backdrop> | null, merge?: string): void {
+    this.store.edit((p) => {
+      if (!patch) return p.backdrop ? { ...p, backdrop: undefined } : null
+      const next = cleanBackdrop({ ...NEW_BACKDROP, colors: BACKDROPS[0].colors, ...p.backdrop, ...patch })
+      return next && { ...p, backdrop: next }
+    }, { merge })
+    if (usualBackdrop() && patch) this.useBackdropAlways(true)
+  }
+
+  useBackdropAlways(on: boolean): void {
+    const b = this.store.project.backdrop
+    if (on && b) localStorage.setItem(BACKDROP_KEY, JSON.stringify(b))
+    else if (!on) localStorage.removeItem(BACKDROP_KEY)
   }
 
   setClicks(patch: { ring?: boolean; color?: string }, merge?: string): void {

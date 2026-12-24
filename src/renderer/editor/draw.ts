@@ -1,3 +1,4 @@
+import type { Backdrop, BackdropLayout } from '../../shared/backdrop.ts'
 import { RING_FRAMES, RING_SIZE } from '../../shared/auto-zoom.ts'
 import type {
   ArrowOverlay, BoxOverlay, Overlay, SpotlightOverlay, StepOverlay, TextOverlay, TitleCard
@@ -365,6 +366,42 @@ export async function renderOverlayPicture(
   ctx.translate(-b.x, -b.y)
   drawOverlay(ctx, o, f, 1)
   return { x, y, width, height, png: await canvasPng(canvas) }
+}
+
+/** The background, as big as the whole video (`l`), with a hole where the picture is. Drawn the same for the preview and for the saved video. */
+export function drawBackdrop(ctx: CanvasRenderingContext2D, l: BackdropLayout, b: Backdrop): void {
+  const g = ctx.createLinearGradient(0, 0, l.width, l.height)
+  g.addColorStop(0, b.colors[0])
+  g.addColorStop(1, b.colors[1])
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, l.width, l.height)
+  const picture = (): void => {
+    ctx.beginPath()
+    ctx.roundRect(l.x, l.y, l.w, l.h, l.radius)
+    ctx.fill()
+  }
+  if (b.shadow) {
+    ctx.save()
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'
+    ctx.shadowBlur = l.h * 0.055
+    ctx.shadowOffsetY = l.h * 0.016
+    ctx.fillStyle = '#000'
+    picture()
+    ctx.restore()
+  }
+  ctx.save()
+  ctx.globalCompositeOperation = 'destination-out'
+  ctx.fillStyle = '#000'
+  picture()
+  ctx.restore()
+}
+
+export async function renderBackdropPicture(l: BackdropLayout, b: Backdrop): Promise<{ x: number; y: number; width: number; height: number; png: Uint8Array }> {
+  const canvas = document.createElement('canvas')
+  canvas.width = l.width
+  canvas.height = l.height
+  drawBackdrop(canvas.getContext('2d')!, l, b)
+  return { x: 0, y: 0, width: l.width, height: l.height, png: await canvasPng(canvas) }
 }
 
 /** The ring at a click, `p` (0–1) of the way through: it opens up and fades. */

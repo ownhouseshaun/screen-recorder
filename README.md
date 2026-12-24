@@ -18,6 +18,10 @@ Windows' built-in Snipping Tool recorder encodes at a low bitrate, which blurs t
 ## Features
 
 - Snipping Tool–style start: an overlay covers every connected screen; drag an area on any screen, or click the screen to record
+- **One window** (Windows): click a window instead of dragging an area; it comes to the front and exactly that part of the screen is recorded (leave it where it is until you stop)
+- **Automatic zoom** (Windows): the video zooms in on every click, with a ring at it; every zoom can be moved, changed or removed
+- **Shortcuts in the video** (Windows, off by default): shows Ctrl + C and the like as you press them, never what you type
+- **Backgrounds**: a colour or gradient round the video with round corners and a shadow, once or for every new recording
 - 3-2-1 countdown (Off / 3 / 5 / 10 s) centred on the area being recorded
 - The app stays out of your recordings: the panel hides while you record, and the floating timer/Stop bar, the countdown and the review window are all excluded from capture
 - Native, 1080p, 1440p or 4K output at 30 or 60 fps
@@ -170,7 +174,10 @@ npm run dist       # build the Windows installer into dist/
 | `src/main/audio.ts` | Computer-sound + mic capture, streamed to FFmpeg over a named pipe |
 | `src/main/editor.ts` | Review window: added files, waveform / timeline pictures, brand fonts, save / save as / discard |
 | `src/shared/auto-zoom.ts` | Turns the clicks made while recording into zooms on the timeline, and says when a ring shows |
-| `src/main/clicks.ts`, `click-times.ts` | Notices the clicks (Windows: the helper listens to the mouse, never the keyboard) and gives each its time and place in the video |
+| `src/main/clicks.ts`, `click-times.ts` | Notices the clicks, and shortcuts when that is switched on (Windows: the helper listens; only shortcuts ever leave it, never typing), and gives each its time and place in the video |
+| `src/shared/key-labels.ts` | Turns the shortcuts into pieces of text on the timeline |
+| `src/shared/backdrop.ts` | The sizes of the coloured background, for the preview and the saved video alike |
+| `src/main/windows.ts`, `window-list.ts` | The open windows, for recording one of them (Windows) |
 | `src/main/project-export.ts` | Turns an edited project (clips, fades, comments, blur, zoom, picture-in-picture, music) into one FFmpeg command, for every save format |
 | `src/shared/project.ts` | The editor's project model: clips, overlays, music, and the cut / trim / insert rules |
 | `src/main/mac-helper.ts`, `native/mac/MacHelper.swift` | macOS helper: display order for AVFoundation and computer sound via ScreenCaptureKit |

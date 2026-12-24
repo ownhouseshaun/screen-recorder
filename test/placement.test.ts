@@ -68,3 +68,12 @@ test('fallback if the bar shows up in the capture: other screen, or none when th
   assert.equal(awayPlacement(second, both)?.displayId, 1)
   assert.equal(awayPlacement(main, [main]), null)
 })
+
+test('windows: the helper’s list is read, front-most first, and only the part on the screen counts', async () => {
+  const { parseWindows, onDisplay } = await import('../src/main/window-list.ts')
+  const list = parseWindows('131234 -8 0 1936 1048 Report – Word\r\n5 10 10 40 20 tiny\r\nnonsense\r\n77 100 200 800 600 Two  words: 1 2 3\r\n')
+  assert.deepEqual(list, [{ id: '131234', title: 'Report – Word', rect: { x: -8, y: 0, width: 1936, height: 1048 } }, { id: '77', title: 'Two  words: 1 2 3', rect: { x: 100, y: 200, width: 800, height: 600 } }])
+  assert.deepEqual(onDisplay(list[0].rect, { x: 0, y: 0, width: 1920, height: 1080 }), { x: 0, y: 0, width: 1920, height: 1048 })
+  assert.equal(onDisplay({ x: 1900, y: 0, width: 800, height: 600 }, { x: 0, y: 0, width: 1920, height: 1080 }), null)
+  assert.deepEqual(onDisplay({ x: 1800, y: 100, width: 800, height: 600 }, { x: 1920, y: 0, width: 1280, height: 1024 }), { x: 1920, y: 100, width: 680, height: 600 })
+})

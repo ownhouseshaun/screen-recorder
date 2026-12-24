@@ -74,6 +74,8 @@ export class Recorder extends EventEmitter {
   private starting: ChildProcess | null = null
   /** Where each piece ends: when Stop or Pause was pressed (FFmpeg goes on a little longer). */
   private ends = new Map<string, Cut>()
+  /** Somebody is still reading the pieces: they can't be deleted yet. */
+  private reading: Promise<unknown> = Promise.resolve()
   /** How long the video should be: the time from the first picture to Stop, without the pauses. */
   private expected = 0
   private doneSeconds = 0
@@ -418,6 +420,7 @@ export class Recorder extends EventEmitter {
     let verdict: Verdict = { ok: false, reason: 'FFmpeg did not create a recording.' }
     const remux = await runFfmpeg(buildRemuxArgs(piece, this.finalPath, this.ends.get(piece)?.end), 10 * 60 * 1000)
     if (remux.ok) verdict = await verifyRecording(this.finalPath)
+    await this.reading
     if (verdict.ok) {
       rmSync(piece, { force: true })
       return verdict
@@ -440,14 +443,15 @@ export class Recorder extends EventEmitter {
     const list = joinListFor(this.finalPath)
     const ends = pieces.map((p) => this.ends.get(p))
     writeFileSync(list, concatList(pieces, ends))
-    const clean = (): void => {
+    const clean = async (): Promise<void> => {
+      await this.reading
       for (const p of [...pieces, list]) rmSync(p, { force: true })
     }
 
     const joined = await runFfmpeg(buildConcatArgs(list, this.finalPath), 10 * 60 * 1000)
     let verdict: Verdict = joined.ok ? await verifyRecording(this.finalPath) : { ok: false, reason: `Joining the pieces failed: ${joined.stderr.trim().split(/\r?\n/).pop() ?? ''}` }
     if (verdict.ok) {
-      clean()
+      await clean()
       return { verdict }
     }
     this.log?.write(`\n! the straight join did not play (${verdict.reason ?? ''}) — encoding the pieces together instead\n`)
@@ -458,7 +462,7 @@ export class Recorder extends EventEmitter {
     )
     verdict = again.ok ? await verifyRecording(this.finalPath) : { ok: false, reason: 'Could not join the pieces.' }
     if (verdict.ok) {
-      clean()
+      await clean()
       return { verdict }
     }
 
@@ -470,12 +474,12 @@ export class Recorder extends EventEmitter {
       const one = await this.finishOne(piece)
       if (one.ok) {
         setAside(pieces)
-        clean()
+        await clean()
         return { verdict: one, only: piece, note: 'The recording could only be saved in part: the pieces from before and after the pause could not be joined, so only one of them was kept.' }
       }
     }
     setAside(pieces)
-    clean()
+    await clean()
     return { verdict }
   }
 
@@ -495,11 +499,14 @@ export class Recorder extends EventEmitter {
     let verdict: Verdict = { ok: false, reason: 'FFmpeg did not create a recording.' }
     let note: string | undefined
     // when each piece was captured, if somebody wants to know (the clicks)
-    const looked: Array<{ p: string; clock: number; length: number }> = []
-    for (const p of pieces) {
+    // (while the pieces are made into a normal video, which doesn't need to know)
+    const looking = Promise.all(pieces.map(async (p) => {
       const clock = this.clocks.get(p)?.clock
-      if (clock) looked.push({ p, clock: clock - (await firstPicture(p)) * 1000, length: Math.min((await probeMedia(p))?.duration ?? 0, this.ends.get(p)?.end ?? Infinity) })
-    }
+      if (!clock) return null
+      const [first, meta] = await Promise.all([firstPicture(p), probeMedia(p)])
+      return { p, clock: clock - first * 1000, length: Math.min(meta?.duration ?? 0, this.ends.get(p)?.end ?? Infinity) }
+    }))
+    this.reading = looking
     let only: string | undefined
     if (pieces.length === 1) verdict = await this.finishOne(pieces[0])
     else if (pieces.length > 1) ({ verdict, note, only } = await this.finishMany(pieces))
@@ -509,6 +516,7 @@ export class Recorder extends EventEmitter {
       this.log?.write(`\n! the video is ${missing.toFixed(1)}s shorter than the time that was recorded\n`)
       note ??= `This video is ${Math.round(missing)} seconds shorter than what you recorded: the computer could not keep up. Closing other programs while you record helps.`
     }
+    const looked = (await looking).filter((x) => x !== null)
     const stretches: Stretch[] = []
     // (one piece without a clock: then it isn't known where the others start either)
     if (looked.length === pieces.length && looked.every((x) => x.length > 0)) {

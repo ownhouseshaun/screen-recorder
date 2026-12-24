@@ -231,8 +231,8 @@ export interface ShotApi {
   setDirty(dirty: boolean): void
 }
 
-/** What the user picked on one screen's overlay: an area (region mode), the whole screen, or nothing. */
-export type OverlayResult = { rect: Rect } | { screen: true } | null
+/** What the user picked on one screen's overlay: an area (region mode), the whole screen, a window (its place in the list it was given), or nothing. */
+export type OverlayResult = { rect: Rect } | { screen: true } | { window: number } | null
 
 export interface OverlayApi {
   done(result: OverlayResult): void

@@ -55,11 +55,11 @@ export async function checkStructure(file: string): Promise<Verdict> {
 
 /** Full check run on every finished recording: structure, then decode the start and end. */
 export async function verifyRecording(file: string): Promise<Verdict> {
-  const structure = await checkStructure(file)
+  if (!existsSync(file) || statSync(file).size < 1024) return checkStructure(file)
+  // all three at the same time: they don't need each other, and somebody is waiting for the editor
+  const [structure, start, end] = await Promise.all([checkStructure(file), decodes(['-i', file, '-t', '2']), decodes(['-sseof', '-2', '-i', file])])
   if (!structure.ok) return structure
-  if (!(await decodes(['-i', file, '-t', '2']))) return { ok: false, reason: 'The recording can’t be decoded (the start is damaged).' }
-  if (structure.meta!.duration > 6 && !(await decodes(['-sseof', '-2', '-i', file]))) {
-    return { ok: false, reason: 'The recording can’t be decoded (the end is damaged).' }
-  }
+  if (!start) return { ok: false, reason: 'The recording can’t be decoded (the start is damaged).' }
+  if (structure.meta!.duration > 6 && !end) return { ok: false, reason: 'The recording can’t be decoded (the end is damaged).' }
   return structure
 }

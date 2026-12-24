@@ -7,13 +7,14 @@ import { buildCopyArgs, buildProxyArgs, TRACK_NAMES } from './args.ts'
 import { chooseEncoder, ffmpegPath, needsBasicTuning, runFfmpeg, runFfmpegBinary } from './ffmpeg.ts'
 import { mediaUrl, addedMediaUrl } from './media-protocol.ts'
 import { ProgressParser, parseMediaInfo } from './parse.ts'
-import { cameraFileFor, cameraInfoFor, clicksFileFor, isKept, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
+import { cameraFileFor, cameraInfoFor, clicksFileFor, isKept, keysFileFor, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
 import { buildProjectArgs, shortCommand, cropPixels, type ExportMedia, type ExportPicture } from './project-export.ts'
 import { findChanges, findEdge, takePicture } from './look.ts'
 import { Transcriber } from './transcribe.ts'
 import { probeMedia } from './verify.ts'
 import { isPlain, totalDuration, type Click, type Project } from '../shared/project.ts'
 import { cleanClicks } from '../shared/auto-zoom.ts'
+import { cleanKeys, type KeyPress } from '../shared/key-labels.ts'
 import type { AssetSave, EditorLoad, LookSpec } from '../shared/api.ts'
 import type { Segment } from '../shared/transcript.ts'
 import { videoFormat } from '../shared/formats.ts'
@@ -314,15 +315,13 @@ export class EditorController {
   private async source(): Promise<EditorLoad> {
     const file = this.file
     if (!file || !existsSync(file)) return { error: 'This recording has already been saved or deleted.' }
-    const meta = await probeMedia(file)
+    const [meta, tracks, formats] = await Promise.all([probeMedia(file), this.loadTracks(file), this.deps.formats()])
     if (!meta) {
       return { error: "This recording can't be opened -- it has no video in it (the recording probably failed). You can discard it." }
     }
     const name = basename(file)
     const camera = this.loadCamera(file)
-    const tracks = await this.loadTracks(file)
     const trackFiles = ['recording-pc', 'recording-mic'].map((id) => this.added.get(id)?.info).filter((x): x is MediaInfo => !!x)
-    const formats = await this.deps.formats()
     const wanted = this.deps.settings().videoFormat
     const saved = this.restore(file)
     return {
@@ -340,6 +339,7 @@ export class EditorController {
         tracks,
         trackFiles,
         clicks: { at: this.loadClicks(file), zoom: this.deps.settings().autoZoom, ring: this.deps.settings().clickRings },
+        keys: this.loadKeys(file),
         ...(saved ? { saved } : {})
       }
     }
@@ -367,21 +367,21 @@ export class EditorController {
     this.multiTrack = names.length > 1
     if (names.length >= 3 && has(TRACK_NAMES.pc) && has(TRACK_NAMES.mic)) {
       // extract both (a plain copy, quick); the editor plays and mixes them like any added sound
-      for (const kind of ['pc', 'mic'] as const) {
-        const out = trackFileFor(file, kind)
-        const stream = names.indexOf(TRACK_NAMES[kind])
-        if (!existsSync(out)) {
-          const r = await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-map', `0:a:${stream}`, '-vn', '-c:a', 'copy', out], 10 * 60 * 1000)
-          if (!r.ok) {
-            rmSync(out, { force: true })
-            return { pc: false, mic: false }
-          }
+      const kinds = (['pc', 'mic'] as const).map((kind) => ({ kind, out: trackFileFor(file, kind), stream: names.indexOf(TRACK_NAMES[kind]) }))
+      const todo = kinds.filter((k) => !existsSync(k.out))
+      if (todo.length) {
+        const r = await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-i', file, ...todo.flatMap((k) => ['-map', `0:a:${k.stream}`, '-vn', '-c:a', 'copy', k.out])], 10 * 60 * 1000)
+        if (!r.ok) {
+          for (const k of todo) rmSync(k.out, { force: true })
+          return { pc: false, mic: false }
         }
-        const d = await this.durationOf(out)
-        const id = kind === 'pc' ? 'recording-pc' : 'recording-mic'
-        const info: MediaInfo = { id, name: kind === 'pc' ? 'Computer sound' : 'Microphone', kind: 'audio', duration: d, width: 0, height: 0, hasAudio: true, url: addedMediaUrl(id) }
-        this.added.set(id, { info, path: out })
       }
+      const lengths = await Promise.all(kinds.map((k) => this.durationOf(k.out)))
+      kinds.forEach(({ kind, out }, i) => {
+        const id = kind === 'pc' ? 'recording-pc' : 'recording-mic'
+        const info: MediaInfo = { id, name: kind === 'pc' ? 'Computer sound' : 'Microphone', kind: 'audio', duration: lengths[i], width: 0, height: 0, hasAudio: true, url: addedMediaUrl(id) }
+        this.added.set(id, { info, path: out })
+      })
       return { pc: true, mic: true }
     }
     if (names.length === 1) return { pc: has(TRACK_NAMES.pc), mic: has(TRACK_NAMES.mic) }
@@ -397,6 +397,14 @@ export class EditorController {
   private loadClicks(file: string): Click[] {
     try {
       return cleanClicks(JSON.parse(readFileSync(clicksFileFor(file), 'utf8')))
+    } catch {
+      return []
+    }
+  }
+
+  private loadKeys(file: string): KeyPress[] {
+    try {
+      return cleanKeys(JSON.parse(readFileSync(keysFileFor(file), 'utf8')))
     } catch {
       return []
     }

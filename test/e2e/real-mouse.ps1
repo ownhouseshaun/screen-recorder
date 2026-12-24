@@ -9,6 +9,11 @@ public static class M {
   [DllImport("user32.dll")] public static extern void DisableProcessWindowsGhosting();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint f, System.UIntPtr e);
+  public static void Press(int[] vks) {
+    foreach (int k in vks) { keybd_event((byte)k, 0, 0, System.UIntPtr.Zero); System.Threading.Thread.Sleep(30); }
+    for (int i = vks.Length - 1; i >= 0; i--) { keybd_event((byte)vks[i], 0, 2, System.UIntPtr.Zero); System.Threading.Thread.Sleep(30); }
+  }
   [DllImport("gdi32.dll")] public static extern bool GdiFlush();
   [DllImport("dwmapi.dll")] public static extern int DwmFlush();
   [DllImport("kernel32.dll")] static extern void GetSystemTimePreciseAsFileTime(out long t);
@@ -37,6 +42,8 @@ $white = $false
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $p = $line.Trim().Split(' ')
   if ($p.Length -lt 2) { continue }
+  # "press 17 67": all but the last are held while the last is pressed (Ctrl + C)
+  if ($p[0] -eq 'press') { [M]::Press([int[]]$p[1..($p.Length - 1)]); [Console]::Out.WriteLine('pressed'); [Console]::Out.Flush(); continue }
   if ($p[0] -eq 'move') { [M]::Move([int]$p[1]); [Console]::Out.WriteLine('moved'); [Console]::Out.Flush(); continue }
   [System.Windows.Forms.Application]::DoEvents()
   $f.TopMost = $false; $f.TopMost = $true

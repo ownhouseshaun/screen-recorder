@@ -1,5 +1,6 @@
 import type { Rect } from '../shared/types.ts'
 import type { Click } from '../shared/auto-zoom.ts'
+import { isOwnShortcut, shortcutLabel, type KeyPress } from '../shared/key-labels.ts'
 
 /** A mouse button going down (or up) somewhere on the desktop: clock time in ms, place in physical pixels. */
 export interface RawClick {
@@ -26,6 +27,28 @@ const MOST = 5000
 export function parseClick(line: string): RawClick | null {
   const m = /^(down|up) (\d{10,16}) (-?\d+) (-?\d+)$/.exec(line.trim())
   return m ? { at: Number(m[2]), x: Number(m[3]), y: Number(m[4]), ...(m[1] === 'up' ? { up: true as const } : {}) } : null
+}
+
+/** A shortcut that was pressed: clock time in ms, the key's Windows number, and which of Ctrl, Alt, Shift and Win were held. */
+export interface RawKey {
+  at: number
+  vk: number
+  mods: number
+}
+
+/** One line from the helper: "key 1766570000123 67 1" (Ctrl + C). */
+export function parseKey(line: string): RawKey | null {
+  const m = /^key (\d{10,16}) (\d{1,3}) (\d{1,2})$/.exec(line.trim())
+  return m ? { at: Number(m[1]), vk: Number(m[2]), mods: Number(m[3]) } : null
+}
+
+/** Shortcuts → shortcuts in the video, at their time in it. The app's own (`own`) are left out. */
+export function videoKeys(raw: RawKey[], stretches: Stretch[], own: string[]): KeyPress[] {
+  return raw.flatMap((k) => {
+    const s = stretches.find((q) => k.at >= q.clock && k.at <= q.clock + q.length * 1000)
+    const text = shortcutLabel(k.vk, k.mods)
+    return s && text && !isOwnShortcut(text, own) ? [{ t: Math.round((s.offset + (k.at - s.clock) / 1000) * 1000) / 1000, text }] : []
+  })
 }
 
 /** Clicks on the desktop → clicks in the video: only what was recorded, at its time in the video and its place in the picture. */

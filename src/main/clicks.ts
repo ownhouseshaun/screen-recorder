@@ -1,20 +1,23 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { app } from 'electron'
-import { parseClick, type RawClick } from './click-times.ts'
+import { parseClick, parseKey, type RawClick, type RawKey } from './click-times.ts'
 import { helperPath } from './helper.ts'
 
 /**
- * Notices where the person clicks while a recording runs (Windows only for now). The helper listens to the mouse buttons and nothing else:
- * never the keyboard. If it can't, the recording simply has no clicks.
+ * Notices where the person clicks while a recording runs (Windows only for now). The helper listens to the mouse buttons and nothing else,
+ * unless the person switched on "Show the shortcuts I press": then also to the keyboard, of which it passes on shortcuts like Ctrl+C and
+ * nothing that is typed. If it can't, the recording simply has no clicks.
  */
 export class ClickWatcher {
   private proc: ChildProcess | null = null
   private seen: RawClick[] = []
+  private pressed: RawKey[] = []
 
   /** `skip`: is this place on one of the app's own controls (the bar with Stop)? */
-  start(skip: (x: number, y: number) => boolean, note: (text: string) => void): void {
+  start(skip: (x: number, y: number) => boolean, note: (text: string) => void, keys: boolean): void {
     this.stop()
     this.seen = []
+    this.pressed = []
     // the tests on other systems bring a stand-in for the mouse
     const pretend = !app.isPackaged ? process.env.SCREEN_SNAP_MOUSE : undefined
     const helper = helperPath()
@@ -22,7 +25,7 @@ export class ClickWatcher {
     try {
       const proc = pretend
         ? spawn(process.execPath, [pretend], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
-        : spawn(helper!, ['mouse'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+        : spawn(helper!, keys ? ['mouse', 'keys'] : ['mouse'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
       this.proc = proc
       let rest = ''
       let skipped = false
@@ -35,6 +38,8 @@ export class ClickWatcher {
         const lines = (rest + chunk).split('\n')
         rest = lines.pop() ?? ''
         for (const line of lines) {
+          const key = keys ? parseKey(line) : null
+          if (key) this.pressed.push(key)
           const k = parseClick(line)
           if (!k) continue
           if (!k.up) skipped = skip(k.x, k.y)
@@ -55,5 +60,10 @@ export class ClickWatcher {
       proc.kill() // …and is told to as well
     }
     return this.seen
+  }
+
+  /** The shortcuts that were pressed. */
+  keys(): RawKey[] {
+    return this.pressed
   }
 }

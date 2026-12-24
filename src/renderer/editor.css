@@ -898,6 +898,35 @@ kbd {
   transform: translateX(14px);
 }
 
+.backdrops {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(54px, 1fr));
+  gap: 7px;
+}
+
+.backdrop-pick {
+  height: 38px;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.backdrop-pick.none {
+  background: var(--surface-2);
+}
+
+.backdrop-pick:hover {
+  border-color: var(--muted);
+}
+
+.backdrop-pick.on {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
 .swatches {
   display: flex;
   flex-wrap: wrap;
@@ -968,6 +997,20 @@ kbd {
   background: #000;
   overflow: hidden;
   box-shadow: 0 6px 30px rgba(0, 0, 0, 0.5);
+}
+
+/* the coloured background lies behind the picture, both in the middle of the stage */
+.backdrop,
+.stage.backed .frame {
+  grid-area: 1 / 1;
+}
+
+.backdrop {
+  border-radius: 3px;
+}
+
+.stage.backed .frame {
+  box-shadow: none;
 }
 
 .layers,
@@ -2597,7 +2640,7 @@ button.accent {
   top: 2%;
 }
 
-/* the ten tools fit whatever height there is: big, then compact, then without their names */
+/* the eleven tools fit whatever height there is: big, then compact, then without their names */
 .rail {
   container: rail / size;
   scrollbar-width: none;
@@ -2613,7 +2656,7 @@ button.accent {
   flex: 0 0 calc(100% - 28px);
 }
 
-@container rail (max-height: 700px) {
+@container rail (max-height: 750px) {
   .rail-btn {
     padding: 4px 2px;
     gap: 1px;
@@ -2626,7 +2669,7 @@ button.accent {
   }
 }
 
-@container rail (max-height: 480px) {
+@container rail (max-height: 520px) {
   .rail-btn {
     padding: 0 2px;
     gap: 0;
@@ -2643,7 +2686,7 @@ button.accent {
   }
 }
 
-@container rail (max-height: 310px) {
+@container rail (max-height: 352px) {
   .rail-btn span {
     display: none;
   }
@@ -2668,7 +2711,7 @@ button.accent {
 }
 
 /* hardly any height (a small laptop screen): the tools stand in two columns, and the plan's foot is one line shorter */
-@container rail (max-height: 235px) {
+@container rail (max-height: 264px) {
   .rail-btn {
     flex-basis: calc(50% - 2px);
     min-height: 24px;

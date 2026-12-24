@@ -89,6 +89,7 @@
           <div class="seg" role="radiogroup" aria-label="What to record" data-key="mode">
             <button type="button" data-value="fullscreen">Whole screen</button>
             <button type="button" data-value="region">Select region</button>
+            <button type="button" data-value="window" class="clicks-only">One window</button>
           </div>
           <span id="mode-hint" class="hint"></span>
 
@@ -268,6 +269,10 @@
           <label class="field row clicks-only">
             <span class="label">Show a ring where I click</span>
             <input id="click-rings" type="checkbox" class="toggle" />
+          </label>
+          <label class="field row clicks-only">
+            <span class="label">Show the shortcuts I press<span class="hint">Like Ctrl + C. Only shortcuts are noticed, never what you type.</span></span>
+            <input id="show-keys" type="checkbox" class="toggle" />
           </label>
 
           <div class="label-row group-head" id="g-audio">

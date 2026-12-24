@@ -9,6 +9,8 @@ import { join } from 'node:path'
 import { buildProjectArgs, pickExpr, shortCommand, type ExportMedia, type ExportPicture, type ProjectExportInput } from '../src/main/project-export.ts'
 import { activeClips, audioTracks, baseVideoTrack, clipLength, detachSound, envDip, addVideoTrack, freezeFrame, LOOK_PRESETS, lookMatrix, patchTrack, removeSpan, zoomState, type ClipShape, newClipBase, newId, newProject, DISSOLVE, type Clip, type Overlay, type Project, type Sound } from '../src/shared/project.ts'
 import { autoZooms, RING_FRAMES, RING_PICTURE, RING_SECONDS } from '../src/shared/auto-zoom.ts'
+import { BACKDROP_PICTURE, backdropLayout } from '../src/shared/backdrop.ts'
+import { keyOverlays } from '../src/shared/key-labels.ts'
 import type { VideoFormat } from '../src/shared/types.ts'
 
 const ffmpeg: string = createRequire(import.meta.url)('ffmpeg-static')
@@ -807,4 +809,29 @@ test('a freeze frame holds one picture for the time asked, then the video carrie
   const resume = frame(out.file, 3.2)
   const source = frame(s.media.recording.path, 1.2)
   assert.ok(diff(resume.data, source.data) < 12, `the video resumes from the held moment (${diff(resume.data, source.data).toFixed(1)})`)
+}))
+
+test('a background goes round the finished picture, with 150 shortcuts on it, and the command stays short enough for Windows', { timeout: 240000 }, inTemp((dir) => {
+  const s = recordingSetup(dir, 40, { tone: null })
+  s.project.keys = { at: Array.from({ length: 400 }, (_, i) => ({ t: i * 0.1, text: `Ctrl + ${i % 7}` })) }
+  s.project.overlays = keyOverlays(s.project, W / H)
+  assert.ok(s.project.overlays.length >= 140, `${s.project.overlays.length}`)
+  s.project.backdrop = { colors: ['#ff0000', '#ff0000'], pad: 0.1, radius: 0, shadow: false }
+  const l = backdropLayout(W, H, s.project.backdrop)
+  const hole = join(dir, 'hole.png')
+  run(['-f', 'lavfi', '-i', `color=c=red:s=${l.width}x${l.height},format=rgba,geq=r='255':g='0':b='0':a='if(between(X,${l.x},${l.x + l.w - 1})*between(Y,${l.y},${l.y + l.h - 1}),0,255)'`, '-frames:v', '1', hole])
+  s.pictures = { [BACKDROP_PICTURE]: { path: hole, x: 0, y: 0, width: l.width, height: l.height } }
+  const key = makePng(dir, 'key.png', '0x202020', 60, 20)
+  for (const o of s.project.overlays) s.pictures[o.id] = { path: key, x: 200, y: 200, width: 60, height: 20 }
+  const long = `C:\\Users\\Somebody With A Long Name\\AppData\\Local\\Temp\\screen-snap-export-abcdef\\picture-000.png`
+  const args = buildProjectArgs({
+    project: s.project, media: s.media, pictures: Object.fromEntries(Object.entries(s.pictures).map(([k, v]) => [k, { ...v, path: long }])),
+    recording: { width: W, height: H }, fps: 60, output: long, format: 'mp4', quality: 'maximum', encoder: 'libx264'
+  }).args
+  assert.ok(shortCommand(args, () => long).map((a) => `"${a}"`).join(' ').length < 32000, 'Windows takes 32767 characters')
+  const out = exportIt(dir, s, { fps: 10 })
+  assert.ok(Math.abs(seconds(out.file) - 40) < 0.3)
+  assert.match(info(out.file), new RegExp(`${l.width}x${l.height}`))
+  const f = frame(out.file, 20)
+  assert.ok(near(f.at(4, 4), [255, 0, 0], 14), `round it: ${f.at(4, 4)}`)
 }))

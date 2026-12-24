@@ -48,8 +48,20 @@
       body.shot.screen.hover #card {
         border-color: #60a5fa;
       }
-      body.screen {
+      body.screen,
+      body.window {
         cursor: pointer;
+      }
+      /* the border lies inside the window's own edge, and a long title is cut off */
+      body.window #box {
+        box-sizing: border-box;
+        border-width: 3px;
+        border-radius: 8px;
+      }
+      body.window #size {
+        max-width: min(420px, 100%);
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       #shade {
         position: fixed;

@@ -14,6 +14,9 @@ const { aiSettingsSuite } = require('./ai-settings-suite.cjs')
 const { aiVideoSuite } = require('./ai-video-suite.cjs')
 const { aiLookSuite, lookPage, stripes, SECRET } = require('./ai-look-suite.cjs')
 const { aiShotSuite } = require('./ai-shot-suite.cjs')
+const { windowSuite, WINDOWS } = require('./window-suite.cjs')
+const { keysSuite } = require('./keys-suite.cjs')
+const { backdropSuite } = require('./backdrop-suite.cjs')
 const { wholeSuite } = require('./whole-suite.cjs')
 const { clicksSuite } = require('./clicks-suite.cjs')
 
@@ -582,6 +585,7 @@ async function save(app, editor, name) {
   if (!isWin) {
     process.env.SCREEN_SNAP_MOUSE = path.join(__dirname, 'pretend-mouse.cjs')
     process.env.SCREEN_SNAP_MOUSE_FILE = path.join(userData, 'mouse.txt')
+    process.env.SCREEN_SNAP_WINDOWS = WINDOWS
     // …and a screen that never answers is the first one tried (as with a capture method that gives no picture)
     const dead = require('node:net').createServer((c) => c.on('error', () => undefined))
     await new Promise((r) => dead.listen(0, '127.0.0.1', r))
@@ -1131,6 +1135,12 @@ async function save(app, editor, name) {
 
     if (only('clicks')) await clicksSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, finishSaved, waitForWindow, ff, FFMPEG })
 
+    if (only('window')) await windowSuite({ app, main, userData, isWin, check, log, sleep, shot, setSettings, waitForWindow, waitGone, FFMPEG })
+
+    if (only('keys')) await keysSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, finishSaved, FFMPEG })
+
+    if (only('backdrop')) await backdropSuite({ app, main, outDir, check, log, sleep, shot, record, setSettings, finishSaved, waitForWindow, FFMPEG })
+
     if (only('edit')) {
       const { editor } = await record(app, main, 'edit', { seconds: 6 })
       await editorSuite({
@@ -1292,7 +1302,7 @@ async function save(app, editor, name) {
       const stored = () => editor.evaluate((m) => window.__editor.store.project.transcripts?.[m]?.segments.map((x) => x.text) ?? null, media)
       await editor.click('#tool-transcript')
       await editor.waitForSelector('#tr-sources-section', { timeout: 10000 })
-      check('Transcript: the editor has a Transcript tool among its tools', (await editor.locator('.rail-btn').count()) === 10 && (await editor.locator('#tool-transcript').count()) === 1)
+      check('Transcript: the editor has a Transcript tool among its tools', (await editor.locator('.rail-btn').count()) === 11 && (await editor.locator('#tool-transcript').count()) === 1)
       const rows = await editor.evaluate(() => [...document.querySelectorAll('#tr-sources-section .src')].map((r) => r.dataset.media))
       check('Transcript: it lists every sound in the video that can have speech (the recording and the added sound)', rows.length >= 2 && rows.includes(media), rows.join(', '))
       await editor.waitForSelector(`#tr-src-${media} [data-act="transcribe"]:not([disabled])`, { timeout: 15000 })

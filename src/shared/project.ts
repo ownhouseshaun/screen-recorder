@@ -1,6 +1,7 @@
 import type { Transcript } from './transcript.ts'
 import type { Rect } from './types.ts'
 import { squareSize } from './hide.ts'
+import type { Backdrop } from './backdrop.ts'
 
 /**
  * Everything the editor knows about a video being made: the pieces on its video and audio tracks, the things laid over it
@@ -320,6 +321,8 @@ export interface Common {
   fade: boolean
   /** Made from the transcript (the "Add as captions" button replaces these and leaves the person's own comments alone). */
   caption?: boolean
+  /** A shortcut that was pressed while recording (see shared/key-labels.ts). */
+  keys?: boolean
 }
 
 export interface TextOverlay extends Common {
@@ -482,6 +485,10 @@ export interface Project {
   transcripts?: Record<string, Transcript>
   /** Where the person clicked while recording, and the ring shown at each click (see shared/auto-zoom.ts). */
   clicks?: { at: Click[]; ring: boolean; color: string }
+  /** The shortcuts that were pressed while recording. */
+  keys?: { at: Array<{ t: number; text: string }> }
+  /** A coloured background round the finished picture (see shared/backdrop.ts). */
+  backdrop?: Backdrop
 }
 
 export const FADE_SECONDS = 0.3
@@ -1101,7 +1108,7 @@ export function tidy(p: Project): Project {
 
 /** Is there anything beyond the untouched recording? Decides between moving the file as-is and re-encoding. */
 export function isPlain(p: Project, recordingDuration: number): boolean {
-  if (p.overlays.length || p.sounds.length || p.crop || p.speed !== 1) return false
+  if (p.overlays.length || p.sounds.length || p.crop || p.speed !== 1 || p.backdrop) return false
   if (p.clicks?.ring && p.clicks.at.some((k) => !k.up)) return false
   if (p.clips.length !== 1) return false
   const c = p.clips[0]

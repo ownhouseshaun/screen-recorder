@@ -38,7 +38,7 @@ export function buildVideoDigest(p: Project, info: DigestInfo): string {
   const texts = p.overlays.filter((o) => o.kind === 'bubble' || o.kind === 'note' || o.kind === 'text')
   const others = p.overlays.filter((o) => !texts.includes(o))
   if (others.length) lines.push(`Shapes, blurs and zooms laid over the video: ${others.length}.`)
-  const comments = texts.filter((o) => !o.caption)
+  const comments = texts.filter((o) => !o.caption && !o.keys)
   if (comments.length) {
     lines.push('Comments already on the video:')
     for (const o of comments.slice(0, MAX_TEXTS)) if ('text' in o) lines.push(`- ${r1(o.start)}–${r1(o.end)}: "${o.text.slice(0, 80)}"`)

@@ -10,8 +10,9 @@ import { registerAiIpc, stopAi } from './ai/index.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
 import { EditorController } from './editor.ts'
-import { videoClicks } from './click-times.ts'
+import { videoClicks, videoKeys } from './click-times.ts'
 import { ClickWatcher } from './clicks.ts'
+import { bringToFront, openWindows, placeOn } from './windows.ts'
 import { helperPath, openAfterUpdate, rememberOpen, takeReopen, updateAtWork } from './helper.ts'
 import { buildGrabArgs, compareBar } from './barprobe.ts'
 import { availableFormats } from './ffmpeg-codecs.ts'
@@ -22,7 +23,7 @@ import { Updater } from './updater.ts'
 import { avfoundationScreens, chooseEncoder, detectFeatures, needsBasicTuning, runFfmpeg, runFfmpegBinary } from './ffmpeg.ts'
 import { macDisplayOrder } from './mac-helper.ts'
 import { handleMediaProtocol, registerMediaScheme, setAddedMediaResolver } from './media-protocol.ts'
-import { cameraFileFor, cameraInfoFor, cameraRawFor, clicksFileFor, damagedOf, joinListFor, listKept, listPending, pendingDir, projectSize, readKept, recoverInterrupted, removePending, resolvePending, segmentsOf, setAside, thumbFileFor } from './pending.ts'
+import { cameraFileFor, cameraInfoFor, cameraRawFor, clicksFileFor, damagedOf, joinListFor, keysFileFor, listKept, listPending, pendingDir, projectSize, readKept, recoverInterrupted, removePending, resolvePending, segmentsOf, setAside, thumbFileFor } from './pending.ts'
 import { alignCamera, convertCamera, writeCameraInfo } from './camera.ts'
 import { Recorder, type RecordedInfo } from './recorder.ts'
 import { checkStructure } from './verify.ts'
@@ -40,8 +41,10 @@ type Attempt = Omit<RecordArgsInput, 'outputPath'>
 type Page = 'index.html' | 'overlay.html' | 'editor.html' | 'shot.html' | 'audio.html' | 'countdown.html' | 'bar.html' | 'selfview.html'
 interface Target {
   display: Display
-  /** DIP rectangle to record (the whole display, or a dragged region). */
+  /** DIP rectangle to record (the whole display, a dragged region, or where a window is). */
   rect: Rect
+  /** The window that was picked. */
+  window?: string
 }
 
 registerMediaScheme()
@@ -436,8 +439,9 @@ function toPhysical(rect: Rect): Rect {
  * Like the Snipping Tool: an overlay covers every screen. In region mode the user drags an area on
  * any screen; in whole-screen mode they click the screen they want (skipped with a single screen).
  */
-function chooseTarget(mode: CaptureMode, frozen?: Map<number, string>): Promise<Target | null> {
+async function chooseTarget(mode: CaptureMode, frozen?: Map<number, string>): Promise<Target | null> {
   const displays = screen.getAllDisplays()
+  const windows = mode === 'window' ? await openWindows() : []
   if (mode === 'fullscreen' && displays.length === 1) return Promise.resolve({ display: displays[0], rect: displays[0].bounds })
 
   return new Promise((resolve) => {
@@ -458,6 +462,12 @@ function chooseTarget(mode: CaptureMode, frozen?: Map<number, string>): Promise<
       if (!o) return
       if (!result) return finish(null)
       if ('screen' in result) return finish({ display: o.display, rect: o.display.bounds })
+      if ('window' in result) {
+        const w = windows[result.window]
+        const on = w && placeOn(w, o.display)
+        if (!on) return finish(null)
+        return finish({ display: o.display, rect: { x: o.display.bounds.x + on.x, y: o.display.bounds.y + on.y, width: on.width, height: on.height }, window: w.id })
+      }
       const r = result.rect
       const valid = [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width >= 16 && r.height >= 16
       if (!valid) return finish(null)
@@ -498,7 +508,8 @@ function chooseTarget(mode: CaptureMode, frozen?: Map<number, string>): Promise<
       const size = physicalSize(d)
       loadPage(win, 'overlay.html', {
         ...(frozen?.get(d.id) ? { kind: 'shot', shot: frozen.get(d.id)! } : {}),
-        mode: mode === 'fullscreen' ? 'screen' : 'region',
+        mode: mode === 'fullscreen' ? 'screen' : mode,
+        ...(mode === 'window' ? { windows: JSON.stringify(windows.map((w, n) => ({ n, title: w.title, rect: placeOn(w, d) })).filter((w) => w.rect)) } : {}),
         label: displayLabel(d, i),
         size: `${size.width}×${size.height}`,
         active: d.id === cursorDisplay.id ? '1' : '0'
@@ -904,6 +915,7 @@ async function startRecording(): Promise<void> {
     return
   }
   const { display, rect: dipRect } = target
+  if (target.window) await bringToFront(target.window)
 
   // Everything slow happens before the countdown, so recording starts right after "1".
   const [features, outputs] = await Promise.all([
@@ -1017,9 +1029,9 @@ async function startRecording(): Promise<void> {
         }
       )
     // With sound, the screen recording's clock starts the moment FFmpeg connects to the sound pipes: the camera starts then.
-    if (s.autoZoom || s.clickRings) {
+    if (s.autoZoom || s.clickRings || s.showKeys) {
       clickArea = toPhysical(dipRect)
-      clicks.start(onOwnControls, (t) => recorder.addNote(t))
+      clicks.start(onOwnControls, (t) => recorder.addNote(t), s.showKeys)
     }
     if (cameraReady && clockAtLaunch) {
       const connected = audio.nextConnect(20000)
@@ -1067,6 +1079,9 @@ function keepClicks(file: string, info: RecordedInfo): void {
   try {
     const list = videoClicks(raw, info.stretches, area)
     if (list.length) writeFileSync(clicksFileFor(file), JSON.stringify(list))
+    const s = getSettings()
+    const keys = videoKeys(clicks.keys(), info.stretches, [s.hotkeyRecord, s.hotkeyShot, s.hotkeyPause])
+    if (keys.length) writeFileSync(keysFileFor(file), JSON.stringify(keys))
   } catch {
     // no zooms then
   }

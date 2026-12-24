@@ -1,11 +1,13 @@
 import { addCameraClip, isDrawn, isPlain, newProject, pruneMissing, SPEEDS, type Clip, type Overlay } from '../shared/project.ts'
+import { BACKDROP_PICTURE, backdropLayout } from '../shared/backdrop.ts'
 import { autoCount, clipClicks, remakeAutoZooms, RING_COLOR, RING_PICTURE } from '../shared/auto-zoom.ts'
+import { withKeys } from '../shared/key-labels.ts'
 import { videoFormat, VIDEO_FORMATS } from '../shared/formats.ts'
 import type { DrawnPicture, EditorSource, VideoFormat } from '../shared/types.ts'
-import { Actions, zoomLevel } from './editor/actions.ts'
+import { Actions, usualBackdrop, zoomLevel } from './editor/actions.ts'
 import { AskAi } from './editor/ask-ai.ts'
 import { loadBrandFonts } from './editor/brand.ts'
-import { frameFor, renderCardPicture, renderOverlayPicture, renderRingStrip } from './editor/draw.ts'
+import { drawBackdrop, frameFor, renderBackdropPicture, renderCardPicture, renderOverlayPicture, renderRingStrip } from './editor/draw.ts'
 import { initLayout } from './editor/layout.ts'
 import { Panels } from './editor/panels.ts'
 import { Player } from './editor/player.ts'
@@ -65,8 +67,31 @@ function layoutFrame(): void {
     h = maxH
     w = h * aspect
   }
-  frame.style.width = `${Math.floor(w)}px`
-  frame.style.height = `${Math.floor(h)}px`
+  // the coloured background goes round it (not while the crop is drawn: that is about the recording itself)
+  const b = store.cropMode ? undefined : store.project.backdrop
+  const back = $<HTMLCanvasElement>('backdrop')
+  back.hidden = !b
+  stage.classList.toggle('backed', !!b)
+  frame.style.borderRadius = ''
+  if (b) {
+    const size = store.outputSize
+    const l = backdropLayout(size.width, size.height, b)
+    const k = Math.min(maxW / l.width, maxH / l.height)
+    w = l.w * k
+    h = l.h * k
+    const dpr = window.devicePixelRatio || 1
+    const [bw, bh] = [Math.round(l.width * k * dpr), Math.round(l.height * k * dpr)]
+    Object.assign(back.style, { width: `${bw / dpr}px`, height: `${bh / dpr}px` })
+    back.width = bw
+    back.height = bh
+    const ctx = back.getContext('2d')!
+    ctx.scale(bw / l.width, bh / l.height)
+    drawBackdrop(ctx, l, b)
+    frame.style.borderRadius = `${l.radius * k}px`
+  }
+  // (in its background exactly as big as the hole for it, or a dark line shows)
+  frame.style.width = `${b ? w : Math.floor(w)}px`
+  frame.style.height = `${b ? h : Math.floor(h)}px`
   player.invalidate()
 }
 
@@ -138,6 +163,8 @@ async function drawPictures(): Promise<DrawnPicture[]> {
   }
   const clicks = store.project.clicks
   if (clicks && store.project.clips.some((c) => clipClicks(store.project, c).length)) out.push({ key: RING_PICTURE, ...(await renderRingStrip(height, clicks.color)) })
+  const { backdrop } = store.project
+  if (backdrop) out.push({ key: BACKDROP_PICTURE, ...(await renderBackdropPicture(backdropLayout(width, height, backdrop), backdrop)) })
   return out
 }
 
@@ -370,11 +397,16 @@ async function init(): Promise<void> {
     const added = addCameraClip(initial, { media: c.id, name: 'Face camera', duration: c.duration, width: c.width, height: c.height, hasAudio: c.hasAudio }, src.camera.offset, m.width / m.height)
     if (added) initial = added.project
   }
+  // a new recording: the background the person wants round all of them
+  const usual = initial !== reopened ? usualBackdrop() : null
+  if (usual) initial = { ...initial, backdrop: usual }
   // a new recording: the zooms and rings for the clicks made in it (an edit that is opened again keeps what it had)
   if (initial !== reopened && src.clicks.at.length) {
     initial = { ...initial, clicks: { at: src.clicks.at, ring: src.clicks.ring, color: RING_COLOR } }
     if (src.clicks.zoom) initial = remakeAutoZooms(initial, zoomLevel())
   }
+  // …and the shortcuts pressed in it
+  if (initial !== reopened && src.keys.length) initial = withKeys({ ...initial, keys: { at: src.keys } }, m.width / m.height)
   const made = initial === reopened ? 0 : autoCount(initial)
   store = new Store(initial, m, src.brand)
   store.cameraOffset = src.camera?.offset ?? 0

@@ -5,10 +5,22 @@
 //   snap-helper displays
 //       Prints the monitors the way FFmpeg's ddagrab numbers them (adapter, output), with each one's place on the desktop, as JSON.
 //
+//   snap-helper windows [process]
+//       Prints the windows that can be seen, front-most first, one a line: "<number> <x> <y> <width> <height> <title>" (without those of the
+//       given process, the app itself). For recording a single window.
+//
+//   snap-helper front <number>
+//       Brings that window to the front.
+//
 //   snap-helper mouse
 //       While a recording runs: prints when and where a mouse button goes down or up ("down <ms since 1970> <x> <y>"), so the editor can
-//       zoom in there. It asks Windows for the mouse only, never for the keyboard, and in a way that can't slow the mouse down or change
-//       anything. It ends when its input is closed, which also happens when the app is gone.
+//       zoom in there. It asks Windows for the mouse only, in a way that can't slow the mouse down or change anything. It ends when its
+//       input is closed, which also happens when the app is gone.
+//
+//   snap-helper mouse keys
+//       Only when the person switched on "Show the shortcuts I press": the keyboard too. It prints a key only while Ctrl, Alt or Win is held
+//       with it, and F1 to F24 ("key <ms since 1970> <key number> <modifiers>"). Everything else that is typed is dropped right here, in
+//       Shortcut(): it is never printed, kept or counted.
 //
 //   snap-helper update --installer <exe> --app <exe> --pid <n> --version <x.y.z> --work <folder> --open <1|0> [--limit <seconds>]
 //       Sees one update through from beginning to end: waits until the app has closed, runs the installer, checks that the new version is
@@ -41,12 +53,67 @@ static class Program {
   static int Main(string[] args) {
     try {
       if (args.Length > 0 && args[0] == "displays") { Console.Out.Write(Displays.List()); return 0; }
-      if (args.Length > 0 && args[0] == "mouse") return Mouse.Listen();
+      if (args.Length > 0 && args[0] == "windows") return Windows.List(args.Length > 1 ? uint.Parse(args[1]) : 0);
+      if (args.Length > 1 && args[0] == "front") return Windows.Front(new IntPtr(long.Parse(args[1])));
+      if (args.Length > 0 && args[0] == "mouse") return Mouse.Listen(args.Length > 1 && args[1] == "keys");
       if (args.Length > 0 && args[0] == "update") return new Update(args).Run();
       string self = Process.GetCurrentProcess().MainModule.FileName;
       if (!string.Equals(Path.GetFileName(self), "snap-helper.exe", StringComparison.OrdinalIgnoreCase)) return StandIn.Clicked();
     } catch (Exception e) { try { Console.Error.Write(e.ToString()); } catch { } }
     return 1;
+  }
+}
+
+// ---------- windows ----------
+
+static class Windows {
+  [StructLayout(LayoutKind.Sequential)] struct Box { public int Left, Top, Right, Bottom; }
+  delegate bool Each(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box r);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int most);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int most);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int what);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int what, out Box value, int size);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int what, out int value, int size);
+
+  public static int List(uint not) {
+    StringBuilder all = new StringBuilder();
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h) || IsIconic(h)) return true;
+      // GWL_EXSTYLE, WS_EX_TOOLWINDOW: little helpers of a program, not a window of its own
+      if ((GetWindowLong(h, -20) & 0x80) != 0) return true;
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      if (not != 0 && pid == not) return true;
+      // DWMWA_CLOAKED: there, but not shown (store apps in the background, other desktops)
+      int hidden;
+      if (DwmGetWindowAttribute(h, 14, out hidden, 4) == 0 && hidden != 0) return true;
+      StringBuilder kind = new StringBuilder(64), title = new StringBuilder(260);
+      GetClassName(h, kind, 64);
+      string k = kind.ToString();
+      if (k == "Progman" || k == "WorkerW" || k == "Shell_TrayWnd" || k == "Shell_SecondaryTrayWnd") return true;
+      if (GetWindowText(h, title, 260) == 0) return true;
+      // DWMWA_EXTENDED_FRAME_BOUNDS: what is seen of it, without the invisible edge for resizing
+      Box r;
+      if (DwmGetWindowAttribute(h, 9, out r, Marshal.SizeOf(typeof(Box))) != 0 && !GetWindowRect(h, out r)) return true;
+      all.Append(h.ToInt64()).Append(' ').Append(r.Left).Append(' ').Append(r.Top).Append(' ').Append(r.Right - r.Left).Append(' ').Append(r.Bottom - r.Top)
+        .Append(' ').Append(title.ToString().Replace('\r', ' ').Replace('\n', ' ')).Append('\n');
+      return true;
+    }, IntPtr.Zero);
+    byte[] text = new UTF8Encoding(false).GetBytes(all.ToString());
+    using (Stream o = Console.OpenStandardOutput()) o.Write(text, 0, text.Length);
+    return 0;
+  }
+
+  public static int Front(IntPtr h) {
+    BringWindowToTop(h);
+    return SetForegroundWindow(h) ? 0 : 1;
   }
 }
 
@@ -59,6 +126,7 @@ static class Mouse {
   [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr input, uint command, IntPtr data, ref uint size, uint headerSize);
   [DllImport("user32.dll")] static extern bool GetCursorPos(out Point p);
   [DllImport("kernel32.dll")] static extern void GetSystemTimePreciseAsFileTime(out long time);
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
 
   const int WM_INPUT = 0x00FF;
   const uint RID_INPUT = 0x10000003, RIDEV_INPUTSINK = 0x100;
@@ -77,8 +145,11 @@ static class Mouse {
     void Read(IntPtr input) {
       uint size = 256;
       uint got = GetRawInputData(input, RID_INPUT, buffer, ref size, (uint)Header);
+      if (got == uint.MaxValue || got < Header + 8) return;
+      int type = Marshal.ReadInt32(buffer);
+      if (type == 1 && got >= Header + 16) Shortcut(Marshal.ReadInt16(buffer, Header + 6) & 0xFFFF, (Marshal.ReadInt16(buffer, Header + 2) & 1) != 0);
       // type 0 = a mouse
-      if (got == uint.MaxValue || got < Header + 8 || Marshal.ReadInt32(buffer) != 0) return;
+      if (type != 0) return;
       int buttons = Marshal.ReadInt16(buffer, Header + 4) & 0xFFFF;
       if ((buttons & (DOWN | UP)) == 0) return;
       long time;
@@ -90,9 +161,34 @@ static class Mouse {
       if ((buttons & UP) != 0) Say("up", ms, p);
     }
 
-    static void Say(string what, long ms, Point p) {
+    static bool Held(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
+    // held down, so that a key that repeats itself counts once
+    int last;
+
+    // A key went down (or up). Passed on only when it is a shortcut. Whether Ctrl, Alt and Win are held is asked of Windows every time and not
+    // remembered: if one of them was let go while nobody told us (the lock screen), everything typed after that would look like a shortcut.
+    void Shortcut(int key, bool up) {
+      if (up) { if (key == last) last = 0; return; }
+      if (key == last || key <= 0 || key >= 255) return;
+      // Shift, Ctrl, Alt, Caps Lock, Win, Num Lock, Scroll Lock by themselves
+      if ((key >= 0x10 && key <= 0x12) || key == 0x14 || key == 0x5B || key == 0x5C || key == 0x90 || key == 0x91 || (key >= 0xA0 && key <= 0xA5)) return;
+      bool ctrl = Held(0x11), alt = Held(0x12), win = Held(0x5B) || Held(0x5C);
+      bool function = key >= 0x70 && key <= 0x87;
+      if (!ctrl && !alt && !win && !function) return;
+      // AltGr (the right Alt key) types characters, and so does Alt with the numbers on the number pad
+      if (Held(0xA5) || (alt && !ctrl && !win && key >= 0x60 && key <= 0x69)) return;
+      last = key;
+      long time;
+      GetSystemTimePreciseAsFileTime(out time);
+      int mods = (ctrl ? 1 : 0) | (alt ? 2 : 0) | (Held(0x10) ? 4 : 0) | (win ? 8 : 0);
+      Print("key " + (time / 10000 - 11644473600000L) + " " + key + " " + mods);
+    }
+
+    static void Say(string what, long ms, Point p) { Print(what + " " + ms + " " + p.X + " " + p.Y); }
+
+    static void Print(string line) {
       try {
-        Console.Out.Write(what + " " + ms + " " + p.X + " " + p.Y + "\n");
+        Console.Out.Write(line + "\n");
         Console.Out.Flush();
       } catch { Environment.Exit(0); }
     }
@@ -102,14 +198,16 @@ static class Mouse {
   // (nothing in the code uses it after the start), and from then on no click was noticed any more.
   static Listener window;
 
-  public static int Listen() {
+  public static int Listen(bool keys) {
     window = new Listener();
     // a window that only gets messages: it is never on the screen
     CreateParams make = new CreateParams();
     make.Parent = new IntPtr(-3);
     window.CreateHandle(make);
     Device mouse = new Device { Page = 1, Usage = 2, Flags = RIDEV_INPUTSINK, Window = window.Handle };
-    if (!RegisterRawInputDevices(new Device[] { mouse }, 1, (uint)Marshal.SizeOf(typeof(Device)))) return 1;
+    Device keyboard = new Device { Page = 1, Usage = 6, Flags = RIDEV_INPUTSINK, Window = window.Handle };
+    Device[] wanted = keys ? new Device[] { mouse, keyboard } : new Device[] { mouse };
+    if (!RegisterRawInputDevices(wanted, (uint)wanted.Length, (uint)Marshal.SizeOf(typeof(Device)))) return 1;
     Thread end = new Thread(delegate() {
       try {
         Stream input = Console.OpenStandardInput();

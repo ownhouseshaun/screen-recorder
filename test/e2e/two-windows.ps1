@@ -1,0 +1,15 @@
+# Two windows of another program: "Snap test, behind" (red) partly under "Snap test, in front" (green). They stay until the input is closed.
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class D { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
+[void][D]::SetProcessDPIAware()
+function Win($title, $color, $x, $y, $w, $h) {
+  $f = New-Object System.Windows.Forms.Form
+  $f.Text = $title; $f.BackColor = $color; $f.StartPosition = 'Manual'; $f.Bounds = New-Object System.Drawing.Rectangle $x, $y, $w, $h
+  $f.Show(); $f
+}
+$back = Win 'Snap test, behind' 'Red' 60 60 640 460
+$front = Win 'Snap test, in front' 'Lime' 380 260 560 420
+$front.Activate(); [System.Windows.Forms.Application]::DoEvents()
+[Console]::Out.WriteLine('ready'); [Console]::Out.Flush()
+$end = [Console]::In.ReadLineAsync()
+while (-not $end.IsCompleted) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 15 }

@@ -3,6 +3,7 @@ import {
   pixelGrid, cleanLook, clipEnd, clipLength, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, FADE_SECONDS, isFloating, isFullBox, isNeutralLook, paintOrder, soundOn,
   totalDuration, WARMTH_LEVELS, zoomState, zoomTarget, type BlurOverlay, type Click, type Clip, type EnvPoint, type Fade, type Look, type Overlay, type Project, type ZoomOverlay
 } from '../shared/project.ts'
+import { BACKDROP_PICTURE, backdropLayout } from '../shared/backdrop.ts'
 import { clipClicks, RING_FRAMES, RING_PICTURE, RING_SECONDS } from '../shared/auto-zoom.ts'
 import {
   audioEncodeArgs, AUDIO_RATE, COLOR_TAGS, effectiveEncoder, encoderArgs, even, GIF_MAX_FPS, GIF_MAX_WIDTH, is444, pixelFormatFor, SWS_FLAGS
@@ -462,6 +463,25 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
     }
   }
 
+  // ---- the coloured background: the finished picture gets room round it, and one drawn picture with a hole for it goes on top ----
+  let [outW, outH] = [W, H]
+  const backdrop = p.backdrop && o.pictures[BACKDROP_PICTURE]
+  if (p.backdrop && backdrop) {
+    const l = backdropLayout(W, H, p.backdrop)
+    ;[outW, outH] = [l.width, l.height]
+    const room = g.label('bk')
+    const pic = g.label('bk')
+    const nv = g.label('bk')
+    g.add(`[${video}]${l.w === W && l.h === H ? '' : `scale=${l.w}:${l.h}:${SWS_FLAGS},`}pad=${l.width}:${l.height}:${l.x}:${l.y}:color=black[${room}]`)
+    // (read once and repeated, so it costs next to nothing)
+    g.add(
+      `[${g.file([], backdrop.path)}:v]format=rgba,scale=out_color_matrix=bt709:out_range=tv:flags=bicubic,format=${alphaFormat},` +
+        `loop=loop=-1:size=1:start=0,setpts=N/(${fps}*TB),trim=end_frame=${totalFrames}[${pic}]`
+    )
+    g.add(`[${room}][${pic}]overlay=0:0:eof_action=pass:format=${overlayFormat}[${nv}]`)
+    video = nv
+  }
+
   // ---- sound: every piece's own (the camera's voice is the sound of its clip), the recording's own tracks, then every sound on the audio tracks ----
   const ownClips = p.clips.filter((c) => clipPlaysOwnSound(p, c) && !!o.media[c.media]?.hasAudio && c.start < T - 0.02 && clipInput.has(c.id))
   // the computer sound or the microphone alone, taken out of the recording
@@ -607,10 +627,10 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
     if (audio) args.push('-c:a', 'libopus', '-b:a', '192k')
   } else {
     args.push('-fps_mode', 'cfr', '-r', String(fps))
-    args.push(...encoderArgs(encoder, o.quality, W * H * fps, o.basicTuning), '-g', String(fps * 2), ...COLOR_TAGS)
+    args.push(...encoderArgs(encoder, o.quality, outW * outH * fps, o.basicTuning), '-g', String(fps * 2), ...COLOR_TAGS)
     if (audio) args.push(...audioEncodeArgs(o.quality))
     if (o.format !== 'mkv') args.push('-movflags', '+faststart')
   }
   args.push('-t', num(outSeconds), '-progress', 'pipe:1', o.output)
-  return { args, seconds: outSeconds, width: W, height: H }
+  return { args, seconds: outSeconds, width: outW, height: outH }
 }

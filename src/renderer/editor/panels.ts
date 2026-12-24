@@ -1,6 +1,8 @@
 import { cleanLook, clipLength, DISSOLVE, MAX_FREEZE, MIN_FREEZE, isFloating, isFullBox, isNeutralLook, LOOK_PRESETS, LOOK_RANGE, lookPresetId, MAX_SPEED, MIN_SPEED, moveClip, windowCorner, type Fade, type Clip, type ClipShape, type Corner, type Look, type Overlay, type Sound, type TextOverlay, type TitleCard } from '../../shared/project.ts'
+import { BACKDROPS, PAD_RANGE, RADIUS_RANGE } from '../../shared/backdrop.ts'
+import { hasKeys } from '../../shared/key-labels.ts'
 import { autoCount, type ZoomLevel } from '../../shared/auto-zoom.ts'
-import { zoomLevel, type Actions } from './actions.ts'
+import { usualBackdrop, zoomLevel, type Actions } from './actions.ts'
 import type { AskAi } from './ask-ai.ts'
 import { openBrandKit } from './brand.ts'
 import { CARD_STYLES, SYSTEM_FONTS } from './defaults.ts'
@@ -23,6 +25,7 @@ const TOOLS: Array<{ id: Tool; label: string; icon: string }> = [
   { id: 'comments', label: 'Comments', icon: 'M4 5h16v11H9l-5 4z' },
   { id: 'shapes', label: 'Shapes', icon: 'M4 4h9v9H4zM11 11h9v9h-9z' },
   { id: 'zoom', label: 'Zoom', icon: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6' },
+  { id: 'background', label: 'Background', icon: 'M3 4h18v16H3zM7 8h10v8H7z' },
   { id: 'media', label: 'Media', icon: 'M3 6h18v12H3zM10 9v6l5-3z' },
   { id: 'music', label: 'Audio', icon: 'M9 18V6l10-2v12M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zM19 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z' },
   { id: 'titles', label: 'Titles', icon: 'M5 6h14M12 6v13M9 19h6' },
@@ -124,6 +127,18 @@ export class Panels {
           ),
           tip('A comment appears on the video from where the playhead is. Drag it on the video to move it, and use the timeline to change when it is shown.')
         )
+        if (s.project.keys?.at.length) {
+          const on = hasKeys(s.project)
+          const top = s.project.overlays.some((o) => o.keys && 'y' in o && o.y < 0.5)
+          kids.push(
+            h('h2', { class: 'drawer-sub', text: 'Shortcuts you pressed' }),
+            toggle('Show them in the video', on, (v) => a.showKeys(v), 'keys-on')
+          )
+          if (on) kids.push(
+            section('Where', select([['bottom', 'At the bottom'], ['top', 'At the top']], top ? 'top' : 'bottom', (v) => a.showKeys(true, v as 'bottom' | 'top'), 'keys-where')),
+            tip('Each one is a piece on the timeline: move it, change its words or delete it.')
+          )
+        }
         break
       case 'shapes':
         kids.push(
@@ -142,6 +157,45 @@ export class Panels {
           tip('Spotlight darkens everything except one area. Blur hides private details. Zoom glides in on part of the screen, then back out.')
         )
         break
+      case 'background': {
+        const b = s.project.backdrop
+        // dragging a slider changes the edit all the time: the panel then stays as it is, or the slider would be gone from under the mouse
+        const sig = JSON.stringify([b?.colors, b?.shadow, !!usualBackdrop()])
+        if (b && d.dataset.backdrop === sig && d.querySelector('#backdrop-pad')) {
+          for (const [id, v] of [['backdrop-pad', b.pad], ['backdrop-radius', b.radius]] as const) {
+            const el = d.querySelector<HTMLInputElement>(`#${id}`)!
+            if (document.activeElement !== el) el.value = String(v)
+          }
+          return
+        }
+        d.dataset.backdrop = sig
+        const same = (c: [string, string]): boolean => !!b && b.colors.every((x, i) => x.toLowerCase() === c[i].toLowerCase())
+        kids.push(
+          heading('Background'),
+          tip('A coloured background round your video, with round corners. The recording itself stays as sharp as it is.'),
+          h('div', { class: 'backdrops', role: 'group', 'aria-label': 'Background' },
+            h('button', { type: 'button', class: `backdrop-pick none${b ? '' : ' on'}`, id: 'backdrop-none', title: 'No background', 'aria-pressed': String(!b), onClick: () => a.setBackdrop(null) }, h('span', { text: 'None' })),
+            ...BACKDROPS.map((x) => h('button', {
+              type: 'button', class: `backdrop-pick${same(x.colors) ? ' on' : ''}`, id: `backdrop-${x.id}`, title: x.name, 'aria-label': x.name, 'aria-pressed': String(same(x.colors)),
+              style: `background:linear-gradient(135deg, ${x.colors[0]}, ${x.colors[1]})`, onClick: () => a.setBackdrop({ colors: x.colors })
+            })))
+        )
+        if (!b) break
+        const color = (i: 0 | 1, title: string): HTMLElement => {
+          const el = h('input', { type: 'color', class: 'swatch-custom', id: `backdrop-color-${i + 1}`, value: b.colors[i], title, 'aria-label': title })
+          // (while a colour is being picked the panel stays too: only `change` draws it anew)
+          el.addEventListener('change', () => a.setBackdrop({ colors: (i ? [b.colors[0], el.value] : [el.value, b.colors[1]]) as [string, string] }))
+          return el
+        }
+        kids.push(
+          section('Your own colours', h('div', { class: 'swatches' }, color(0, 'Colour at the top left'), color(1, 'Colour at the bottom right'))),
+          section('Space around the video', range(b.pad, PAD_RANGE[0], PAD_RANGE[1], 0.005, (v) => a.setBackdrop({ pad: v }, 'backdrop-pad'), (v) => `${Math.round(v * 100)}%`, 'backdrop-pad')),
+          section('Round corners', range(b.radius, RADIUS_RANGE[0], RADIUS_RANGE[1], 1, (v) => a.setBackdrop({ radius: v }, 'backdrop-radius'), (v) => (v ? String(v) : 'Off'), 'backdrop-radius')),
+          toggle('Shadow', b.shadow, (on) => a.setBackdrop({ shadow: on }), 'backdrop-shadow'),
+          toggle('Use for new recordings too', !!usualBackdrop(), (on) => a.useBackdropAlways(on), 'backdrop-always')
+        )
+        break
+      }
       case 'zoom': {
         const clicks = s.project.clicks
         const n = autoCount(s.project)

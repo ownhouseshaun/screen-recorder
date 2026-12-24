@@ -57,6 +57,7 @@ const el = {
   cursor: $<HTMLInputElement>('cursor'),
   autoZoom: $<HTMLInputElement>('auto-zoom'),
   clickRings: $<HTMLInputElement>('click-rings'),
+  showKeys: $<HTMLInputElement>('show-keys'),
   outdir: $('outdir'),
   systemSource: $('system-source'),
   systemState: $('system-state'),
@@ -414,6 +415,7 @@ function renderSettings(): void {
   // (clicks can't be noticed on a Mac yet)
   if (IS_MAC) for (const x of document.querySelectorAll<HTMLElement>('.clicks-only')) x.hidden = true
   el.clickRings.checked = settings.clickRings
+  el.showKeys.checked = settings.showKeys
   el.outdir.textContent = settings.outputDir
   el.outdir.title = settings.outputDir
   el.shotdir.textContent = settings.shotDir
@@ -466,6 +468,8 @@ function renderHints(): void {
   el.modeHint.textContent =
     settings.mode === 'region'
       ? 'You’ll drag the area to record — on any screen.'
+      : settings.mode === 'window'
+        ? 'You’ll click the window to record. Leave it where it is until you stop.'
       : multi
         ? 'You’ll click the screen to record when you start.'
         : 'Records your whole screen.'
@@ -660,6 +664,7 @@ function bind(): void {
   el.cursor.addEventListener('change', () => void save({ showCursor: el.cursor.checked }))
   el.autoZoom.addEventListener('change', () => void save({ autoZoom: el.autoZoom.checked }))
   el.clickRings.addEventListener('change', () => void save({ clickRings: el.clickRings.checked }))
+  el.showKeys.addEventListener('change', () => void save({ showKeys: el.showKeys.checked }))
   el.systemVolume.addEventListener('input', () => (el.systemVolumeLabel.textContent = `${el.systemVolume.value}%`))
   el.systemVolume.addEventListener('change', () => void save({ systemVolume: Number(el.systemVolume.value) / 100 }))
   el.micVolume.addEventListener('input', () => (el.micVolumeLabel.textContent = `${el.micVolume.value}%`))

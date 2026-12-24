@@ -1,7 +1,7 @@
 import { activeClips, tidy, totalDuration, type Clip, type Overlay, type Project, type Sound } from '../../shared/project.ts'
 import type { Brand, MediaInfo, RecordingMeta } from '../../shared/types.ts'
 
-export type Tool = 'ai' | 'comments' | 'shapes' | 'zoom' | 'media' | 'music' | 'titles' | 'transcript' | 'cut' | 'crop'
+export type Tool = 'ai' | 'comments' | 'shapes' | 'zoom' | 'background' | 'media' | 'music' | 'titles' | 'transcript' | 'cut' | 'crop'
 export type Selection = { kind: 'clip' | 'overlay' | 'sound'; id: string } | null
 export type Change = 'project' | 'selection' | 'playhead' | 'tool' | 'brand' | 'media' | 'play' | 'marks'
 

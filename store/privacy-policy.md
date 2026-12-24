@@ -1,6 +1,6 @@
 # Screen Snap: Privacy Policy
 
-_Last updated: 23 December 2026_
+_Last updated: 24 December 2026_
 
 Screen Snap records your screen, and optionally your computer's sound and your microphone, only when you start a recording.
 
@@ -9,6 +9,11 @@ Screen Snap records your screen, and optionally your computer's sound and your m
 - **Screen:** only the screen or area you choose, and only while a recording is running.
 - **Microphone:** only if you turn the microphone on, and only while recording or when you press *Test*.
 - **Computer sound:** only if you turn it on, and only while recording or testing.
+- **Mouse clicks (Windows):** where and when you click while a recording is running, so the video can zoom in there. You can turn this off.
+- **Keyboard shortcuts (Windows, off by default):** if you turn on *Show the shortcuts I press*, the app notices shortcuts such as Ctrl + C and the F keys while a recording is running, so the video can show them. What you type is not noticed, stored or shown. While it is off, the app doesn't listen to the keyboard for this at all.
+- **Names of open windows (Windows):** when you choose *One window*, to show you which window you are picking. They are not stored.
+
+Clicks and shortcuts are kept with the recording on your own computer, and are deleted with it.
 
 ## What happens to your recordings
 

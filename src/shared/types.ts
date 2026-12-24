@@ -1,7 +1,7 @@
 import type { AiProvider, AiTier } from './ai-providers.ts'
 import type { Click, Project } from './project.ts'
 export type Quality = 'high' | 'veryhigh' | 'maximum' | 'studio' | 'lossless'
-export type CaptureMode = 'fullscreen' | 'region'
+export type CaptureMode = 'fullscreen' | 'region' | 'window'
 export type Backend = 'auto' | 'ddagrab' | 'gdigrab'
 /** What a recording can be saved as. 'mp4' (H.264) is the default and the format that plays everywhere. */
 export type VideoFormat = 'mp4' | 'hevc' | 'mkv' | 'mov' | 'webm' | 'gif'
@@ -21,6 +21,8 @@ export interface Settings {
   /** Put zooms on the timeline where the person clicked, and show a ring at every click (both can be changed in the editor). */
   autoZoom: boolean
   clickRings: boolean
+  /** Show shortcuts like Ctrl+C in the video. Off unless the person switches it on: only then is the keyboard listened to at all. */
+  showKeys: boolean
   backend: Backend
   outputDir: string
   systemAudio: boolean
@@ -205,6 +207,8 @@ export interface EditorSource {
   trackFiles: MediaInfo[]
   /** Where the person clicked while recording, and whether that is to become zooms and rings (only for a new recording). */
   clicks: { at: Click[]; zoom: boolean; ring: boolean }
+  /** The shortcuts pressed while recording (only for a new recording, and only when that is switched on). */
+  keys: Array<{ t: number; text: string }>
   /** The edit saved earlier (a recording that is opened again), with the files added to it. */
   saved?: { project: Project; media: MediaInfo[]; fileName: string }
 }
