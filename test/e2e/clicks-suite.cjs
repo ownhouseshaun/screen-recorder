@@ -65,6 +65,12 @@ async function clicksSuite(c) {
     await done
   }
 
+  if (isWin) {
+    const exe = await app.evaluate(({ app: x }) => (x.isPackaged ? `${process.resourcesPath}\\bin\\snap-helper.exe` : `${x.getAppPath()}\\resources\\win\\snap-helper.exe`))
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'mouse-helper.ps1'), exe], { encoding: 'utf8', windowsHide: true, timeout: 180000 })
+    check('Clicks: the helper goes on hearing them however much the mouse is moved about', /^8 of 8 /m.test(r.stdout), `${r.stdout}${r.stderr}`.trim().slice(0, 300))
+  }
+
   await openTarget()
   // elsewhere: a second, independent capture of an empty corner, with the clock time of every picture: it says when the window really changed on the screen
   const corner = [Math.round((scr.x + scr.width * 0.06) * scr.f), Math.round((scr.y + scr.height * 0.92) * scr.f)]

@@ -1,0 +1,26 @@
+name: Probe
+# Temporary: the new test has to fail with the helper that went deaf, and pass with the one that doesn't.
+on:
+  push:
+    branches: [editor-v3]
+    paths: ['test/e2e/mouse-helper.ps1']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - shell: bash
+        run: |
+          mkdir -p /d/h; node -e "require('./scripts/build-helper.cjs')('D:/h/new.exe')"
+          git show 4dce625:native/win/SnapHelper.cs > native/win/SnapHelper.cs; node -e "require('./scripts/build-helper.cjs')('D:/h/old.exe')"
+          for n in old new; do for i in 1 2 3; do echo "RESULT $n: $(powershell -NoProfile -ExecutionPolicy Bypass -File test/e2e/mouse-helper.ps1 "D:\\h\\$n.exe" | tr -d '\r')"; done; done
