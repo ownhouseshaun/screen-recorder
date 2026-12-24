@@ -1,8 +1,9 @@
 import {
   activeClips, cleanLook, envAt, clipEnd, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, isDrawn, isFloating, isFullBox, isNeutralLook, layerOf, lookMatrix,
-  overlayAlpha, soundOn, pixelGrid, zoomState, trackById, type BlurOverlay, type Clip, type Sound
+  overlayAlpha, soundOn, pixelGrid, zoomState, trackById, type BlurOverlay, type Clip, type Sound, type Click, type Project
 } from '../../shared/project.ts'
-import { drawCard, drawOverlay, frameFor } from './draw.ts'
+import { clickAt, clipClicks } from '../../shared/auto-zoom.ts'
+import { drawCard, drawOverlay, drawRing, frameFor, ringSide } from './draw.ts'
 import { clampNum, type Store } from './store.ts'
 
 interface Els {
@@ -421,6 +422,8 @@ export class Player {
     layers.style.transformOrigin = '0 0'
     layers.style.transform = z.z > 1.0001 ? `scale(${z.z}) translate(${-(z.cx - 0.5 / z.z) * w}px, ${-(z.cy - 0.5 / z.z) * h}px)` : ''
 
+    this.paintRing(t, h, dpr)
+
     // blur and pixelate boxes show a frosted version of what is behind them
     const blurs = s.project.overlays.filter((o): o is BlurOverlay => o.kind === 'blur')
     const live = new Set<string>()
@@ -448,6 +451,42 @@ export class Player {
       d.remove()
       this.blurNodes.delete(id)
     }
+  }
+
+  private ring: HTMLCanvasElement | null = null
+  private taps: { project: Project; of: Map<string, Click[]> } | null = null
+
+  /** The ring at a click: it lies on the recording's own picture, so it moves with the zoom (the same as in the saved file). */
+  private paintRing(t: number, h: number, dpr: number): void {
+    const p = this.store.project
+    if (this.taps?.project !== p) this.taps = { project: p, of: new Map(p.clicks?.ring ? p.clips.map((c) => [c.id, clipClicks(p, c)]) : []) }
+    let hit: { click: Click; p: number } | null = null
+    let z = 0
+    // (while the crop is drawn the whole recording shows, so the places would be wrong)
+    if (!this.store.cropMode) {
+      for (const c of activeClips(p, t)) {
+        const got = clickAt(this.taps.of.get(c.id) ?? [], t - c.start)
+        if (got) [hit, z] = [got, layerOf(p, c.track) * 2 + 2]
+      }
+    }
+    if (!hit) {
+      if (this.ring) this.ring.style.display = 'none'
+      return
+    }
+    if (!this.ring) {
+      this.ring = document.createElement('canvas')
+      this.ring.className = 'click-ring'
+      this.els.layers.append(this.ring)
+    }
+    const side = ringSide(h * dpr)
+    if (this.ring.width !== side) this.ring.width = this.ring.height = side
+    Object.assign(this.ring.style, {
+      display: '', position: 'absolute', pointerEvents: 'none', zIndex: String(z), width: `${side / dpr}px`, height: `${side / dpr}px`,
+      left: `calc(${hit.click.x * 100}% - ${side / dpr / 2}px)`, top: `calc(${hit.click.y * 100}% - ${side / dpr / 2}px)`
+    })
+    const ctx = this.ring.getContext('2d')!
+    ctx.clearRect(0, 0, side, side)
+    drawRing(ctx, side, hit.p, p.clicks!.color)
   }
 
   /** The part under a pixelated box, brought down to the same few squares as in the saved file. */

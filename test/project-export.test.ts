@@ -2,12 +2,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildProjectArgs, type ExportMedia, type ExportPicture, type ProjectExportInput } from '../src/main/project-export.ts'
-import { activeClips, audioTracks, baseVideoTrack, clipLength, detachSound, envDip, addVideoTrack, freezeFrame, LOOK_PRESETS, lookMatrix, patchTrack, removeSpan, type ClipShape, newClipBase, newId, newProject, DISSOLVE, type Clip, type Overlay, type Project, type Sound } from '../src/shared/project.ts'
+import { buildProjectArgs, pickExpr, shortCommand, type ExportMedia, type ExportPicture, type ProjectExportInput } from '../src/main/project-export.ts'
+import { activeClips, audioTracks, baseVideoTrack, clipLength, detachSound, envDip, addVideoTrack, freezeFrame, LOOK_PRESETS, lookMatrix, patchTrack, removeSpan, zoomState, type ClipShape, newClipBase, newId, newProject, DISSOLVE, type Clip, type Overlay, type Project, type Sound } from '../src/shared/project.ts'
+import { autoZooms, RING_FRAMES, RING_PICTURE, RING_SECONDS } from '../src/shared/auto-zoom.ts'
 import type { VideoFormat } from '../src/shared/types.ts'
 
 const ffmpeg: string = createRequire(import.meta.url)('ffmpeg-static')
@@ -85,7 +86,11 @@ function exportIt(dir: string, s: Setup, extra: Partial<ProjectExportInput> = {}
     project: s.project, media: s.media, pictures: s.pictures ?? {}, recording: { width: W, height: H }, fps: 30, output: file,
     format: 'mp4', quality: 'maximum', encoder: 'libx264', ...extra
   })
-  run(built.args.slice(4)) // run() adds its own leading options
+  const args = shortCommand(built.args, (text) => {
+    writeFileSync(join(dir, 'filters.txt'), text)
+    return join(dir, 'filters.txt')
+  })
+  run(args.slice(4)) // run() adds its own leading options
   return { file, seconds: built.seconds }
 }
 
@@ -273,6 +278,95 @@ test('zoom glides onto an area, holds, then returns', { timeout: 180000 }, inTem
   assert.ok(near(frame(out.file, 2.5).at(40, 30), [0xdd, 0x22, 0x22], 30))
   assert.ok(near(frame(out.file, 4.6).at(500, 100), [0x22, 0xdd, 0x22], 30), 'after it, back to normal')
 }))
+
+/** Where the middle of a bright dot on black is in every frame, in fractions of a pixel. */
+function follow(file: string, w: number, h: number): Array<[number, number]> {
+  const raw = spawnSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', 'format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 30 }).stdout
+  const out: Array<[number, number]> = []
+  for (let f = 0; (f + 1) * w * h <= raw.length; f++) {
+    let [sum, sx, sy] = [0, 0, 0]
+    for (let i = 0; i < w * h; i++) {
+      const v = Math.max(0, raw[f * w * h + i] - 50)
+      sum += v
+      sx += v * (i % w)
+      sy += v * Math.floor(i / w)
+    }
+    out.push([sx / sum, sy / sum])
+  }
+  return out
+}
+
+test('a zoom glides smoothly (no shaking by whole pixels), exactly like the preview, also across to the next spot', { timeout: 180000 }, inTemp((dir) => {
+  const [dx, dy] = [250.3, 150.7]
+  const s = recordingSetup(dir, 6, { source: `color=c=black,geq=lum='16+219*exp(-((X-${dx})^2+(Y-${dy})^2)/14)':cb=128:cr=128`, tone: null })
+  s.project.overlays = [
+    overlay<Overlay>({ kind: 'zoom', start: 0.5, end: 3.2, x: 0.1, y: 0.15, w: 0.55, h: 0.55, ease: 0.7 } as never),
+    overlay<Overlay>({ kind: 'zoom', start: 2.5, end: 5.5, x: 0.2, y: 0.3, w: 0.5, h: 0.5, ease: 0.7 } as never)
+  ]
+  const at = follow(exportIt(dir, s).file, W, H)
+  const off = at.map(([x, y], n) => {
+    const z = zoomState(s.project.overlays, n / 30)
+    return [x + 0.5 - (((dx + 0.5) / W - z.cx) * z.z + 0.5) * W, y + 0.5 - (((dy + 0.5) / H - z.cy) * z.z + 0.5) * H]
+  })
+  const worst = Math.max(...off.flat().map(Math.abs))
+  const shake = Math.max(...off.slice(1).flatMap((o, i) => [Math.abs(o[0] - off[i][0]), Math.abs(o[1] - off[i][1])]))
+  assert.ok(at.length >= 178 && worst < 0.6 && shake < 0.35, `off by at most ${worst.toFixed(2)} px, shaking ${shake.toFixed(2)} px`)
+}))
+
+/** Stands in for the strip the editor draws: every little picture a flat colour that says which one it is. */
+function ringStrip(dir: string, side: number): ExportPicture {
+  const path = join(dir, 'ring.png')
+  run(['-f', 'lavfi', '-i', `color=c=black:s=${side * RING_FRAMES}x${side},format=rgba,geq=r='255':g='floor(X/${side})*10':b='0':a='255'`, '-frames:v', '1', path])
+  return { path, x: 0, y: 0, width: side * RING_FRAMES, height: side }
+}
+
+test('a ring shows at every click, at its time and place, and follows cuts, speed, crop and zoom', { timeout: 180000 }, inTemp((dir) => {
+  const s = recordingSetup(dir, 6, { tone: null })
+  s.pictures = { [RING_PICTURE]: ringStrip(dir, 40) }
+  s.project.clicks = { ring: true, color: '#ff0000', at: [{ t: 1, x: 0.25, y: 0.5 }, { t: 3, x: 0.75, y: 0.25 }, { t: 3.2, x: 0.75, y: 0.75 }, { t: 4, x: 0.5, y: 0.5, up: true }, { t: 5, x: 0, y: 1 }] }
+  const ring = (c: [number, number, number]): boolean => c[0] > 200 && c[2] < 60
+  const isGreen = (c: [number, number, number]): boolean => near(c, [0x20, 0xa0, 0x40], 20)
+  let out = exportIt(dir, s).file
+  assert.ok(isGreen(frame(out, 0.93).at(160, 180)), 'not before the click')
+  const early = frame(out, 1.04).at(160, 180)
+  const late = frame(out, 1 + RING_SECONDS - 0.06).at(160, 180)
+  assert.ok(ring(early) && ring(late) && early[1] < 40 && late[1] > 180, `first and last picture of the strip: ${early} / ${late}`)
+  assert.ok(isGreen(frame(out, 1.1).at(160 + 25, 180)) && ring(frame(out, 1.1).at(160 + 16, 180)) && ring(frame(out, 1.1).at(160 - 18, 180)), 'centred on the click')
+  assert.ok(isGreen(frame(out, 1 + RING_SECONDS + 0.06).at(160, 180)), 'gone after half a second')
+  assert.ok(ring(frame(out, 3.1).at(480, 90)) && isGreen(frame(out, 3.3).at(480, 90)) && ring(frame(out, 3.3).at(480, 270)), 'the next click takes over')
+  assert.ok(isGreen(frame(out, 4.1).at(320, 180)), 'letting go shows nothing')
+  assert.ok(ring(frame(out, 5.1).at(3, 356)), 'half a ring in the corner')
+
+  // the first 2 seconds cut off, the rest twice as fast, the right half only: the click at 3 s is at 0.5 s in the middle
+  const rec = s.project.clips[0]
+  s.project = { ...s.project, clips: [{ ...rec, in: 2, speed: 2 }], crop: { x: 0.5, y: 0, width: 0.5, height: 1 } }
+  out = exportIt(dir, s).file
+  assert.match(info(out), /320x360/)
+  assert.ok(isGreen(frame(out, 0.4).at(320, 90)) && ring(frame(out, 0.55).at(320, 90)), 'cut, faster and cropped')
+
+  // zoomed in on the top left quarter the ring is twice as big and where the click is in the zoomed picture
+  s.project = { ...s.project, clips: [rec], crop: null, overlays: [overlay<Overlay>({ kind: 'zoom', start: 0, end: 3, x: 0, y: 0.25, w: 0.5, h: 0.5, ease: 0.3 } as never)] }
+  out = exportIt(dir, s).file
+  assert.ok(ring(frame(out, 1.1).at(320 + 34, 180)) && ring(frame(out, 1.1).at(320 - 34, 180 + 34)) && isGreen(frame(out, 1.1).at(320 + 46, 180)), 'it belongs to the picture')
+}))
+
+test('hundreds of clicks and zooms in a long recording still make a video (Windows allows only short commands)', { timeout: 240000 }, inTemp((dir) => {
+  const s = recordingSetup(dir, 240, { tone: null })
+  s.pictures = { [RING_PICTURE]: ringStrip(dir, 40) }
+  s.project.clicks = { ring: true, color: '#ff0000', at: Array.from({ length: 700 }, (_, i) => ({ t: 1 + i * 0.22 + Math.floor(i / 12) * 1.4, x: 0.2 + 0.6 * ((Math.floor(i / 12) * 7) % 10) / 10, y: Math.floor(i / 12) % 2 ? 0.15 : 0.85 })) }
+  s.project.overlays = autoZooms(s.project)
+  assert.ok(s.project.overlays.length > 25, `${s.project.overlays.length} zooms`)
+  const built = buildProjectArgs({ project: s.project, media: s.media, pictures: s.pictures, recording: { width: W, height: H }, fps: 30, output: 'x.mp4', format: 'mp4', quality: 'maximum', encoder: 'libx264' })
+  assert.ok(shortCommand(built.args, () => 'file').join(' ').length < 8000)
+  assert.deepEqual(shortCommand(['-i', 'a', '-filter_complex', 'null', 'out'], () => 'file'), ['-i', 'a', '-filter_complex', 'null', 'out'])
+  const out = exportIt(dir, s)
+  assert.ok(Math.abs(seconds(out.file) - 240) < 0.3, `${seconds(out.file)}`)
+}))
+
+test('picking one of many by time', () => {
+  assert.equal(pickExpr('t', [1], ['a']), 'a')
+  assert.equal(pickExpr('t', [1, 2, 3], ['a', 'b', 'c']), 'if(lt(t,2),a,if(lt(t,3),b,c))')
+})
 
 test('a picture clip and a title card are shown for as long as asked, between recording clips', { timeout: 120000 }, inTemp((dir) => {
   const s = recordingSetup(dir, 2)

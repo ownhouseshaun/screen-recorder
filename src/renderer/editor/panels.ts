@@ -1,5 +1,6 @@
 import { cleanLook, clipLength, DISSOLVE, MAX_FREEZE, MIN_FREEZE, isFloating, isFullBox, isNeutralLook, LOOK_PRESETS, LOOK_RANGE, lookPresetId, MAX_SPEED, MIN_SPEED, moveClip, windowCorner, type Fade, type Clip, type ClipShape, type Corner, type Look, type Overlay, type Sound, type TextOverlay, type TitleCard } from '../../shared/project.ts'
-import type { Actions } from './actions.ts'
+import { autoCount, type ZoomLevel } from '../../shared/auto-zoom.ts'
+import { zoomLevel, type Actions } from './actions.ts'
 import type { AskAi } from './ask-ai.ts'
 import { openBrandKit } from './brand.ts'
 import { CARD_STYLES, SYSTEM_FONTS } from './defaults.ts'
@@ -21,6 +22,7 @@ const TOOLS: Array<{ id: Tool; label: string; icon: string }> = [
   { id: 'ai', label: 'Ask AI', icon: 'M10 4l1.8 4.7L16.5 10.5l-4.7 1.8L10 17l-1.8-4.7L3.5 10.5l4.7-1.8zM18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9z' },
   { id: 'comments', label: 'Comments', icon: 'M4 5h16v11H9l-5 4z' },
   { id: 'shapes', label: 'Shapes', icon: 'M4 4h9v9H4zM11 11h9v9h-9z' },
+  { id: 'zoom', label: 'Zoom', icon: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6' },
   { id: 'media', label: 'Media', icon: 'M3 6h18v12H3zM10 9v6l5-3z' },
   { id: 'music', label: 'Audio', icon: 'M9 18V6l10-2v12M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zM19 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z' },
   { id: 'titles', label: 'Titles', icon: 'M5 6h14M12 6v13M9 19h6' },
@@ -140,6 +142,30 @@ export class Panels {
           tip('Spotlight darkens everything except one area. Blur hides private details. Zoom glides in on part of the screen, then back out.')
         )
         break
+      case 'zoom': {
+        const clicks = s.project.clicks
+        const n = autoCount(s.project)
+        kids.push(heading('Zoom'), button('+ Zoom in on an area', () => a.addOverlay('zoom'), 'primary wide', { id: 'zoom-add' }))
+        if (!clicks?.at.length) {
+          kids.push(tip('The video can zoom in by itself where you click. This recording has no clicks to go by (they are noticed on Windows while you record, when that is on in Settings).'))
+          break
+        }
+        const level = zoomLevel()
+        kids.push(
+          h('h2', { class: 'drawer-sub', text: 'Where you clicked' }),
+          h('p', { class: 'tip', id: 'auto-zoom-count', text: n === 0 ? 'No automatic zooms in the video.' : n === 1 ? 'One automatic zoom in the video.' : `${n} automatic zooms in the video.` }),
+          h('label', { class: 'field' }, h('span', { text: 'How close' }),
+            select([['gentle', 'A little'], ['normal', 'Closer'], ['close', 'Very close']], level, (v) => a.makeAutoZooms(v as ZoomLevel), 'auto-zoom-level')),
+          button(n ? '↻  Make them again' : '⌕  Zoom in where I clicked', () => a.makeAutoZooms(), 'ghost wide', { id: 'auto-zoom-make' })
+        )
+        if (n) kids.push(button('Remove them all', () => a.clearAutoZooms(), 'ghost wide', { id: 'auto-zoom-clear' }))
+        kids.push(
+          tip('Each one is a piece on the timeline: drag it, stretch it, or click it to change it. Ones you changed stay when the others are made again.'),
+          toggle('Show a ring at every click', clicks.ring, (on) => a.setClicks({ ring: on }), 'click-ring')
+        )
+        if (clicks.ring) kids.push(this.swatches(clicks.color, (c) => a.setClicks({ color: c }, 'ring-color'), { id: 'click-ring-color' }))
+        break
+      }
       case 'media': {
         const added = [...s.media.values()].filter((m) => m.kind !== 'audio' && m.id !== 'recording' && m.id !== 'camera')
         kids.push(

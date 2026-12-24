@@ -518,6 +518,10 @@ function placeMarks(p: Project, marks: Marking[], ctx: VideoContext): Project {
     a.op !== 'hide' ? [] : [...a.windows.map(([from, to]) => ({ x: a.x, y: a.y, w: a.w, h: a.h, from, to })), ...(a.moves ?? [])].map((b): Overlay => ({
       id: newId('o'), kind: 'blur', start: b.from, end: b.to, fade: false, x: b.x, y: b.y, w: b.w, h: b.h, mode: 'pixelate', strength: 10, strong: true
     })))
+  // a zoom that was asked for takes the place of an automatic one
+  const wanted = marks.filter((m) => m.op === 'zoom') as Array<Extract<Marking, { op: 'zoom' }>>
+  const gives = (o: Overlay): boolean => o.kind === 'zoom' && o.auto === 'made' && wanted.some((w) => w.from < o.end && w.to > o.start)
+  p = { ...p, overlays: p.overlays.filter((o) => !gives(o)) }
   const mine = p.overlays.filter((o): o is ZoomOverlay => o.kind === 'zoom')
   const rest = marks.filter((a): a is Exclude<Marking, { op: 'hide' | 'zoom' }> => a.op !== 'hide' && a.op !== 'zoom').sort((a, b) => a.from - b.from)
 

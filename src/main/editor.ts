@@ -7,12 +7,13 @@ import { buildCopyArgs, buildProxyArgs, TRACK_NAMES } from './args.ts'
 import { chooseEncoder, ffmpegPath, needsBasicTuning, runFfmpeg, runFfmpegBinary } from './ffmpeg.ts'
 import { mediaUrl, addedMediaUrl } from './media-protocol.ts'
 import { ProgressParser, parseMediaInfo } from './parse.ts'
-import { cameraFileFor, cameraInfoFor, isKept, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
-import { buildProjectArgs, cropPixels, type ExportMedia, type ExportPicture } from './project-export.ts'
+import { cameraFileFor, cameraInfoFor, clicksFileFor, isKept, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
+import { buildProjectArgs, shortCommand, cropPixels, type ExportMedia, type ExportPicture } from './project-export.ts'
 import { findChanges, findEdge, takePicture } from './look.ts'
 import { Transcriber } from './transcribe.ts'
 import { probeMedia } from './verify.ts'
-import { isPlain, totalDuration, type Project } from '../shared/project.ts'
+import { isPlain, totalDuration, type Click, type Project } from '../shared/project.ts'
+import { cleanClicks } from '../shared/auto-zoom.ts'
 import type { AssetSave, EditorLoad, LookSpec } from '../shared/api.ts'
 import type { Segment } from '../shared/transcript.ts'
 import { videoFormat } from '../shared/formats.ts'
@@ -338,6 +339,7 @@ export class EditorController {
         camera,
         tracks,
         trackFiles,
+        clicks: { at: this.loadClicks(file), zoom: this.deps.settings().autoZoom, ring: this.deps.settings().clickRings },
         ...(saved ? { saved } : {})
       }
     }
@@ -390,6 +392,14 @@ export class EditorController {
     const { stderr } = await runFfmpeg(['-hide_banner', '-i', path])
     const d = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(stderr)
     return d ? Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3]) : 0
+  }
+
+  private loadClicks(file: string): Click[] {
+    try {
+      return cleanClicks(JSON.parse(readFileSync(clicksFileFor(file), 'utf8')))
+    } catch {
+      return []
+    }
   }
 
   /** The face camera recorded with this recording, made available to the editor like any added file. */
@@ -551,10 +561,16 @@ export class EditorController {
     const s = this.deps.settings()
     const encoders = await this.deps.encoders()
     const encoder = chooseEncoder(encoders, s.encoder, quality)
-    return buildProjectArgs({
+    const built = buildProjectArgs({
       project, media, pictures, recording: { width: meta.width, height: meta.height }, fps: meta.fps, output: target, format, quality, encoder,
       basicTuning: needsBasicTuning(encoders, encoder), preview
     })
+    const args = shortCommand(built.args, (text) => {
+      const path = join(scratch, 'filters.txt')
+      writeFileSync(path, text)
+      return path
+    })
+    return { args, seconds: built.seconds }
   }
 
   // ---------- files added to the video ----------

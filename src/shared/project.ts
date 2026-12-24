@@ -404,6 +404,19 @@ export interface ZoomOverlay extends Common {
   h: number
   /** Seconds to glide in and out. */
   ease: number
+  /** Made from the clicks: 'made' = still as it was made, 'changed' = the person changed it since. */
+  auto?: 'made' | 'changed'
+}
+
+/** A press of a mouse button during the recording. */
+export interface Click {
+  /** Seconds into the recording. */
+  t: number
+  /** Place in the recording's picture, 0–1. */
+  x: number
+  y: number
+  /** The button was let go here, after dragging. */
+  up?: true
 }
 
 export type Overlay = TextOverlay | ArrowOverlay | BoxOverlay | StepOverlay | SpotlightOverlay | BlurOverlay | ZoomOverlay
@@ -467,6 +480,8 @@ export interface Project {
   crop: Rect | null
   /** The words of each sound file that has been transcribed (see shared/transcript.ts). */
   transcripts?: Record<string, Transcript>
+  /** Where the person clicked while recording, and the ring shown at each click (see shared/auto-zoom.ts). */
+  clicks?: { at: Click[]; ring: boolean; color: string }
 }
 
 export const FADE_SECONDS = 0.3
@@ -496,11 +511,15 @@ export function zoomWeight(z: ZoomOverlay, t: number): number {
   return smooth(clamp((t - z.start) / ease, 0, 1)) * smooth(clamp((z.end - t) / ease, 0, 1))
 }
 
-/** The zoom level and centre of the frame at time t (z = 1 means no zoom). Identical maths is used by the export. */
+/**
+ * The zoom level and centre of the frame at time t (z = 1 means no zoom). Identical maths is used by the export.
+ * Zooms that overlap share the picture: while one glides out as the next glides in, it moves straight across.
+ */
 export function zoomState(overlays: Overlay[], t: number): { z: number; cx: number; cy: number } {
-  let z = 1
-  let cx = 0.5
-  let cy = 0.5
+  let z = 0
+  let cx = 0
+  let cy = 0
+  let sum = 0
   for (const o of overlays) {
     if (o.kind !== 'zoom') continue
     const w = zoomWeight(o, t)
@@ -509,7 +528,12 @@ export function zoomState(overlays: Overlay[], t: number): { z: number; cx: numb
     z += (tg.z - 1) * w
     cx += (tg.cx - 0.5) * w
     cy += (tg.cy - 0.5) * w
+    sum += w
   }
+  const share = Math.max(1, sum)
+  z = 1 + z / share
+  cx = 0.5 + cx / share
+  cy = 0.5 + cy / share
   const half = 0.5 / z
   return { z, cx: clamp(cx, half, 1 - half), cy: clamp(cy, half, 1 - half) }
 }
@@ -1078,6 +1102,7 @@ export function tidy(p: Project): Project {
 /** Is there anything beyond the untouched recording? Decides between moving the file as-is and re-encoding. */
 export function isPlain(p: Project, recordingDuration: number): boolean {
   if (p.overlays.length || p.sounds.length || p.crop || p.speed !== 1) return false
+  if (p.clicks?.ring && p.clicks.at.some((k) => !k.up)) return false
   if (p.clips.length !== 1) return false
   const c = p.clips[0]
   const t = trackById(p, c.track)

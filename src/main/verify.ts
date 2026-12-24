@@ -17,6 +17,13 @@ export async function probeMedia(file: string): Promise<RecordingMeta | null> {
   return (await look(file)).meta
 }
 
+/** How long after the start of the file its first picture is shown, in seconds (the encoder puts it a little later than the sound). */
+export async function firstPicture(file: string): Promise<number> {
+  const r = await runFfmpeg(['-hide_banner', '-nostats', '-i', file, '-map', '0:v:0', '-frames:v', '1', '-vf', 'showinfo', '-fps_mode', 'passthrough', '-f', 'null', '-'])
+  const t = Number(/ pts_time:([\d.]+)/.exec(r.stderr)?.[1])
+  return t > 0 && t < 1 ? t : 0
+}
+
 export interface Verdict {
   ok: boolean
   reason?: string

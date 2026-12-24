@@ -1,3 +1,4 @@
+import { RING_FRAMES, RING_SIZE } from '../../shared/auto-zoom.ts'
 import type {
   ArrowOverlay, BoxOverlay, Overlay, SpotlightOverlay, StepOverlay, TextOverlay, TitleCard
 } from '../../shared/project.ts'
@@ -364,6 +365,52 @@ export async function renderOverlayPicture(
   ctx.translate(-b.x, -b.y)
   drawOverlay(ctx, o, f, 1)
   return { x, y, width, height, png: await canvasPng(canvas) }
+}
+
+/** The ring at a click, `p` (0–1) of the way through: it opens up and fades. */
+export function drawRing(ctx: CanvasRenderingContext2D, side: number, p: number, color: string): void {
+  const open = 1 - (1 - p) ** 3
+  const r = side * (0.14 + 0.32 * open)
+  const line = side * 0.055 * (1 - 0.6 * p)
+  ctx.save()
+  ctx.translate(side / 2, side / 2)
+  const circle = (radius: number): void => {
+    ctx.beginPath()
+    ctx.arc(0, 0, radius, 0, Math.PI * 2)
+  }
+  ctx.globalAlpha = 0.45 * (1 - p)
+  ctx.fillStyle = color
+  circle(r)
+  ctx.fill()
+  // a thin dark edge, so it also shows on something of its own colour
+  ctx.globalAlpha = 0.35 * (1 - p)
+  ctx.strokeStyle = '#000000'
+  ctx.lineWidth = line * 1.5
+  circle(r)
+  ctx.stroke()
+  ctx.globalAlpha = 1 - p * p
+  ctx.strokeStyle = color
+  ctx.lineWidth = line
+  circle(r)
+  ctx.stroke()
+  ctx.restore()
+}
+
+/** Side of the ring's square in a picture this many pixels high. */
+export const ringSide = (height: number): number => Math.max(16, 2 * Math.round((RING_SIZE * height) / 2))
+
+/** The whole ring as a strip of little pictures, one after another, for the saved video. */
+export async function renderRingStrip(outH: number, color: string): Promise<{ x: number; y: number; width: number; height: number; png: Uint8Array }> {
+  const side = ringSide(outH)
+  const canvas = document.createElement('canvas')
+  canvas.width = side * RING_FRAMES
+  canvas.height = side
+  const ctx = canvas.getContext('2d')!
+  for (let i = 0; i < RING_FRAMES; i++) {
+    ctx.setTransform(1, 0, 0, 1, i * side, 0)
+    drawRing(ctx, side, (i + 0.5) / RING_FRAMES, color)
+  }
+  return { x: 0, y: 0, width: canvas.width, height: side, png: await canvasPng(canvas) }
 }
 
 export async function renderCardPicture(card: TitleCard, f: Frame, outW: number, outH: number): Promise<Uint8Array> {

@@ -5,6 +5,11 @@
 //   snap-helper displays
 //       Prints the monitors the way FFmpeg's ddagrab numbers them (adapter, output), with each one's place on the desktop, as JSON.
 //
+//   snap-helper mouse
+//       While a recording runs: prints when and where a mouse button goes down or up ("down <ms since 1970> <x> <y>"), so the editor can
+//       zoom in there. It asks Windows for the mouse only, never for the keyboard, and in a way that can't slow the mouse down or change
+//       anything. It ends when its input is closed, which also happens when the app is gone.
+//
 //   snap-helper update --installer <exe> --app <exe> --pid <n> --version <x.y.z> --work <folder> --open <1|0> [--limit <seconds>]
 //       Sees one update through from beginning to end: waits until the app has closed, runs the installer, checks that the new version is
 //       really there, opens it, and goes away once its window is on the screen. Every wait has an end, so it can't be left hanging; if the
@@ -36,11 +41,85 @@ static class Program {
   static int Main(string[] args) {
     try {
       if (args.Length > 0 && args[0] == "displays") { Console.Out.Write(Displays.List()); return 0; }
+      if (args.Length > 0 && args[0] == "mouse") return Mouse.Listen();
       if (args.Length > 0 && args[0] == "update") return new Update(args).Run();
       string self = Process.GetCurrentProcess().MainModule.FileName;
       if (!string.Equals(Path.GetFileName(self), "snap-helper.exe", StringComparison.OrdinalIgnoreCase)) return StandIn.Clicked();
     } catch (Exception e) { try { Console.Error.Write(e.ToString()); } catch { } }
     return 1;
+  }
+}
+
+// ---------- mouse ----------
+
+static class Mouse {
+  [StructLayout(LayoutKind.Sequential)] struct Device { public ushort Page, Usage; public uint Flags; public IntPtr Window; }
+  [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
+  [DllImport("user32.dll", SetLastError = true)] static extern bool RegisterRawInputDevices(Device[] devices, uint count, uint size);
+  [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr input, uint command, IntPtr data, ref uint size, uint headerSize);
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out Point p);
+  [DllImport("kernel32.dll")] static extern void GetSystemTimePreciseAsFileTime(out long time);
+
+  const int WM_INPUT = 0x00FF;
+  const uint RID_INPUT = 0x10000003, RIDEV_INPUTSINK = 0x100;
+  // left, right and middle button
+  const int DOWN = 0x01 | 0x04 | 0x10, UP = 0x02 | 0x08 | 0x20;
+
+  class Listener : NativeWindow {
+    readonly IntPtr buffer = Marshal.AllocHGlobal(256);
+    static readonly int Header = 8 + 2 * IntPtr.Size;
+
+    protected override void WndProc(ref Message m) {
+      if (m.Msg == WM_INPUT) try { Read(m.LParam); } catch { }
+      base.WndProc(ref m);
+    }
+
+    void Read(IntPtr input) {
+      uint size = 256;
+      uint got = GetRawInputData(input, RID_INPUT, buffer, ref size, (uint)Header);
+      // type 0 = a mouse
+      if (got == uint.MaxValue || got < Header + 8 || Marshal.ReadInt32(buffer) != 0) return;
+      int buttons = Marshal.ReadInt16(buffer, Header + 4) & 0xFFFF;
+      if ((buttons & (DOWN | UP)) == 0) return;
+      long time;
+      Point p;
+      GetSystemTimePreciseAsFileTime(out time);
+      if (!GetCursorPos(out p)) return;
+      long ms = time / 10000 - 11644473600000L;
+      if ((buttons & DOWN) != 0) Say("down", ms, p);
+      if ((buttons & UP) != 0) Say("up", ms, p);
+    }
+
+    static void Say(string what, long ms, Point p) {
+      try {
+        Console.Out.Write(what + " " + ms + " " + p.X + " " + p.Y + "\n");
+        Console.Out.Flush();
+      } catch { Environment.Exit(0); }
+    }
+  }
+
+  public static int Listen() {
+    Listener window = new Listener();
+    // a window that only gets messages: it is never on the screen
+    CreateParams make = new CreateParams();
+    make.Parent = new IntPtr(-3);
+    window.CreateHandle(make);
+    Device mouse = new Device { Page = 1, Usage = 2, Flags = RIDEV_INPUTSINK, Window = window.Handle };
+    if (!RegisterRawInputDevices(new Device[] { mouse }, 1, (uint)Marshal.SizeOf(typeof(Device)))) return 1;
+    Thread end = new Thread(delegate() {
+      try {
+        Stream input = Console.OpenStandardInput();
+        byte[] some = new byte[64];
+        while (input.Read(some, 0, some.Length) > 0) { }
+      } catch { }
+      Environment.Exit(0);
+    });
+    end.IsBackground = true;
+    end.Start();
+    Console.Out.Write("ready\n");
+    Console.Out.Flush();
+    Application.Run();
+    return 0;
   }
 }
 

@@ -1,8 +1,9 @@
 import type { Quality, Rect, VideoFormat } from '../shared/types.ts'
 import {
   pixelGrid, cleanLook, clipEnd, clipLength, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, FADE_SECONDS, isFloating, isFullBox, isNeutralLook, paintOrder, soundOn,
-  totalDuration, WARMTH_LEVELS, zoomTarget, zoomWeight, type BlurOverlay, type Clip, type EnvPoint, type Fade, type Look, type Overlay, type Project, type ZoomOverlay
+  totalDuration, WARMTH_LEVELS, zoomState, zoomTarget, type BlurOverlay, type Click, type Clip, type EnvPoint, type Fade, type Look, type Overlay, type Project, type ZoomOverlay
 } from '../shared/project.ts'
+import { clipClicks, RING_FRAMES, RING_PICTURE, RING_SECONDS } from '../shared/auto-zoom.ts'
 import {
   audioEncodeArgs, AUDIO_RATE, COLOR_TAGS, effectiveEncoder, encoderArgs, even, GIF_MAX_FPS, GIF_MAX_WIDTH, is444, pixelFormatFor, SWS_FLAGS
 } from './args.ts'
@@ -44,6 +45,16 @@ export interface ProjectExportInput {
   preview?: boolean
 }
 
+/**
+ * A long recording with hundreds of clicks makes a description longer than Windows allows on a command line, so a long one goes in a file
+ * (`write` puts it there and says where). Short ones stay as they are.
+ */
+export function shortCommand(args: string[], write: (text: string) => string): string[] {
+  const i = args.indexOf('-filter_complex')
+  if (i < 0 || args[i + 1].length < 8000) return args
+  return [...args.slice(0, i), '-filter_complex_script', write(args[i + 1]), ...args.slice(i + 2)]
+}
+
 export interface ProjectExport {
   args: string[]
   /** Length of the finished video, for the progress bar. */
@@ -75,33 +86,66 @@ export function exportSize(recording: { width: number; height: number }, crop: R
   return c ? { width: c.width, height: c.height } : { width: even(recording.width), height: even(recording.height) }
 }
 
-/** FFmpeg expression for how far (0–1) a zoom has glided in at the time held in `t`. Same maths as `zoomWeight`. */
-function zoomWeightExpr(z: ZoomOverlay, t: string): string {
-  const ease = Math.max(0.05, Math.min(z.ease, (z.end - z.start) / 2))
-  const sm = (p: string): string => `(${p})*(${p})*(3-2*(${p}))`
-  const a = `clip((${t}-${num(z.start)})/${num(ease)},0,1)`
-  const b = `clip((${num(z.end)}-${t})/${num(ease)},0,1)`
-  return `((${sm(a)})*(${sm(b)}))`
+const num6 = (n: number): string => (Math.round(n * 1e6) / 1e6).toString()
+
+/** An expression that picks one of many by where `v` is: `at[i]` is where entry i begins (entry 0 also counts for everything before it). */
+export function pickExpr(v: string, at: number[], values: string[]): string {
+  const pick = (lo: number, hi: number): string => {
+    if (hi - lo === 1) return values[lo]
+    const mid = (lo + hi) >> 1
+    return `if(lt(${v},${num(at[mid])}),${pick(lo, mid)},${pick(mid, hi)})`
+  }
+  return pick(0, values.length)
 }
 
-/** zoompan x, y and z for a set of zooms, evaluated at `on / fps + offset` seconds. Same maths as `zoomState`. */
-function zoomExpressions(zooms: ZoomOverlay[], fps: number, offset: number): { z: string; x: string; y: string } {
-  const t = `(${num(offset)}+on/${fps})`
-  let z = '1'
-  let cx = '0.5'
-  let cy = '0.5'
-  for (const o of zooms) {
-    const w = zoomWeightExpr(o, t)
-    const tg = zoomTarget(o)
-    z += `+(${num(tg.z - 1)})*${w}`
-    cx += `+(${num(tg.cx - 0.5)})*${w}`
-    cy += `+(${num(tg.cy - 0.5)})*${w}`
+/**
+ * The zooms as one `perspective` filter: unlike `zoompan`, which only moves by whole pixels (the picture shakes while it glides), it can
+ * take any part of a pixel. Same maths as `zoomState`. Null when no zoom shows. It works only during the zooms and lets every other frame through untouched.
+ */
+export function zoomFilter(zooms: ZoomOverlay[], fps: number, totalFrames: number, interpolation: 'cubic' | 'linear'): string | null {
+  const frame = (t: number): number => clamp(Math.ceil(t * fps - 1e-6), 0, totalFrames)
+  const all = zooms.map((o) => ({ o, ease: Math.max(0.05, Math.min(o.ease, (o.end - o.start) / 2)), to: zoomTarget(o) }))
+  const marks = [...new Set([0, totalFrames, ...all.flatMap(({ o, ease }) => [o.start, o.start + ease, o.end - ease, o.end].map(frame))])].sort((a, b) => a - b)
+  // `on` counts frames from 1
+  const t = `((on-1)/${fps})`
+  const sm = (x: string): string => `(st(0,clip(${x},0,1));ld(0)*ld(0)*(3-2*ld(0)))`
+  const spans: Array<{ from: number; to: number; x: [string, string]; y: [string, string] }> = []
+  for (let i = 0; i + 1 < marks.length; i++) {
+    const [from, to] = [marks[i], marks[i + 1]]
+    const on = all.filter(({ o }) => o.start < (to - 1) / fps + 1e-6 && o.end > from / fps + 1e-6)
+    if (!on.length) {
+      spans.push({ from, to, x: ['0', '1'], y: ['0', '1'] })
+      continue
+    }
+    const still = on.every(({ o, ease }) => from / fps >= o.start + ease - 1e-6 && (to - 1) / fps <= o.end - ease + 1e-6)
+    if (still) {
+      const s = zoomState(on.map(({ o }) => o), (from + to - 1) / 2 / fps)
+      const side = (c: number): [string, string] => [num6(c - 0.5 / s.z), num6(c + 0.5 / s.z)]
+      spans.push({ from, to, x: side(s.cx), y: side(s.cy) })
+      continue
+    }
+    // how far in each zoom is (1 …), their sum when that is over one (9), and how close the picture is (8)
+    const weights = on.map(({ o, ease }, k) => `st(${k + 1},${sm(`(${t}-${num(o.start)})/${num(ease)}`)}*${sm(`(${num(o.end)}-${t})/${num(ease)}`)})`)
+    const sum = (of: (to: { z: number; cx: number; cy: number }) => number): string => on.map(({ to: tg }, k) => `(${num6(of(tg))})*ld(${k + 1})`).join('+')
+    const head = `${weights.join(';')};st(9,max(1,${on.map((_, k) => `ld(${k + 1})`).join('+')}));st(8,1+(${sum((q) => q.z - 1)})/ld(9))`
+    const side = (of: (to: { z: number; cx: number; cy: number }) => number): [string, string] => {
+      const low = `${head};clip(0.5+(${sum((q) => of(q) - 0.5)})/ld(9)-0.5/ld(8),0,1-1/ld(8))`
+      return [`(${low})`, `(${low}+1/ld(8))`]
+    }
+    spans.push({ from, to, x: side((q) => q.cx), y: side((q) => q.cy) })
   }
-  return {
-    z: `'${z}'`,
-    x: `'clip((${cx})*iw-iw/zoom/2,0,iw-iw/zoom)'`,
-    y: `'clip((${cy})*ih-ih/zoom/2,0,ih-ih/zoom)'`
+  const busy = spans.filter((s) => s.x[1] !== '1' || s.x[0] !== '0')
+  if (!busy.length) return null
+  const starts = spans.map((s) => s.from + 1)
+  const corner = (of: (s: (typeof spans)[number]) => string, size: string): string => `'${size}*(${pickExpr('on', starts, spans.map(of))})'`
+  const [l, r, u, d] = [corner((s) => s.x[0], 'W'), corner((s) => s.x[1], 'W'), corner((s) => s.y[0], 'H'), corner((s) => s.y[1], 'H')]
+  const runs: Array<[number, number]> = []
+  for (const s of busy) {
+    const last = runs[runs.length - 1]
+    if (last && last[1] === s.from) last[1] = s.to
+    else runs.push([s.from, s.to])
   }
+  return `perspective=x0=${l}:y0=${u}:x1=${r}:y1=${u}:x2=${l}:y2=${d}:x3=${r}:y3=${d}:interpolation=${interpolation}:sense=source:eval=frame:enable='${runs.map(([a, b]) => `between(n,${a},${b - 1})`).join('+')}'`
 }
 
 class Graph {
@@ -263,6 +307,7 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
         filters.push('tpad=stop_mode=clone:stop_duration=1')
       }
       clipInput.set(c.id, idx)
+      let source = `${idx}:v`
       let x = 0
       let y = 0
       const full = isFullBox(c.box) || !!c.card
@@ -280,9 +325,31 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
       const dissolves = (c.fadeIn.color === DISSOLVE && c.fadeIn.dur > 0.02) || (c.fadeOut.color === DISSOLVE && c.fadeOut.dur > 0.02)
       filters.push('setsar=1', `format=${dissolves ? alphaFormat : wf}`, `trim=end_frame=${n}`, 'setpts=PTS-STARTPTS')
       const label = g.label('v')
+      const taps = clipClicks(p, c)
+      const strip = taps.length ? o.pictures[RING_PICTURE] : undefined
+      if (strip) {
+        // the ring at every click: one strip of little pictures, of which the right one is shown at the right place
+        const side = strip.height
+        const at = taps.map((k) => k.t)
+        const since = `(t-${pickExpr('t', at, at.map(num))})`
+        const place = (of: (k: Click) => number, size: number): string => `'${pickExpr('t', at, taps.map((k) => num(Math.round(of(k) * size - side / 2))))}'`
+        const ring = g.label('ri')
+        const plain = g.label('ri')
+        const mixed = g.label('ri')
+        const pic = g.file([], strip.path)
+        g.add(
+          `[${pic}:v]format=rgba,scale=out_color_matrix=bt709:out_range=tv:flags=bicubic,format=${alphaFormat},loop=loop=-1:size=1:start=0,setpts=N/(${fps}*TB),trim=end_frame=${n},` +
+            `crop=${side}:${side}:x='${side}*clip(floor(${since}*${num(RING_FRAMES / RING_SECONDS)}),0,${RING_FRAMES - 1})':y=0[${ring}]`
+        )
+        // (the pieces are joined up again below: everything so far, the ring over it, and the rest)
+        g.add(`[${idx}:v]${filters.slice(0, -4).join(',')},format=${wf}[${plain}]`)
+        g.add(`[${plain}][${ring}]overlay=x=${place((k) => k.x, W)}:y=${place((k) => k.y, H)}:eof_action=pass:format=${overlayFormat}:enable='gte(t,${num(at[0])})*lt(${since},${RING_SECONDS})'[${mixed}]`)
+        filters.splice(0, filters.length - 4)
+        source = mixed
+      }
       const fades = `${fadeVideo(c.fadeIn, 'in', len)}${fadeVideo(c.fadeOut, 'out', len)}`
       // the fade filter forgets which colour matrix the picture uses; say so again or the colours shift
-      g.add(`[${idx}:v]${filters.join(',')}${fades}${fades ? ',setparams=range=tv:colorspace=bt709' : ''},setpts=PTS+${num(c.start)}/TB[${label}]`)
+      g.add(`[${source}]${filters.join(',')}${fades}${fades ? ',setparams=range=tv:colorspace=bt709' : ''},setpts=PTS+${num(c.start)}/TB[${label}]`)
       const nv = g.label('vl')
       g.add(`[${video}][${label}]overlay=${x}:${y}:eof_action=pass:format=${overlayFormat}:enable='between(t,${num(c.start)},${num(Math.min(T, clipEnd(c)))})'[${nv}]`)
       video = nv
@@ -317,34 +384,11 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
   }
 
   // ---- zoom: glides in on an area, holds, glides back out ----
-  const zooms = p.overlays.filter((x): x is ZoomOverlay => x.kind === 'zoom')
-  if (zooms.length) {
-    const first = clamp(Math.floor(Math.min(...zooms.map((z) => z.start)) * fps), 0, totalFrames - 1)
-    const last = clamp(Math.ceil(Math.max(...zooms.map((z) => z.end)) * fps), first + 1, totalFrames)
-    const ex = zoomExpressions(zooms, fps, sec(first))
-    const zoomed = (label: string): string => {
-      const outL = g.label('z')
-      g.add(`[${label}]zoompan=z=${ex.z}:x=${ex.x}:y=${ex.y}:d=1:s=${W}x${H}:fps=${fps},setsar=1,format=${wf},settb=AVTB[${outL}]`)
-      return outL
-    }
-    if (first === 0 && last === totalFrames) video = zoomed(video)
-    else {
-      const parts: string[] = []
-      const cuts: Array<[number, number | null, boolean]> = []
-      if (first > 0) cuts.push([0, first, false])
-      cuts.push([first, last, true])
-      if (last < totalFrames) cuts.push([last, null, false])
-      const tags = cuts.map(() => g.label('s'))
-      g.add(`[${video}]split=${cuts.length}${tags.map((t) => `[${t}]`).join('')}`)
-      cuts.forEach(([a, b, zoom], i) => {
-        const piece = g.label('p')
-        g.add(`[${tags[i]}]trim=start_frame=${a}${b === null ? '' : `:end_frame=${b}`},setpts=PTS-STARTPTS[${piece}]`)
-        parts.push(zoom ? zoomed(piece) : piece)
-      })
-      const joined = g.label('vz')
-      g.add(`${parts.map((x) => `[${x}]`).join('')}concat=n=${parts.length}:v=1:a=0,settb=AVTB[${joined}]`)
-      video = joined
-    }
+  const zoom = zoomFilter(p.overlays.filter((x): x is ZoomOverlay => x.kind === 'zoom'), fps, totalFrames, o.preview ? 'linear' : 'cubic')
+  if (zoom) {
+    const nv = g.label('z')
+    g.add(`[${video}]${zoom}[${nv}]`)
+    video = nv
   }
 
   // ---- the editor's drawn pictures (comments, arrows, spotlights…), in the order they were added ----

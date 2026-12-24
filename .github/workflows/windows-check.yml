@@ -1,0 +1,78 @@
+name: Windows check
+# The whole end-to-end test on real Windows computers, for a change that isn't in the live app yet. Runs when a commit on the working
+# branch has [windows] in its message, or by hand. Publishes nothing.
+on:
+  push:
+    branches: [editor-v3]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows]')
+    strategy:
+      fail-fast: false
+      matrix:
+        # split over several computers, so the answer is there sooner
+        parts:
+          - clicks
+          - studio,region,cancel,updates,maximum,transcript,discard
+          - pause,camera,quality,long,speed
+          - formats,screenshots,aishot,ai,panel
+          - ailook,aivideo,edit,saveas,projects
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      # The speech engine for the Transcript tool: whisper.cpp, built from a pinned release as one program with no extra files, and shipped
+      # inside the app (it needs a processor with AVX2, which is every PC since about 2013). It is cached, so most runs skip the build.
+      - name: Cache the speech engine
+        id: whisper-cache
+        uses: actions/cache@v4
+        with:
+          path: resources/whisper/win
+          key: whisper-win-v1.9.6-96ec4d9-a
+      - name: Build the speech engine (whisper.cpp)
+        if: steps.whisper-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          git clone --quiet --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp build/whisper-src
+          test "$(git -C build/whisper-src rev-parse HEAD)" = "96ec4d9823e9d0211944172da35f9f29134af990"
+          cmake -S build/whisper-src -B build/whisper -A x64 -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF \
+            -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_OPENMP=OFF \
+            -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build build/whisper --config Release --target whisper-cli -j 4
+          mkdir -p resources/whisper/win
+          cp "$(find build/whisper -name whisper-cli.exe | head -1)" resources/whisper/win/whisper-cli.exe
+      - name: Check the speech engine starts
+        shell: bash
+        run: |
+          ls -la resources/whisper/win
+          resources/whisper/win/whisper-cli.exe -h 2>&1 | head -3
+
+      - run: npm run build
+      - name: Package
+        run: npx electron-builder --win dir --publish never -c.extraMetadata.version=1.9.0 -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
+      # Windows' own media stack (used by Media Player and Photos) must be present to test playback.
+      - name: Make sure Windows Media Foundation is installed
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "$env:SystemRoot\System32\mfplat.dll")) {
+            Install-WindowsFeature Server-Media-Foundation | Format-List
+          }
+          Get-ChildItem "$env:SystemRoot\System32" -Filter 'mf*.dll' | Select-Object -First 8 Name | Format-Table -HideTableHeaders
+          Get-Command powershell.exe | Select-Object -ExpandProperty Source
+          Add-Type -AssemblyName System.Runtime.WindowsRuntime
+          [Environment]::OSVersion.VersionString
+
+      - name: End-to-end test of the packaged app
+        shell: bash
+        env:
+          E2E_ONLY: ${{ matrix.parts }}
+        run: node test/e2e/run.cjs "dist/win-unpacked/Screen Snap.exe"

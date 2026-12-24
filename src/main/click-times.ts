@@ -1,0 +1,95 @@
+import type { Rect } from '../shared/types.ts'
+import type { Click } from '../shared/auto-zoom.ts'
+
+/** A mouse button going down (or up) somewhere on the desktop: clock time in ms, place in physical pixels. */
+export interface RawClick {
+  at: number
+  x: number
+  y: number
+  up?: true
+}
+
+/** One stretch of a recording (there are several when it was paused). */
+export interface Stretch {
+  /** Clock time (ms) of its first picture. */
+  clock: number
+  /** Where it starts in the finished recording, and how long it is, in seconds. */
+  offset: number
+  length: number
+}
+
+/** A press let go further away than this (part of the picture's width) was a drag. */
+const DRAG = 0.03
+const MOST = 5000
+
+/** One line from the helper: "down 1766570000123 640 360". */
+export function parseClick(line: string): RawClick | null {
+  const m = /^(down|up) (\d{10,16}) (-?\d+) (-?\d+)$/.exec(line.trim())
+  return m ? { at: Number(m[2]), x: Number(m[3]), y: Number(m[4]), ...(m[1] === 'up' ? { up: true as const } : {}) } : null
+}
+
+/** Clicks on the desktop → clicks in the video: only what was recorded, at its time in the video and its place in the picture. */
+export function videoClicks(raw: RawClick[], stretches: Stretch[], rect: Rect): Click[] {
+  const out: Click[] = []
+  let down: Click | null = null
+  for (const k of raw) {
+    const x = (k.x - rect.x) / rect.width
+    const y = (k.y - rect.y) / rect.height
+    const s = stretches.find((q) => k.at >= q.clock && k.at <= q.clock + q.length * 1000)
+    if (!s || x < 0 || x > 1 || y < 0 || y > 1) {
+      if (!k.up) down = null
+      continue
+    }
+    const round = (n: number, d: number): number => Math.round(n * d) / d
+    const click: Click = { t: round(s.offset + (k.at - s.clock) / 1000, 1000), x: round(x, 1e4), y: round(y, 1e4) }
+    if (!k.up) out.push((down = click))
+    else if (down && Math.hypot(click.x - down.x, (click.y - down.y) * (rect.height / rect.width)) > DRAG) out.push({ ...click, up: true })
+    if (out.length >= MOST) break
+  }
+  return out
+}
+
+/** FFmpeg writes a line for some of the pictures as they come in. This reads them, works out when the first picture was taken, and hands on every other line. */
+export class ClockLines {
+  private rest = ''
+  /** Clock time (ms) of the first picture; 0 = not known. The quickest line to arrive counts: the others were held up on the way. */
+  clock = 0
+  private readonly heard: number[] = []
+
+  /** How long each line took compared with the quickest, for the log. */
+  delays(): string {
+    return this.heard.map((at) => Math.round(at - this.clock)).join(' ')
+  }
+
+  push(chunk: string, now: number): string {
+    const lines = (this.rest + chunk).split('\n')
+    this.rest = lines.pop() ?? ''
+    // a line that can't be one of ours needn't wait for its end
+    if (this.rest && !/^\r?$|^(f|s)/.test(this.rest)) {
+      lines.push(this.rest)
+      this.rest = ''
+      return this.read(lines, now)
+    }
+    return this.read(lines, now, '\n')
+  }
+
+  /** What is left over when FFmpeg has gone. */
+  end(): string {
+    const r = this.rest
+    this.rest = ''
+    return r
+  }
+
+  private read(lines: string[], now: number, tail = ''): string {
+    const other = lines.filter((line) => {
+      const m = /^frame:\d+\s+pts:\S+\s+pts_time:([\d.]+)/.exec(line)
+      if (m) {
+        const at = now - Number(m[1]) * 1000
+        this.heard.push(at)
+        if (!this.clock || at < this.clock) this.clock = at
+      }
+      return !m && !/^snapclock=/.test(line)
+    })
+    return other.length ? other.join('\n') + tail : ''
+  }
+}

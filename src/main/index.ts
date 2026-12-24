@@ -10,6 +10,8 @@ import { registerAiIpc, stopAi } from './ai/index.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
 import { EditorController } from './editor.ts'
+import { videoClicks } from './click-times.ts'
+import { ClickWatcher } from './clicks.ts'
 import { helperPath, openAfterUpdate, rememberOpen, takeReopen, updateAtWork } from './helper.ts'
 import { buildGrabArgs, compareBar } from './barprobe.ts'
 import { availableFormats } from './ffmpeg-codecs.ts'
@@ -20,7 +22,7 @@ import { Updater } from './updater.ts'
 import { avfoundationScreens, chooseEncoder, detectFeatures, needsBasicTuning, runFfmpeg, runFfmpegBinary } from './ffmpeg.ts'
 import { macDisplayOrder } from './mac-helper.ts'
 import { handleMediaProtocol, registerMediaScheme, setAddedMediaResolver } from './media-protocol.ts'
-import { cameraFileFor, cameraInfoFor, cameraRawFor, damagedOf, joinListFor, listKept, listPending, pendingDir, projectSize, readKept, recoverInterrupted, removePending, resolvePending, segmentsOf, setAside, thumbFileFor } from './pending.ts'
+import { cameraFileFor, cameraInfoFor, cameraRawFor, clicksFileFor, damagedOf, joinListFor, listKept, listPending, pendingDir, projectSize, readKept, recoverInterrupted, removePending, resolvePending, segmentsOf, setAside, thumbFileFor } from './pending.ts'
 import { alignCamera, convertCamera, writeCameraInfo } from './camera.ts'
 import { Recorder, type RecordedInfo } from './recorder.ts'
 import { checkStructure } from './verify.ts'
@@ -981,6 +983,11 @@ async function startRecording(): Promise<void> {
         }
       )
     // With sound, the screen recording's clock starts the moment FFmpeg connects to the sound pipes: the camera starts then.
+    if (s.autoZoom || s.clickRings) {
+      clickArea = toPhysical(dipRect)
+      clicks.start(onOwnControls, (t) => recorder.addNote(t))
+      for (const a of attempts) a.clock = true
+    }
     if (cameraReady && clockAtLaunch) {
       const connected = audio.nextConnect(20000)
       await Promise.all([recorder.start(attempts, finalPath, newLogPath(stamp)), connected.then(() => startCamera())])
@@ -990,12 +997,42 @@ async function startRecording(): Promise<void> {
       if (cameraReady) await startCamera()
     }
   } catch (err) {
+    clicks.stop()
+    clickArea = null
     await audio.stop()
     if (cameraReady) await audio.stopCamera()
     cameraSession = null
     throw err
   }
   recorder.update({ audio: audioLabel, warning, countdown: undefined })
+}
+
+/** Notices the clicks while recording; `clickArea` = the part of the desktop being recorded (null = clicks aren't wanted). */
+const clicks = new ClickWatcher()
+let clickArea: Rect | null = null
+
+/** The bar and the camera window aren't in the video, so a click on them isn't either. */
+function onOwnControls(x: number, y: number): boolean {
+  const p = process.platform === 'win32' ? screen.screenToDipPoint({ x, y }) : { x, y }
+  return [bar, selfView].some((w) => {
+    if (!w || w.isDestroyed() || !w.isVisible()) return false
+    const b = w.getBounds()
+    return p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height
+  })
+}
+
+/** Writes down where the person clicked, next to the recording. Without it the recording is just as good, so it never gets in the way. */
+function keepClicks(file: string, info: RecordedInfo): void {
+  const area = clickArea
+  const raw = clicks.stop()
+  clickArea = null
+  if (!area || !info.ok) return
+  try {
+    const list = videoClicks(raw, info.stretches, area)
+    if (list.length) writeFileSync(clicksFileFor(file), JSON.stringify(list))
+  } catch {
+    // no zooms then
+  }
 }
 
 async function toggleRecording(): Promise<void> {
@@ -1162,7 +1199,10 @@ function registerIpc(): void {
 }
 
 recorder.on('status', (status) => {
-  if (status.state === 'saving') closeSelfView()
+  if (status.state === 'saving') {
+    clicks.stop()
+    closeSelfView()
+  }
   if (status.state === 'saving' && cameraSession && !cameraSession.stopping) cameraSession.stopping = stopCameraAndConvert(cameraSession)
   mainWindow?.webContents.send('rec:status', status)
   if (bar && !bar.isDestroyed()) bar.webContents.send('rec:status', status)
@@ -1201,6 +1241,7 @@ async function finishCameraFor(file: string, ok: boolean): Promise<void> {
 }
 
 recorder.on('recorded', async (file: string, info: RecordedInfo) => {
+  keepClicks(file, info)
   void audio.stop()
   closeBar()
   restorePanel()
@@ -1231,6 +1272,7 @@ app.on('activate', showMainWindow)
 app.on('before-quit', (e) => {
   quitting = true
   const { state } = recorder.getStatus()
+  clicks.stop()
   if (state === 'recording' || state === 'paused' || state === 'saving') {
     e.preventDefault()
     void recorder.stop().then(() => app.quit())

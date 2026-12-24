@@ -1,5 +1,5 @@
 import type { AiProvider, AiTier } from './ai-providers.ts'
-import type { Project } from './project.ts'
+import type { Click, Project } from './project.ts'
 export type Quality = 'high' | 'veryhigh' | 'maximum' | 'studio' | 'lossless'
 export type CaptureMode = 'fullscreen' | 'region'
 export type Backend = 'auto' | 'ddagrab' | 'gdigrab'
@@ -18,6 +18,9 @@ export interface Settings {
   quality: Quality
   encoder: string
   showCursor: boolean
+  /** Put zooms on the timeline where the person clicked, and show a ring at every click (both can be changed in the editor). */
+  autoZoom: boolean
+  clickRings: boolean
   backend: Backend
   outputDir: string
   systemAudio: boolean
@@ -200,6 +203,8 @@ export interface EditorSource {
   tracks: { pc: boolean; mic: boolean }
   /** The computer sound and microphone taken out of the recording as files of their own (only when it holds both). */
   trackFiles: MediaInfo[]
+  /** Where the person clicked while recording, and whether that is to become zooms and rings (only for a new recording). */
+  clicks: { at: Click[]; zoom: boolean; ring: boolean }
   /** The edit saved earlier (a recording that is opened again), with the files added to it. */
   saved?: { project: Project; media: MediaInfo[]; fileName: string }
 }

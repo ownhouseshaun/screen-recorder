@@ -45,6 +45,8 @@ export interface RecordArgsInput {
   outputPath: string
   /** The GPU rejected the top-tier tuning options; use the plain set at the same quality target. */
   basicTuning?: boolean
+  /** Say when some of the first pictures come in (see ClockLines), so clicks can be given their time in the video. */
+  clock?: boolean
 }
 
 export const HARDWARE_ENCODERS = [
@@ -242,6 +244,9 @@ export function buildRecordArgs(o: RecordArgsInput): string[] {
   }
 
   for (const a of o.audio) args.push(...audioInputArgs(a.url))
+
+  // The first pictures and then one a second for a while. The pictures themselves are not touched.
+  if (o.clock) filters.push(`metadata=add:key=snapclock:value=1:enable='lt(n,3)+not(mod(n,${o.fps}))*lt(n,${o.fps * 20})'`, "metadata=print:key=snapclock:file='pipe\\:2':direct=1")
 
   const size = out.height !== h ? `w=${out.width}:h=${out.height}:` : ''
   // Tag and convert as BT.709 so colours don't shift in players that assume HD colourimetry.

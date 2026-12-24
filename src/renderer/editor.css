@@ -2597,7 +2597,7 @@ button.accent {
   top: 2%;
 }
 
-/* the nine tools fit whatever height there is: big, then compact, then without their names */
+/* the ten tools fit whatever height there is: big, then compact, then without their names */
 .rail {
   container: rail / size;
   scrollbar-width: none;

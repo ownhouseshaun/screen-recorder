@@ -1,7 +1,7 @@
 import { activeClips, tidy, totalDuration, type Clip, type Overlay, type Project, type Sound } from '../../shared/project.ts'
 import type { Brand, MediaInfo, RecordingMeta } from '../../shared/types.ts'
 
-export type Tool = 'ai' | 'comments' | 'shapes' | 'media' | 'music' | 'titles' | 'transcript' | 'cut' | 'crop'
+export type Tool = 'ai' | 'comments' | 'shapes' | 'zoom' | 'media' | 'music' | 'titles' | 'transcript' | 'cut' | 'crop'
 export type Selection = { kind: 'clip' | 'overlay' | 'sound'; id: string } | null
 export type Change = 'project' | 'selection' | 'playhead' | 'tool' | 'brand' | 'media' | 'play' | 'marks'
 
@@ -92,7 +92,9 @@ export class Store {
 
   /** Changes some fields of one overlay as one undo step (merged with the changes just before it when `merge` matches). */
   patchOverlay(id: string, patch: Record<string, unknown>, merge?: string): void {
-    this.edit((p) => ({ ...p, overlays: p.overlays.map((o) => (o.id === id ? ({ ...o, ...patch } as Overlay) : o)) }), { merge })
+    // an automatic zoom that is changed by hand stays when the others are made again
+    const mine = (o: Overlay): object => (o.kind === 'zoom' && o.auto ? { auto: 'changed' } : {})
+    this.edit((p) => ({ ...p, overlays: p.overlays.map((o) => (o.id === id ? ({ ...o, ...mine(o), ...patch } as Overlay) : o)) }), { merge })
   }
 
   patchSound(id: string, patch: Partial<Sound>, merge?: string): void {

@@ -169,6 +169,8 @@ npm run dist       # build the Windows installer into dist/
 | `src/main/displays.ts` | Maps each monitor to its DXGI adapter/output for Desktop Duplication |
 | `src/main/audio.ts` | Computer-sound + mic capture, streamed to FFmpeg over a named pipe |
 | `src/main/editor.ts` | Review window: added files, waveform / timeline pictures, brand fonts, save / save as / discard |
+| `src/shared/auto-zoom.ts` | Turns the clicks made while recording into zooms on the timeline, and says when a ring shows |
+| `src/main/clicks.ts`, `click-times.ts` | Notices the clicks (Windows: the helper listens to the mouse, never the keyboard) and gives each its time and place in the video |
 | `src/main/project-export.ts` | Turns an edited project (clips, fades, comments, blur, zoom, picture-in-picture, music) into one FFmpeg command, for every save format |
 | `src/shared/project.ts` | The editor's project model: clips, overlays, music, and the cut / trim / insert rules |
 | `src/main/mac-helper.ts`, `native/mac/MacHelper.swift` | macOS helper: display order for AVFoundation and computer sound via ScreenCaptureKit |

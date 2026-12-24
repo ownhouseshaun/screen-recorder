@@ -2,12 +2,20 @@ import {
   activeClips, addAudioTrack, addCameraClip, addClip, addSound, addVideoTrack, clipEnd, deleteClip, detachSound, duplicateClip, duplicateSound, freezeFrame, insertClipPushing, newId, patchTrack,
   isFloating, removeTrack, setClipSpeed, setSoundSpeed, splitAt, splitSound, trackById, type Clip, type Overlay, type Sound, type Track
 } from '../../shared/project.ts'
+import { autoCount, remakeAutoZooms, removeAutoZooms, ZOOM_LEVELS, type ZoomLevel } from '../../shared/auto-zoom.ts'
 import { dropTranscript, putTranscript, setSegmentText, toSrt, toText, toVtt, transcriptLines, withCaptions, withoutCaptions } from '../../shared/transcript.ts'
 import type { MediaInfo } from '../../shared/types.ts'
 import { CARD_STYLES, newCardClip, newClipFrom, newOverlay, newPipClip, type NewKind } from './defaults.ts'
 import type { Store } from './store.ts'
 
 const api = window.editor
+
+const LEVEL_KEY = 'screen-snap-zoom-level'
+/** How close the automatic zooms go (remembered for the next recording). */
+export function zoomLevel(): ZoomLevel {
+  const v = localStorage.getItem(LEVEL_KEY)
+  return v && v in ZOOM_LEVELS ? (v as ZoomLevel) : 'normal'
+}
 
 /** Things the person can do, shared by the buttons, the menus and the keyboard. */
 export class Actions {
@@ -23,6 +31,21 @@ export class Actions {
     this.store.edit((p) => ({ ...p, overlays: [...p.overlays, o] }), { select: { kind: 'overlay', id: o.id } })
     this.store.seek(Math.max(o.start + 0.05, this.store.playhead))
     this.onReveal(o.start)
+  }
+
+  /** Makes the zooms for the clicks (again), as the video is now. */
+  makeAutoZooms(level: ZoomLevel = zoomLevel()): void {
+    localStorage.setItem(LEVEL_KEY, level)
+    this.store.edit((p) => remakeAutoZooms(p, level))
+    if (!autoCount(this.store.project)) this.onNote('There is no good place for a zoom in this video.')
+  }
+
+  clearAutoZooms(): void {
+    this.store.edit((p) => (autoCount(p) ? removeAutoZooms(p) : null))
+  }
+
+  setClicks(patch: { ring?: boolean; color?: string }, merge?: string): void {
+    this.store.edit((p) => (p.clicks ? { ...p, clicks: { ...p.clicks, ...patch } } : null), { merge })
   }
 
   private register(list: MediaInfo[]): void {

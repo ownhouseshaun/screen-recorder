@@ -5,10 +5,11 @@ import {
   buildConcatArgs, buildJoinReencodeArgs, buildRecordArgs, buildRemuxArgs, concatList, effectiveEncoder, ENCODER_LABELS, outputSize,
   type RecordArgsInput
 } from './args.ts'
+import { ClockLines, type Stretch } from './click-times.ts'
 import { ffmpegPath, runFfmpeg } from './ffmpeg.ts'
 import { ProgressParser } from './parse.ts'
 import { joinListFor, moveFile, segmentPathFor, setAside } from './pending.ts'
-import { probeMedia, verifyRecording, type Verdict } from './verify.ts'
+import { firstPicture, probeMedia, verifyRecording, type Verdict } from './verify.ts'
 import type { RecordingStatus } from '../shared/types.ts'
 
 type Attempt = Omit<RecordArgsInput, 'outputPath'>
@@ -20,6 +21,8 @@ export interface RecordedInfo extends Verdict {
   log: string
   /** Something the person should know about a recording that did save (e.g. only part of a paused one could be joined). */
   note?: string
+  /** When each part of the video was captured (empty when that isn't known). */
+  stretches: Stretch[]
 }
 
 const BACKEND_LABELS: Record<Attempt['backend'], string> = {
@@ -53,6 +56,8 @@ export class Recorder extends EventEmitter {
   /** A paused recording is captured in pieces and joined when it stops. */
   private pieces: string[] = []
   private pieceCount = 0
+  /** What says when each piece's first picture was taken. */
+  private clocks = new Map<string, ClockLines>()
   private doneSeconds = 0
   private doneBytes = 0
   private doneDropped = 0
@@ -94,6 +99,7 @@ export class Recorder extends EventEmitter {
     this.pendingNotes = []
     this.attempt = null
     this.pieces = []
+    this.clocks.clear()
     this.pieceCount = 0
     this.doneSeconds = this.doneBytes = this.doneDropped = 0
     this.resumeWarning = undefined
@@ -122,6 +128,7 @@ export class Recorder extends EventEmitter {
     // Capture begins at spawn, not after the first frame arrives, so time the recording from here.
     const spawnedAt = Date.now()
     const parser = new ProgressParser()
+    const clock = new ClockLines()
     let stderrTail = ''
     let started = false
     let timedOut = false
@@ -134,11 +141,14 @@ export class Recorder extends EventEmitter {
         if (p.frame >= 1) onFirstFrame()
       }
     })
-    proc.stderr!.setEncoding('utf8').on('data', (chunk: string) => {
-      stderrTail = (stderrTail + chunk).slice(-2000)
+    const said = (text: string): void => {
+      if (!text) return
+      stderrTail = (stderrTail + text).slice(-2000)
       this.stderrTail = stderrTail
-      this.log?.write(chunk)
-    })
+      this.log?.write(text)
+    }
+    proc.stderr!.setEncoding('utf8').on('data', (chunk: string) => said(attempt.clock ? clock.push(chunk, Date.now()) : chunk))
+    if (attempt.clock) proc.stderr!.once('end', () => said(clock.end()))
 
     return new Promise((resolve, reject) => {
       let settled = false
@@ -173,6 +183,7 @@ export class Recorder extends EventEmitter {
           this.firstFrameAt = Date.now()
         }
         this.pieces.push(piecePath)
+        this.clocks.set(piecePath, clock)
         const out = outputSize(attempt.rect, attempt.outputHeight)
         this.update({
           state: 'recording', resuming: false, elapsed: this.doneSeconds + (Date.now() - spawnedAt) / 1000, bytes: this.doneBytes,
@@ -321,7 +332,7 @@ export class Recorder extends EventEmitter {
   }
 
   /** Several pieces (the recording was paused) → one MP4 with the pieces back to back and nothing re-encoded. */
-  private async finishMany(pieces: string[]): Promise<{ verdict: Verdict; note?: string }> {
+  private async finishMany(pieces: string[]): Promise<{ verdict: Verdict; note?: string; only?: string }> {
     const list = joinListFor(this.finalPath)
     writeFileSync(list, concatList(pieces))
     const clean = (): void => {
@@ -355,7 +366,7 @@ export class Recorder extends EventEmitter {
       if (one.ok) {
         setAside(pieces)
         clean()
-        return { verdict: one, note: 'The recording could only be saved in part: the pieces from before and after the pause could not be joined, so only one of them was kept.' }
+        return { verdict: one, only: piece, note: 'The recording could only be saved in part: the pieces from before and after the pause could not be joined, so only one of them was kept.' }
       }
     }
     setAside(pieces)
@@ -377,15 +388,33 @@ export class Recorder extends EventEmitter {
     for (const p of this.pieces) if (!pieces.includes(p)) rmSync(p, { force: true })
     let verdict: Verdict = { ok: false, reason: 'FFmpeg did not create a recording.' }
     let note: string | undefined
+    // when each piece was captured, if somebody wants to know (the clicks)
+    const looked: Array<{ p: string; clock: number; length: number }> = []
+    for (const p of pieces) {
+      const clock = this.clocks.get(p)?.clock
+      if (clock) looked.push({ p, clock: clock - (await firstPicture(p)) * 1000, length: (await probeMedia(p))?.duration ?? 0 })
+    }
+    let only: string | undefined
     if (pieces.length === 1) verdict = await this.finishOne(pieces[0])
-    else if (pieces.length > 1) ({ verdict, note } = await this.finishMany(pieces))
+    else if (pieces.length > 1) ({ verdict, note, only } = await this.finishMany(pieces))
+    const stretches: Stretch[] = []
+    // (one piece without a clock: then it isn't known where the others start either)
+    if (looked.length === pieces.length && looked.every((x) => x.length > 0)) {
+      let offset = 0
+      for (const { p, clock, length } of looked) {
+        if (only && p !== only) continue
+        stretches.push({ clock, offset, length })
+        offset += length
+      }
+    }
+    for (const c of this.clocks.values()) if (c.clock) this.log?.write(`\n> first picture at ${new Date(c.clock).toISOString()} (lines came ${c.delays()} ms later)\n`)
     this.pieces = []
     this.log?.write(`\n> verdict: ${JSON.stringify(verdict)}\n`)
     this.log?.end()
     this.log = null
     this.stopping = null
     this.update({ state: 'idle', error, resuming: false })
-    const info: RecordedInfo = { ...verdict, stderr: this.stderrTail, log: this.logPath, note }
+    const info: RecordedInfo = { ...verdict, stderr: this.stderrTail, log: this.logPath, note, stretches }
     this.emit('recorded', this.finalPath, info)
   }
 }

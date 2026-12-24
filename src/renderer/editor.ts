@@ -1,10 +1,11 @@
 import { addCameraClip, isDrawn, isPlain, newProject, pruneMissing, SPEEDS, type Clip, type Overlay } from '../shared/project.ts'
+import { autoCount, clipClicks, remakeAutoZooms, RING_COLOR, RING_PICTURE } from '../shared/auto-zoom.ts'
 import { videoFormat, VIDEO_FORMATS } from '../shared/formats.ts'
 import type { DrawnPicture, EditorSource, VideoFormat } from '../shared/types.ts'
-import { Actions } from './editor/actions.ts'
+import { Actions, zoomLevel } from './editor/actions.ts'
 import { AskAi } from './editor/ask-ai.ts'
 import { loadBrandFonts } from './editor/brand.ts'
-import { frameFor, renderCardPicture, renderOverlayPicture } from './editor/draw.ts'
+import { frameFor, renderCardPicture, renderOverlayPicture, renderRingStrip } from './editor/draw.ts'
 import { initLayout } from './editor/layout.ts'
 import { Panels } from './editor/panels.ts'
 import { Player } from './editor/player.ts'
@@ -135,6 +136,8 @@ async function drawPictures(): Promise<DrawnPicture[]> {
     if (!c.card) continue
     out.push({ key: `card:${c.id}`, x: 0, y: 0, width, height, png: await renderCardPicture(c.card, f, width, height) })
   }
+  const clicks = store.project.clicks
+  if (clicks && store.project.clips.some((c) => clipClicks(store.project, c).length)) out.push({ key: RING_PICTURE, ...(await renderRingStrip(height, clicks.color)) })
   return out
 }
 
@@ -367,6 +370,12 @@ async function init(): Promise<void> {
     const added = addCameraClip(initial, { media: c.id, name: 'Face camera', duration: c.duration, width: c.width, height: c.height, hasAudio: c.hasAudio }, src.camera.offset, m.width / m.height)
     if (added) initial = added.project
   }
+  // a new recording: the zooms and rings for the clicks made in it (an edit that is opened again keeps what it had)
+  if (initial !== reopened && src.clicks.at.length) {
+    initial = { ...initial, clicks: { at: src.clicks.at, ring: src.clicks.ring, color: RING_COLOR } }
+    if (src.clicks.zoom) initial = remakeAutoZooms(initial, zoomLevel())
+  }
+  const made = initial === reopened ? 0 : autoCount(initial)
   store = new Store(initial, m, src.brand)
   store.cameraOffset = src.camera?.offset ?? 0
   if (src.camera) store.media.set(src.camera.info.id, src.camera.info)
@@ -401,6 +410,7 @@ async function init(): Promise<void> {
 
   actions = new Actions(store)
   actions.onNote = note
+  if (made) note(made === 1 ? 'It zooms in where you clicked. Change that under Zoom.' : `It zooms in where you clicked, ${made} times. Change that under Zoom.`)
 
   timeline = new Timeline(store, $('timeline'), {
     strip: (id) => api.strip(id, 60),

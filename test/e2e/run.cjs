@@ -14,6 +14,7 @@ const { aiSettingsSuite } = require('./ai-settings-suite.cjs')
 const { aiVideoSuite } = require('./ai-video-suite.cjs')
 const { aiLookSuite, lookPage, stripes, SECRET } = require('./ai-look-suite.cjs')
 const { aiShotSuite } = require('./ai-shot-suite.cjs')
+const { clicksSuite } = require('./clicks-suite.cjs')
 
 const ROOT = path.resolve(__dirname, '../..')
 const FFMPEG = require('ffmpeg-static')
@@ -405,7 +406,7 @@ async function record(app, main, label, { seconds, region, checkAffinity, pauses
     () => document.querySelector('#info')?.textContent || !document.querySelector('#stage-msg')?.hidden,
     null, { timeout: 120000 }
   )
-  const loadError = await editor.$eval('#stage-msg', (e) => (e.hidden ? '' : e.textContent))
+  const loadError = await editor.$eval('#stage-msg', (e) => (e.hidden || /^It zooms in where you clicked/.test(e.textContent) ? '' : e.textContent))
   const infoLine = await editor.textContent('#info')
   if (!check(`${label}: review window opened the recording`, !loadError && !!infoLine, loadError || infoLine)) {
     await shot(editor, `${label}-editor`)
@@ -573,6 +574,11 @@ async function save(app, editor, name) {
     ? { executablePath: path.resolve(target), args: flags }
     : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...flags] }
   log('launching', target ? path.resolve(target) : 'Electron from source', '| platform', process.platform)
+  // elsewhere than on Windows a file stands in for the mouse (see clicks-suite.cjs)
+  if (!isWin) {
+    process.env.SCREEN_SNAP_MOUSE = path.join(__dirname, 'pretend-mouse.cjs')
+    process.env.SCREEN_SNAP_MOUSE_FILE = path.join(userData, 'mouse.txt')
+  }
   const app = await electron.launch({ ...launch, timeout: 120000, env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1', ...(isWin ? { SCREEN_SNAP_UPDATE_FEED: feedUrl, SCREEN_SNAP_UPDATE_STALE_MS: '4000' } : {}), ...speechEnv } })
   const errors = []
   app.process().stderr.on('data', (d) => {
@@ -1110,6 +1116,8 @@ async function save(app, editor, name) {
     }
 
     // 2) The editor, used the way a person uses it: cut, comment, shapes, media, music, title card, brand, crop → save
+    if (only('clicks')) await clicksSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, finishSaved, waitForWindow, ff, FFMPEG })
+
     if (only('edit')) {
       const { editor } = await record(app, main, 'edit', { seconds: 6 })
       await editorSuite({
@@ -1271,7 +1279,7 @@ async function save(app, editor, name) {
       const stored = () => editor.evaluate((m) => window.__editor.store.project.transcripts?.[m]?.segments.map((x) => x.text) ?? null, media)
       await editor.click('#tool-transcript')
       await editor.waitForSelector('#tr-sources-section', { timeout: 10000 })
-      check('Transcript: the editor has a Transcript tool among its tools', (await editor.locator('.rail-btn').count()) === 9 && (await editor.locator('#tool-transcript').count()) === 1)
+      check('Transcript: the editor has a Transcript tool among its tools', (await editor.locator('.rail-btn').count()) === 10 && (await editor.locator('#tool-transcript').count()) === 1)
       const rows = await editor.evaluate(() => [...document.querySelectorAll('#tr-sources-section .src')].map((r) => r.dataset.media))
       check('Transcript: it lists every sound in the video that can have speech (the recording and the added sound)', rows.length >= 2 && rows.includes(media), rows.join(', '))
       await editor.waitForSelector(`#tr-src-${media} [data-act="transcribe"]:not([disabled])`, { timeout: 15000 })
