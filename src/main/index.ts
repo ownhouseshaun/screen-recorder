@@ -275,7 +275,8 @@ function createMainWindow(): void {
     if (!win.isVisible() && !panelHiddenForRecording) win.show()
   }
   win.once('ready-to-show', appear)
-  setTimeout(appear, 1500) // whatever goes wrong with drawing it: a click on the shortcut must open something
+  // Whatever goes wrong with drawing it, a click on the shortcut must open something. (Not sooner: before its first picture the window is white.)
+  setTimeout(appear, 6000)
   mainWindow.on('focus', () => updater.checkIfStale())
   mainWindow.on('close', (e) => {
     if (!quitting && recorder.getStatus().state !== 'idle') {

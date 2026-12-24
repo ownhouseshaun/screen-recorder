@@ -2,6 +2,7 @@
 // milliseconds) and for every process that starts, until the stop file appears. Compiled by everyday.cjs; it has no window itself.
 //   window-watch.exe <log file> <stop file>
 //   window-watch.exe terminal      starts a console program the wrong way, so that its terminal is seen (to prove the watcher works)
+//   window-watch.exe gap <program> <log file> <stop file>      notes when the program's file is not there, and when something small stands in for it
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -66,6 +67,17 @@ static class WindowWatch {
   }
 
   static int Main(string[] a) {
+    if (a[0] == "gap") {
+      string was = "";
+      using (var w = new StreamWriter(a[2])) while (!File.Exists(a[3])) {
+        var f = new FileInfo(a[1]);
+        string now;
+        try { now = !f.Exists ? "missing" : f.Length < 5000000 ? "stand-in" : "there"; } catch { now = "missing"; }
+        if (now != was) { w.WriteLine(Now() + "\t" + now); w.Flush(); was = now; }
+        Thread.Sleep(2);
+      }
+      return 0;
+    }
     if (a[0] == "terminal") {
       var info = new ProcessStartInfo("where.exe", "where.exe");
       info.UseShellExecute = false;

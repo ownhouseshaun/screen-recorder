@@ -11,15 +11,25 @@
 //       installer fails it says so and opens the version that was there. Exit code 0 = updated, 1 = not, 2 = another one is at work.
 //       In the work folder: "lock" is held while the program files are being replaced (a copy of the app that is started meanwhile sees
 //       it, leaves a file called "open-after" and closes again), and "update.log" says what happened.
+//
+//   "Screen Snap.exe" (a copy of this program under the app's own name)
+//       For some seconds of every update the installer has taken the old program away and not put the new one there yet. Windows then
+//       calls the shortcut broken and offers to delete it. So a copy of this helper stands in for the app during that time: when it is
+//       clicked, it asks the update to open the app when it is done. If the computer went off half way, it finishes the update.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+
+[assembly: AssemblyTitle("Screen Snap")]
+[assembly: AssemblyProduct("Screen Snap")]
+[assembly: AssemblyVersion("0.0.0.0")]
 
 static class Program {
   [STAThread]
@@ -27,6 +37,8 @@ static class Program {
     try {
       if (args.Length > 0 && args[0] == "displays") { Console.Out.Write(Displays.List()); return 0; }
       if (args.Length > 0 && args[0] == "update") return new Update(args).Run();
+      string self = Process.GetCurrentProcess().MainModule.FileName;
+      if (!string.Equals(Path.GetFileName(self), "snap-helper.exe", StringComparison.OrdinalIgnoreCase)) return StandIn.Clicked();
     } catch (Exception e) { try { Console.Error.Write(e.ToString()); } catch { } }
     return 1;
   }
@@ -85,6 +97,41 @@ static class Displays {
   }
 }
 
+// ---------- the stand-in ----------
+
+static class StandIn {
+  /** What an update is busy with, in the work folder: installer, app, version. It is there from the beginning to the end of an update. */
+  public const string Job = "job.txt";
+
+  public static bool Is(string file) {
+    try { return new FileInfo(file).Length < 5000000 && FileVersionInfo.GetVersionInfo(file).OriginalFilename == "snap-helper.exe"; } catch { return false; }
+  }
+
+  public static int Clicked() {
+    string work = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Screen Snap", "updating");
+    string gate = Path.Combine(work, "lock");
+    bool busy = false;
+    if (File.Exists(gate)) {
+      try { new FileStream(gate, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose(); } catch { busy = true; }
+    }
+    if (busy) { File.WriteAllText(Path.Combine(work, "open-after"), ""); return 0; }
+    // no update at work, and still this is here instead of the app: the update was cut off
+    string job = Path.Combine(work, Job), helper = Path.Combine(work, "snap-helper.exe");
+    if (File.Exists(job) && File.Exists(helper)) {
+      string[] j = File.ReadAllLines(job);
+      if (j.Length >= 3 && File.Exists(j[0])) {
+        ProcessStartInfo info = new ProcessStartInfo(helper, "update --installer \"" + j[0] + "\" --app \"" + j[1] + "\" --pid 0 --version " + j[2] + " --work \"" + work + "\" --open 1");
+        info.UseShellExecute = false;
+        info.WorkingDirectory = work;
+        Process.Start(info).Dispose();
+        return 0;
+      }
+    }
+    MessageBox.Show("An update was cut off before it was finished. Please install Screen Snap again; your recordings and settings are kept.", "Screen Snap", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    return 1;
+  }
+}
+
 // ---------- update ----------
 
 class Update {
@@ -122,6 +169,7 @@ class Update {
     catch (IOException) { Note("another update is at work already"); return 2; }
     try { File.Delete(OpenAfter); } catch { }
     Note("start: to " + version + ", open afterwards: " + open);
+    try { File.WriteAllLines(JobFile, new string[] { installer, app, version }); } catch { }
 
     Application.EnableVisualStyles();
     notice = new Notice(Title, app, open);
@@ -140,6 +188,7 @@ class Update {
   }
 
   string OpenAfter { get { return Path.Combine(work, "open-after"); } }
+  string JobFile { get { return Path.Combine(work, StandIn.Job); } }
   void Release() { if (held != null) { held.Dispose(); held = null; } }
 
   void Work() {
@@ -161,8 +210,10 @@ class Update {
     }
     result = good ? 0 : 1;
     bool wanted = open || File.Exists(OpenAfter);
-    try { File.Delete(OpenAfter); } catch { }
+    try { File.Delete(JobFile); } catch { }
     Release(); // from here on the app may start
+    if (!wanted) { Thread.Sleep(400); wanted = File.Exists(OpenAfter); } // someone clicked at the very last moment
+    try { File.Delete(OpenAfter); } catch { }
     if (!good) notice.Say(File.Exists(app) ? "The update didn’t go through, so nothing was changed. Screen Snap will try again later." : "The update didn’t go through. Please install Screen Snap again.");
     if (File.Exists(app) && wanted) OpenApp();
     if (!good) Thread.Sleep(6000); // long enough to read it
@@ -195,6 +246,46 @@ class Update {
 
   const int TimedOut = -999;
   int Install(string args, int seconds) {
+    ManualResetEvent stop = new ManualResetEvent(false);
+    Thread keeper = new Thread(() => Keep(stop));
+    keeper.IsBackground = true;
+    keeper.Priority = ThreadPriority.AboveNormal;
+    keeper.Start();
+    try { return RunInstaller(args, seconds); }
+    finally {
+      stop.Set();
+      keeper.Join(5000);
+      for (int i = 0; i < 20 && StandIn.Is(app); i++) { try { File.Delete(app); } catch { Thread.Sleep(100); } }
+    }
+  }
+
+  /**
+   * Puts the stand-in where the app belongs for as long as the installer has nothing there. Only when every old file is gone: before that the
+   * installer may still change its mind and put the old files back, and then nothing may be in their way.
+   */
+  void Keep(ManualResetEvent stop) {
+    string dir = Path.GetDirectoryName(app), spare = Path.Combine(work, "stand-in.exe"), self = Process.GetCurrentProcess().MainModule.FileName;
+    int times = 0;
+    try { File.Copy(self, spare, true); } catch (Exception e) { Note("no stand-in: " + e.Message); return; }
+    while (!stop.WaitOne(10)) {
+      try {
+        if (File.Exists(app) || !Empty(dir)) continue;
+        Directory.CreateDirectory(dir);
+        File.Move(spare, app); // in one go, and never over the real one
+        if (times++ == 0) Note("the old version is gone: the stand-in is in its place");
+      } catch { }
+      try { if (!File.Exists(spare)) File.Copy(self, spare, true); } catch { }
+    }
+    try { File.Delete(spare); } catch { }
+  }
+
+  static bool Empty(string dir) {
+    if (!Directory.Exists(dir)) return true;
+    foreach (string f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)) return false;
+    return true;
+  }
+
+  int RunInstaller(string args, int seconds) {
     try {
       ProcessStartInfo info = new ProcessStartInfo(installer, args);
       info.UseShellExecute = false;

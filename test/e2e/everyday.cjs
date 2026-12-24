@@ -25,6 +25,7 @@ const OLD = /Setup-(\d+\.\d+\.\d+)\.exe$/.exec(SETUP)[1]
 const NEW = /version:\s*(\S+)/.exec(fs.readFileSync(path.join(NEWER, 'latest.yml'), 'utf8'))[1]
 const DIR = 'C:\\Snap Everyday Test' // with spaces, like a real folder
 const EXE = path.join(DIR, 'Screen Snap.exe')
+const SHORTCUT = path.join(process.env.USERPROFILE, 'Desktop', 'Screen Snap.lnk')
 const DATA = path.join(process.env.APPDATA, 'Screen Snap')
 const PENDING = path.join(DATA, 'pending')
 const FFMPEG = require('ffmpeg-static')
@@ -312,6 +313,50 @@ async function part(name, fn) {
     const back = await until(() => shown(t + 500, 'Review recording')[0], 15000)
     check('With a video open: the video opens again after the update', !!back)
     check('With a video open: the last thing typed was kept', fs.readdirSync(PENDING).some((f) => /\.project\.json$/.test(f) && fs.readFileSync(path.join(PENDING, f), 'utf8').includes('Edited before the update')))
+    await kill()
+  })
+
+  // Every update has a few seconds in which the program itself is not there. Windows then calls the shortcut broken and offers to delete it.
+  await part('Clicking the shortcut all through an update', async () => {
+    await install()
+    const { main } = await launchReady()
+    check('The shortcut: there is one on the desktop', fs.existsSync(SHORTCUT), SHORTCUT)
+    const gapLog = path.join(RESULTS, 'gap.log')
+    const gapStop = path.join(RESULTS, 'gap-stop')
+    spawn(path.join(RESULTS, 'window-watch.exe'), ['gap', EXE, gapLog, gapStop], { stdio: 'ignore' })
+    const t = Date.now()
+    await main.click('#update-action', { noWaitAfter: true }).catch(() => {})
+    let clicks = 0
+    while (Date.now() - t < 90000 && !(shown(t + 500, 'Screen Snap').length && freshVersionOr('') === NEW)) {
+      spawn('explorer.exe', [SHORTCUT], { stdio: 'ignore' })
+      clicks++
+      await sleep(400)
+    }
+    await restarted(t, 'The shortcut')
+    await sleep(3000)
+    fs.writeFileSync(gapStop, '')
+    const states = fs.readFileSync(gapLog, 'utf8').trim().split(/\r?\n/).map((l) => l.split('\t'))
+    const gaps = states.map(([at, what], i) => ({ what, ms: (states[i + 1] ? +states[i + 1][0] : Date.now()) - at })).filter((g) => g.what !== 'there')
+    log(`clicked ${clicks} times; the program: ${gaps.map((g) => `${g.what} ${g.ms} ms`).join(', ')}`)
+    check('The shortcut: always has something to open (never more than a quarter of a second without)', !gaps.some((g) => g.what === 'missing' && g.ms > 250), gaps.map((g) => `${g.what} ${g.ms} ms`).join(', '))
+    check('The shortcut: is still there afterwards', fs.existsSync(SHORTCUT))
+    const up = shown(t + 500, 'Screen Snap').filter((e) => !hidden(e))
+    check('The shortcut: the app is open once', up.length === 1, `${up.length} windows`)
+    await kill()
+  })
+
+  if (fs.existsSync(path.join(DIR, 'resources', 'bin', 'snap-helper.exe'))) await part('The computer goes off in the middle of an update', async () => {
+    await install()
+    const { main } = await launchReady()
+    await main.click('#update-action', { noWaitAfter: true }).catch(() => {})
+    const standIn = await until(() => fs.statSync(EXE).size < 5000000, 60000, 20)
+    spawnSync('taskkill', ['/F', '/IM', 'snap-helper.exe'], { windowsHide: true })
+    for (const p of spawnSync('tasklist', ['/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true }).stdout.match(/"[^"]*Setup[^"]*\.exe"/gi) || []) spawnSync('taskkill', ['/F', '/IM', p.replace(/"/g, '')], { windowsHide: true })
+    await sleep(1500)
+    check('Cut off in the middle: that is a moment without the program', standIn && fs.statSync(EXE).size < 5000000)
+    const t = Date.now()
+    spawn('explorer.exe', [SHORTCUT], { stdio: 'ignore' })
+    await restarted(t, 'Cut off in the middle, then the shortcut')
     await kill()
   })
 
