@@ -58,6 +58,7 @@ jobs:
 
       - run: npm run build
       - name: Package
+        shell: bash
         run: npx electron-builder --win dir --publish never -c.extraMetadata.version=1.9.0 -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
       # Windows' own media stack (used by Media Player and Photos) must be present to test playback.
       - name: Make sure Windows Media Foundation is installed
