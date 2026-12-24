@@ -7,6 +7,8 @@ function Win($title, $color, $x, $y, $w, $h) {
   $f.Text = $title; $f.BackColor = $color; $f.StartPosition = 'Manual'; $f.Bounds = New-Object System.Drawing.Rectangle $x, $y, $w, $h
   $f.Show(); $f
 }
+# (this program was started hidden, and Windows then hides the first window it shows, whatever it asks for: so the first one is not one that counts)
+(Win 'Snap test, first' 'Gray' 0 0 100 100).Close()
 $back = Win 'Snap test, behind' 'Red' 60 60 640 460
 $front = Win 'Snap test, in front' 'Lime' 380 260 560 420
 # above everything else that is open (a console, on the test computers), but not kept there: the app has to bring one to the front itself
