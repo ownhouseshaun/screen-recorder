@@ -86,6 +86,7 @@ const click = () => {
 }
 const kill = async () => {
   spawnSync('taskkill', ['/F', '/T', '/IM', 'Screen Snap.exe'], { windowsHide: true })
+  spawnSync('taskkill', ['/F', '/IM', 'snap-helper.exe'], { windowsHide: true })
   await sleep(1200)
 }
 const version = () => JSON.parse(require('@electron/asar').extractFile(path.join(DIR, 'resources', 'app.asar'), 'package.json').toString()).version
@@ -143,6 +144,9 @@ async function restarted(since, tag, { window = true } = {}) {
   }
   check(`${tag}: no error message on the way`, !dialogs(since).length, dialogs(since).map((d) => `${d.exe}: ${d.title}`).join(', '))
 }
+
+process.on('unhandledRejection', (e) => log('a promise failed on the side:', String(e && e.message).slice(0, 200)))
+process.on('uncaughtException', (e) => log('an error on the side:', String(e && e.message).slice(0, 200)))
 
 async function part(name, fn) {
   log(`--- ${name} ---`)
@@ -349,11 +353,12 @@ async function part(name, fn) {
     await install()
     const { main } = await launchReady()
     await main.click('#update-action', { noWaitAfter: true }).catch(() => {})
-    const standIn = await until(() => fs.statSync(EXE).size < 5000000, 60000, 20)
+    // the moment in which the old version is gone and the new one not there yet
+    const standIn = await until(() => fs.statSync(EXE).size < 5000000 && !fs.existsSync(path.join(DIR, 'resources', 'app.asar')), 60000, 20)
     spawnSync('taskkill', ['/F', '/IM', 'snap-helper.exe'], { windowsHide: true })
     for (const p of spawnSync('tasklist', ['/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true }).stdout.match(/"[^"]*Setup[^"]*\.exe"/gi) || []) spawnSync('taskkill', ['/F', '/IM', p.replace(/"/g, '')], { windowsHide: true })
     await sleep(1500)
-    check('Cut off in the middle: that is a moment without the program', standIn && fs.statSync(EXE).size < 5000000)
+    check('Cut off in the middle: that is a moment without the program', standIn && fs.statSync(EXE).size < 5000000, fs.readdirSync(DIR).join(', '))
     const t = Date.now()
     spawn('explorer.exe', [SHORTCUT], { stdio: 'ignore' })
     await restarted(t, 'Cut off in the middle, then the shortcut')
@@ -397,6 +402,7 @@ async function part(name, fn) {
     const broken = await run(path.join(process.env.SystemRoot, 'System32', 'where.exe'), 20)
     check('An installer that fails: it says so, the version you had opens again, and the window goes away', broken.code === 1 && broken.opened, JSON.stringify(broken))
     const hung = await run(hangingProgram(), 5)
+    check('After that the version you had is whole', freshVersion() === NEW && fs.statSync(EXE).size > 50000000)
     check('An installer that hangs: it is stopped, the version you had opens again, and the window goes away', hung.code === 1 && hung.opened, JSON.stringify(hung))
   })
 

@@ -14,7 +14,7 @@
 //
 //   "Screen Snap.exe" (a copy of this program under the app's own name)
 //       For some seconds of every update the installer has taken the old program away and not put the new one there yet. Windows then
-//       calls the shortcut broken and offers to delete it. So a copy of this helper stands in for the app during that time: when it is
+//       calls the shortcut broken and offers to delete it. So a copy of this helper stands in for the app during the update: when it is
 //       clicked, it asks the update to open the app when it is done. If the computer went off half way, it finishes the update.
 using System;
 using System.Collections.Generic;
@@ -192,20 +192,24 @@ class Update {
   void Release() { if (held != null) { held.Dispose(); held = null; } }
 
   void Work() {
+    bool cutOff = StandIn.Is(app); // an earlier update that never got to its end
     WaitForExit();
+    bool held = !cutOff && Hold();
     bool good = false;
     for (int attempt = 1; attempt <= 2 && !good; attempt++) {
       if (attempt > 1) Thread.Sleep(1500);
-      int code = Install("--updated /S", limit);
+      int code = Install("--updated /S" + (cutOff || attempt > 1 ? Where() : ""), limit);
       good = Installed();
       Note("installer, try " + attempt + ": exit " + code + ", version now " + VersionNow());
       if (code == TimedOut) break;
     }
+    if (good) { try { File.Delete(Held); } catch { } }
+    else if (File.Exists(Held) && (held || cutOff)) GiveBack();
     // half way is the one state that must not be left behind: without the program the shortcut opens nothing
     if (!good && !File.Exists(app)) {
       Note("the program is missing: running the installer with its own window");
       notice.Say("Please finish the installation in the window that opens.");
-      Install("--updated", 900);
+      Install("--updated" + Where(), 900);
       good = Installed();
     }
     result = good ? 0 : 1;
@@ -217,6 +221,53 @@ class Update {
     if (!good) notice.Say(File.Exists(app) ? "The update didn’t go through, so nothing was changed. Screen Snap will try again later." : "The update didn’t go through. Please install Screen Snap again.");
     if (File.Exists(app) && wanted) OpenApp();
     if (!good) Thread.Sleep(6000); // long enough to read it
+  }
+
+  string Held { get { return Path.Combine(work, "app.exe"); } }
+
+  /**
+   * Takes the program itself out of the way and puts the stand-in in its place, before the installer begins. From then on a click can't start
+   * the old version in the middle of it all, and if the installer fails the program is put back.
+   */
+  bool Hold() {
+    string dir = Path.GetDirectoryName(app), spare = Path.Combine(dir, "stand-in.tmp");
+    try {
+      File.Copy(Process.GetCurrentProcess().MainModule.FileName, spare, true);
+      File.Delete(Held);
+      File.Move(app, Held);
+    } catch (Exception e) { // (a folder this program may not write in: the installer asks for permission itself)
+      Note("the app stays where it is: " + e.Message);
+      try { File.Delete(spare); } catch { }
+      return false;
+    }
+    try { File.Move(spare, app); } catch (Exception e) { Note("no stand-in yet: " + e.Message); }
+    Note("the stand-in is in place");
+    return true;
+  }
+
+  /** The installer failed. If the rest of the old version is still there, its program goes back where it was. */
+  void GiveBack() {
+    string dir = Path.GetDirectoryName(app);
+    if (!File.Exists(Path.Combine(dir, "resources", "app.asar"))) { Note("the old version is not whole any more"); return; }
+    for (int i = 0; i < 30; i++) {
+      try {
+        if (StandIn.Is(app)) File.Delete(app);
+        if (!File.Exists(app)) File.Move(Held, app);
+        Note("the old version is back");
+        return;
+      } catch (Exception e) { if (i == 29) Note("could not put the old version back: " + e.Message); Thread.Sleep(200); }
+    }
+  }
+
+  /** The folder the app was in. Needed when the old version's entry in Windows is gone already, because the installer reads the folder there. */
+  string Where() {
+    string dir = Path.GetDirectoryName(app);
+    bool everyone = false;
+    foreach (Environment.SpecialFolder f in new Environment.SpecialFolder[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }) {
+      string p = Environment.GetFolderPath(f);
+      if (p != "" && dir.StartsWith(p + "\\", StringComparison.OrdinalIgnoreCase)) everyone = true;
+    }
+    return (everyone ? " /allusers" : " /currentuser") + " /D=" + dir; // (/D has to come last, and has no quotes)
   }
 
   /** The app was told to close; if it hasn't after a while it is closed for it (everything is saved before it asks for the update). */
@@ -260,8 +311,9 @@ class Update {
   }
 
   /**
-   * Puts the stand-in where the app belongs for as long as the installer has nothing there. Only when every old file is gone: before that the
-   * installer may still change its mind and put the old files back, and then nothing may be in their way.
+   * Puts the stand-in back whenever the installer has taken it away and has nothing there yet. Only when every old file is gone: before that
+   * the installer may still change its mind and put the old files back, and then nothing may be in their way. (When Hold has put the
+   * program itself in a safe place, there is nothing to be in the way of.)
    */
   void Keep(ManualResetEvent stop) {
     string dir = Path.GetDirectoryName(app), spare = Path.Combine(work, "stand-in.exe"), self = Process.GetCurrentProcess().MainModule.FileName;
@@ -269,7 +321,7 @@ class Update {
     try { File.Copy(self, spare, true); } catch (Exception e) { Note("no stand-in: " + e.Message); return; }
     while (!stop.WaitOne(10)) {
       try {
-        if (File.Exists(app) || !Empty(dir)) continue;
+        if (File.Exists(app) || !(File.Exists(Held) || Empty(dir))) continue;
         Directory.CreateDirectory(dir);
         File.Move(spare, app); // in one go, and never over the real one
         if (times++ == 0) Note("the old version is gone: the stand-in is in its place");
@@ -289,6 +341,7 @@ class Update {
     try {
       ProcessStartInfo info = new ProcessStartInfo(installer, args);
       info.UseShellExecute = false;
+      info.EnvironmentVariables["SCREEN_SNAP_UPDATING"] = "1"; // see installer.nsh
       info.CreateNoWindow = true; // the installer has no console, but whatever is run here: never a terminal
       using (Process p = Process.Start(info)) {
         if (p.WaitForExit(seconds * 1000)) return p.ExitCode;

@@ -35,6 +35,7 @@ win:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+  include: native/win/installer.nsh
   # No spaces in file names: the update feed refers to files by name, and GitHub rewrites spaces to dots.
   artifactName: Screen-Snap-Setup-${version}.${ext}
 portable:
