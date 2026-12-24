@@ -106,6 +106,8 @@ async function aiLookSuite({ app, main, editor, check, shot, sleep, info, save, 
     const seenAt = pics.map((data) => Math.round(stripesAtSize(ffmpeg, data, SECRET)))
     check('AI looking: the address is in that picture and not in the one before', !!c && seenAt[c[0] - 1] > 60 && seenAt[c[0] - 2] < 25, seenAt.join(','))
     check('AI looking: two places hidden for the same reason are one line with one tick', (await editor.locator('.plan-step').count()) === 1 && /Hide 2 × email address/.test(await text('.plan-step')), await text('.plan-step'))
+    const gaps = caps.slice(1).map((x, k) => Number((caps[k][4] - x[3]).toFixed(1)))
+    check('AI looking: the times are exact: one picture stops where the next begins, not half a second around it', gaps.every((g) => g >= 0 && g <= 0.3), gaps.join(','))
     check('AI looking: it says to check the video before sharing it', /miss something private/.test(await text('#ai-plan')))
     await editor.click('.plan-step [id^=ai-see]')
     await sleep(500)
@@ -207,6 +209,29 @@ async function aiLookSuite({ app, main, editor, check, shot, sleep, info, save, 
     })
     check('AI looking: in the shortest window Ask is in view, with the line that says pictures are sent', fit.ask && fit.tick && fit.wide <= 1 && !fit.cut, JSON.stringify(fit))
     await shot(editor, 'ai-look-shortest')
+    // a full-screen window on a laptop whose text is set to 150%, with a plan of several steps
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('editor.html')).setContentSize(1024, 690))
+    await store(() => window.__editor.store.edit((p) => ({ ...p, speed: 1.25 })))
+    await sleep(700)
+    await editor.click('#ai-ask')
+    await done()
+    const steps = () => editor.evaluate(() => {
+      const d = document.getElementById('drawer').getBoundingClientRect(), foot = document.querySelector('.plan-foot').getBoundingClientRect()
+      return { whole: [...document.querySelectorAll('.plan-step')].filter((s) => { const r = s.getBoundingClientRect(); return r.top >= d.top - 1 && r.bottom <= foot.top + 1 }).length, foot: foot.bottom <= d.bottom + 1, room: Math.round(foot.top - d.top) }
+    })
+    const see = await steps()
+    check('AI looking: in a smallish window the steps are in view above Apply', see.whole >= Math.min(3, Math.floor(see.room / 45)) && see.whole >= 1 && see.foot, JSON.stringify(see))
+    await editor.click('.drawer-close')
+    const away = await store(() => window.__editor.store.marks.length)
+    await editor.click('#tool-ai')
+    check('AI looking: closing the panel puts the preview away, and opening it brings the same plan back', away === 0 && (await store(() => window.__editor.store.marks.length)) > 0 && (await editor.isVisible('#ai-apply')), String(away))
+    await sleep(200)
+    const reopened = await steps()
+    check('AI looking: the steps are in view when the panel is opened again', reopened.whole >= see.whole && reopened.foot, JSON.stringify(reopened))
+    check('AI looking: the length says that it counts the speed', /at 1\.25× speed/.test(await text('#ai-length')), await text('#ai-length'))
+    await shot(editor, 'ai-look-steps')
+    await editor.click('#ai-skip')
+    await store(() => window.__editor.store.edit((p) => ({ ...p, speed: 1 })))
     await app.evaluate(({ BrowserWindow }, b) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('editor.html')).setBounds(b), size)
 
     // ---- the saved video, frame by frame ----

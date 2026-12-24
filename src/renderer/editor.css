@@ -608,6 +608,34 @@ kbd {
   color: var(--muted);
 }
 
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.drawer-close {
+  flex: none;
+  width: 22px;
+  height: 20px;
+  margin: -3px -3px -3px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.drawer-close:hover,
+.drawer-close:focus-visible {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
 .drawer-sub {
   margin: 8px 0 0;
   font-size: 11px;
@@ -2213,6 +2241,12 @@ button.accent {
 }
 
 .ask-row .primary,
+.ask.answered textarea {
+  height: 36px !important;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .ask-row .ghost {
   padding: 5px 12px;
   font-size: 12px;

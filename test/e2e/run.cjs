@@ -1173,7 +1173,7 @@ async function save(app, editor, name) {
       const pend = () => fs.readdirSync(path.join(userData, 'pending'))
       const { editor } = await record(app, main, 'projects', { seconds: 4 })
       // an edit worth coming back to: a comment, a colour look, and a name
-      await editor.click('#tool-comments')
+      // (the panel starts on Comments; clicking a tool that is open would close it)
       await editor.click('#add-comment')
       await editor.fill('#prop-text', 'Come back to this')
       const clipId = await editor.evaluate(() => window.__editor.store.project.clips[0].id)

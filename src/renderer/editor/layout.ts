@@ -1,3 +1,5 @@
+import type { Store } from './store.ts'
+
 /** The bars that let the person drag to give the picture, the timeline or the side panels more room. */
 
 const KEY = 'screen-snap-editor-layout'
@@ -54,7 +56,7 @@ function drag(grip: HTMLElement, onMove: (e: PointerEvent, start: { x: number; y
   })
 }
 
-export function initLayout(onChange: () => void): () => void {
+export function initLayout(onChange: () => void, store: Store): () => void {
   let refit: () => void = () => undefined
   const root = document.querySelector<HTMLElement>('.editor')!
   const work = document.querySelector<HTMLElement>('.work')!
@@ -88,7 +90,15 @@ export function initLayout(onChange: () => void): () => void {
   }
   if (saved.drawer) set('--drawer-w', saved.drawer)
   if (saved.props) set('--props-w', saved.props)
-  work.classList.toggle('no-drawer', !!saved.noDrawer)
+  store.on((what) => {
+    const closed = !store.drawerOpen
+    if (what !== 'tool' || closed === work.classList.contains('no-drawer')) return
+    work.classList.toggle('no-drawer', closed)
+    saved.noDrawer = closed
+    save(saved)
+    onChange()
+  })
+  if (saved.noDrawer) store.setDrawer(false)
 
   // picture ↔ timeline
   const gt = document.getElementById('grip-timeline')!
@@ -121,8 +131,7 @@ export function initLayout(onChange: () => void): () => void {
     gd,
     (e, s) => {
       const w = clamp(d0 + (e.clientX - s.x), 200, 520)
-      work.classList.remove('no-drawer')
-      saved.noDrawer = false
+      store.setDrawer(true)
       set('--drawer-w', w)
       saved.drawer = w
       onChange()
@@ -131,10 +140,7 @@ export function initLayout(onChange: () => void): () => void {
     () => (d0 = document.getElementById('drawer')!.getBoundingClientRect().width || 228)
   )
   gd.addEventListener('dblclick', () => {
-    work.classList.toggle('no-drawer')
-    saved.noDrawer = work.classList.contains('no-drawer')
-    save(saved)
-    onChange()
+    store.setDrawer(!store.drawerOpen)
   })
 
   // right panel

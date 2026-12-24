@@ -436,7 +436,7 @@ async function init(): Promise<void> {
   })
   window.addEventListener('resize', layoutFrame)
   new ResizeObserver(layoutFrame).observe(stage)
-  const refitTimeline = initLayout(layoutFrame)
+  const refitTimeline = initLayout(layoutFrame, store)
   store.on((what) => {
     if (what === 'project') requestAnimationFrame(refitTimeline)
   })

@@ -2,12 +2,13 @@ import {
   applyVideoPlan, clockText, cutsEverything, doable, finishedLength, groupVideo, isMarking, lengthAfter, mergeSpans, OTHER_PICTURE, pictureTokens, resolveVideoPlan, sentSize,
   type ApplyContext, type Plan, type PlanStep, type VideoAction, type VideoContext
 } from '../../shared/ai.ts'
-import { chooseLooks, filesToWatch, hiddenAt, type Sample } from '../../shared/ai-look.ts'
+import { chooseLooks, edgesOf, filesToWatch, hiddenAt, tighten, type Sample } from '../../shared/ai-look.ts'
 import { buildVideoDigest, JOBS, lookCaption, needsEyes, videoSystem, videoUserText } from '../../shared/ai-prompt.ts'
 import { centsText, costCents, estimateTokens } from '../../shared/ai-providers.ts'
 import type { AiAnswer, AiStatus, AiVideoAsk } from '../../shared/api.ts'
 import { isFloating, totalDuration, type Project } from '../../shared/project.ts'
 import { button, h } from './dom.ts'
+import { drawerHead } from './panels.ts'
 import type { PlanMark, Store } from './store.ts'
 
 const api = window.editor
@@ -28,6 +29,7 @@ export class AskAi {
   readonly root: HTMLElement
   private status: AiStatus | null = null
   private readonly input = h('textarea', { id: 'ai-request', rows: 3, maxlength: 1000, spellcheck: 'true', placeholder: 'For example: cut the long pauses and add a title that says “Quarterly demo”', 'aria-label': 'What should be changed?' })
+  private readonly head: HTMLElement
   private readonly top = h('div', { class: 'ask-part' })
   private readonly asking = h('div', { class: 'ask-row' })
   private readonly examples = h('div', { class: 'wide-list', id: 'ai-examples', hidden: true })
@@ -60,6 +62,7 @@ export class AskAi {
     private readonly hint: HTMLElement,
     private readonly reveal: (t: number) => void
   ) {
+    this.head = drawerHead('Ask AI', store)
     this.root = h('div', { class: 'ask', id: 'ask-ai' }, this.top, this.jobs, this.input, this.asking, this.look, this.examples, this.out, this.foot)
     this.input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -68,13 +71,19 @@ export class AskAi {
       }
     })
     this.input.addEventListener('input', () => this.renderAsking())
+    // while there is a plan the question is folded up; it opens again to change it, and stays open (or the buttons would move while being clicked)
+    this.input.addEventListener('focus', () => this.root.classList.remove('answered'))
     this.lookTick.addEventListener('change', () => {
       localStorage.setItem(LOOK_KEY, this.lookTick.checked ? 'yes' : 'no')
       this.renderAsking()
     })
     api.onAiChanged(() => void this.refresh())
     store.on((what) => {
-      if (what === 'tool' && store.tool === 'ai') void this.refresh()
+      if (what === 'tool' && store.tool === 'ai' && store.drawerOpen) {
+        void this.refresh()
+        // opened again with a plan waiting: back to its steps
+        if (this.plan) requestAnimationFrame(() => this.bringUp())
+      }
       if (what === 'project' || what === 'tool') this.render()
       if (what === 'play' || what === 'media' || what === 'playhead') this.renderGhost()
     })
@@ -133,6 +142,20 @@ export class AskAi {
     const size = sentSize(out.width, out.height, OTHER_PICTURE)
     const { looks, missed } = chooseLooks(project, samples, MOST[this.status?.provider ?? 'custom'])
     const got: Array<Uint8Array | null> = new Array(looks.length).fill(null)
+    // what is hidden already is painted black in the pictures by the longer times, to be sure
+    const hide = looks.map((l) => hiddenAt(project, l))
+    const edges = edgesOf(looks)
+    let edge = 0
+    const measure = async (): Promise<void> => {
+      while (edge < edges.length && turn === this.turn) {
+        const { index, clip, from, to } = edges[edge++]
+        const recording = clip.kind === 'recording'
+        const found = await api.lookEdge({ media: recording ? 'recording' : clip.media, crop: recording ? project.crop : null, from, to })
+        if (found) tighten(looks, index, found)
+      }
+    }
+    await Promise.all([measure(), measure(), measure()])
+    if (turn !== this.turn) return null
     let next = 0
     let done = 0
     const work = async (): Promise<void> => {
@@ -140,7 +163,7 @@ export class AskAi {
         const i = next++
         const l = looks[i]
         const recording = l.clip.kind === 'recording'
-        got[i] = await api.lookPicture({ media: recording ? 'recording' : l.clip.media, still: l.clip.kind === 'image', time: l.source, crop: recording ? project.crop : null, ...size, hide: hiddenAt(project, l) })
+        got[i] = await api.lookPicture({ media: recording ? 'recording' : l.clip.media, still: l.clip.kind === 'image', time: l.source, crop: recording ? project.crop : null, ...size, hide: hide[i] })
         done++
         if (turn === this.turn) this.say(`Taking pictures: ${done} of ${looks.length}`)
       }
@@ -194,6 +217,7 @@ export class AskAi {
       if (missed) this.plan.notes.push(`The screen changes so often that ${missed} short moment${missed === 1 ? ' was' : 's were'} not looked at. Watch those parts yourself.`)
       this.base = project
       this.cost = centsText(paid)
+      this.root.classList.add('answered')
       const can = doable(this.plan)
       this.chosen = new Set(can.map((s) => s.id))
       this.focus = can.find((s) => s.action.op === 'title' || s.action.op === 'comment')?.id ?? ''
@@ -211,10 +235,14 @@ export class AskAi {
     const foot = this.out.querySelector('.plan-foot')?.getBoundingClientRect().height ?? 0
     const from = (panel.clientHeight - foot < 110 && this.out.querySelector('.plan-step')) || this.out
     const act = document.getElementById('ai-apply') ?? document.getElementById('ai-skip') ?? this.out
-    if (act.getBoundingClientRect().bottom > edge.bottom) panel.scrollTop += from.getBoundingClientRect().top - edge.top - 4
+    // Apply sticks to the bottom, so it is always in view; the steps above it may still be behind it
+    const last = [...this.out.querySelectorAll('.plan-step')].pop()
+    const hidden = !!last && last.getBoundingClientRect().bottom > edge.bottom - foot
+    if (hidden || act.getBoundingClientRect().bottom > edge.bottom) panel.scrollTop += from.getBoundingClientRect().top - edge.top - 4
   }
 
   private forget(): void {
+    this.root.classList.remove('answered')
     this.plan = null
     this.seen = undefined
     this.base = null
@@ -261,7 +289,7 @@ export class AskAi {
   private renderTop(): void {
     const st = this.status
     const tip = (t: string): HTMLElement => h('p', { class: 'tip', text: t })
-    const kids: HTMLElement[] = [h('h2', { class: 'drawer-title', text: 'Ask AI' })]
+    const kids: HTMLElement[] = [this.head]
     if (!st) kids.push(tip('Checking…'))
     else if (!st.enabled) {
       kids.push(
@@ -353,8 +381,9 @@ export class AskAi {
     const n = groups.filter((g) => this.chosen.has(g.steps[0].id)).length
     const card = h('div', { class: 'ask-card plan', id: 'ai-plan' },
       h('div', { class: 'plan-head' }, h('b', { text: 'Plan' }), h('span', { class: 'muted', text: `${groups.length} step${groups.length === 1 ? '' : 's'}` })))
-    if (plan.summary) card.append(h('p', { class: 'tip', id: 'ai-summary', text: plan.summary }))
+    // the steps come first: they are what is being agreed to
     for (const g of groups) card.append(this.stepRow(g.steps, g.title, fresh))
+    if (plan.summary) card.append(h('p', { class: 'tip', id: 'ai-summary', text: plan.summary }))
     if (plan.steps.some((s) => s.action.op === 'hide')) card.append(h('p', { class: 'tip', id: 'ai-check', text: 'Watch the video before you share it: the AI can miss something private.' }))
     if (plan.notes.length) card.append(h('div', { class: 'plan-notes', id: 'ai-notes' }, h('b', { text: 'Not in the plan' }), ...plan.notes.map((t) => h('span', { text: t }))))
 
@@ -373,11 +402,12 @@ export class AskAi {
     } else {
       const gone = cutsEverything(this.store.project, plan, this.chosen)
       const now = clockText(finishedLength(this.store.project))
+      const { speed } = this.store.project
       const then = gone ? '0:00' : clockText(lengthAfter(this.store.project, plan, this.chosen, this.ctx))
       foot.append(
         gone
           ? h('p', { class: 'tip warn', id: 'ai-length', text: 'Together these cuts would remove the whole video. Untick one of them.' })
-          : h('p', { class: 'tip plan-length', id: 'ai-length' }, 'Length ', h('b', { text: now === then ? `stays ${now}` : `${now} → ${then}` }), h('span', { class: 'undo-note', text: ' · Undo brings it all back' }))
+          : h('p', { class: 'tip plan-length', id: 'ai-length' }, 'Length ', h('b', { text: now === then ? `stays ${now}` : `${now} → ${then}` }), speed === 1 ? '' : ` at ${speed}× speed`, h('span', { class: 'undo-note', text: ' · Undo brings it all back' }))
       )
       row.append(button(`Apply ${n}`, () => this.apply(), 'primary', { id: 'ai-apply', disabled: !n || gone }), skip)
     }
@@ -409,7 +439,7 @@ export class AskAi {
     if (!st?.enabled) return this.foot.replaceChildren()
     this.foot.replaceChildren(
       h('button', { type: 'button', class: 'fold-head', id: 'ai-settings', title: 'Opens Settings in the main window', onClick: () => void api.aiOpenSettings() },
-        h('span', { class: 'fold-title', text: 'AI settings' }), h('span', { class: 'fold-sum', text: `${st.label.split(' · ')[0]}${st.keySaved ? ' · key saved' : ''} ↗` }))
+        h('span', { class: 'fold-title', text: 'AI settings' }), h('span', { class: 'fold-sum', text: `${st.label.split(' · ')[0]} ↗` }))
     )
   }
 
@@ -442,7 +472,7 @@ export class AskAi {
   }
 
   private get showing(): boolean {
-    return this.store.tool === 'ai' && this.fresh && !!this.status?.ready
+    return this.store.tool === 'ai' && this.store.drawerOpen && this.fresh && !!this.status?.ready
   }
 
   private renderMarks(): void {

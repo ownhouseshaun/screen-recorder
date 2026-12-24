@@ -75,6 +75,55 @@ export function compareSamples(data: Uint8Array, times: number[]): Sample[] {
   return out
 }
 
+/** A little more than noise: what decides when a change begins and ends. It is lower than BLOCK_CHANGED, so in doubt the time is longer. */
+const BLOCK_STIRRED = 1.5
+
+/**
+ * When exactly the screen went from one picture to the next. `data` holds every frame of the short time in between, in small. Returns the
+ * last moment that still looks like the first frame and the first moment from which it looks like the last one, or null when that can't be told.
+ */
+export function edgeOf(data: Uint8Array, times: number[]): { first: number; last: number } | null {
+  const size = LOOK_W * LOOK_H
+  const n = Math.min(times.length, Math.floor(data.length / size))
+  if (n < 2) return null
+  const cols = LOOK_W / BLOCK
+  const sums = new Float64Array(cols * (LOOK_H / BLOCK))
+  const differ = (i: number, j: number): boolean => {
+    sums.fill(0)
+    for (let y = 0; y < LOOK_H; y++) {
+      const row = Math.floor(y / BLOCK) * cols
+      for (let x = 0; x < LOOK_W; x++) sums[row + Math.floor(x / BLOCK)] += Math.abs(data[i * size + y * LOOK_W + x] - data[j * size + y * LOOK_W + x])
+    }
+    return sums.some((v) => v / (BLOCK * BLOCK) >= BLOCK_STIRRED)
+  }
+  if (!differ(0, n - 1)) return null
+  let a = 0
+  while (a + 1 < n && !differ(0, a + 1)) a++
+  let b = n - 1
+  while (b > 0 && !differ(n - 1, b - 1)) b--
+  return { first: times[a], last: times[Math.max(b, a + 1)] }
+}
+
+/** The short times in which the screen went from one picture to the next (seconds into the file); only those worth looking at more closely. */
+export const edgesOf = (looks: Look[]): Array<{ index: number; clip: Clip; from: number; to: number }> =>
+  looks.flatMap((l, i) => {
+    const before = looks[i - 1]
+    if (!before || before.clip !== l.clip || before.to <= l.from || l.clip.kind === 'image') return []
+    const source = (t: number): number => l.clip.in + (t - l.clip.start) * l.clip.speed
+    return [{ index: i, clip: l.clip, from: source(l.from), to: source(before.to) }]
+  })
+
+/** Makes the times of two neighbours exact, so a box doesn't sit there before the thing it covers (or after it). Never makes them longer. */
+export function tighten(looks: Look[], index: number, edge: { first: number; last: number }): void {
+  const [a, b] = [looks[index - 1], looks[index]]
+  const { clip } = b
+  const time = (source: number): number => clip.start + (source - clip.in) / clip.speed
+  const [from, to] = [b.from, a.to]
+  // a few frames to spare on both sides
+  b.from = Math.min(to, Math.max(from, time(edge.first) - 0.05))
+  a.to = Math.max(b.from, Math.min(to, time(edge.last) + 0.05))
+}
+
 interface Piece {
   clip: Clip
   from: number

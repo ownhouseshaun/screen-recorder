@@ -17,6 +17,7 @@ const editor: EditorApi = {
     await Promise.all([ipcRenderer.invoke('ai:cancel'), ipcRenderer.invoke('editor:look-stop')])
   },
   lookChanges: (spec) => ipcRenderer.invoke('editor:look-changes', spec),
+  lookEdge: (spec) => ipcRenderer.invoke('editor:look-edge', spec),
   lookPicture: (spec) => ipcRenderer.invoke('editor:look-picture', spec),
   aiOpenSettings: () => ipcRenderer.invoke('ai:open-settings'),
   onAiChanged: (cb) => {

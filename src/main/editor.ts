@@ -9,7 +9,7 @@ import { mediaUrl, addedMediaUrl } from './media-protocol.ts'
 import { ProgressParser, parseMediaInfo } from './parse.ts'
 import { cameraFileFor, cameraInfoFor, isKept, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
 import { buildProjectArgs, cropPixels, type ExportMedia, type ExportPicture } from './project-export.ts'
-import { findChanges, takePicture } from './look.ts'
+import { findChanges, findEdge, takePicture } from './look.ts'
 import { Transcriber } from './transcribe.ts'
 import { probeMedia } from './verify.ts'
 import { isPlain, totalDuration, type Project } from '../shared/project.ts'
@@ -131,6 +131,14 @@ export class EditorController {
       const meta = await probeMedia(src)
       if (!meta || signal.aborted) return null
       return findChanges(ffmpegPath(), src, spec.media === 'recording' ? cropPixels(spec.crop, meta.width, meta.height) : null, meta.duration, signal)
+    })
+    ipcMain.handle('editor:look-edge', async (e, spec: { media: string; crop: Rect | null; from: number; to: number }) => {
+      const src = this.owns(e.sender) && typeof spec?.media === 'string' ? this.pathOf(spec.media) : null
+      if (!src || !existsSync(src) || !Number.isFinite(spec.from) || !Number.isFinite(spec.to)) return null
+      this.looking ??= new AbortController()
+      const { signal } = this.looking
+      const meta = spec.media === 'recording' && spec.crop ? await probeMedia(src) : null
+      return findEdge(ffmpegPath(), src, meta ? cropPixels(spec.crop, meta.width, meta.height) : null, spec.from, spec.to, signal)
     })
     ipcMain.handle('editor:look-picture', async (e, spec: LookSpec) => {
       const src = this.owns(e.sender) && typeof spec?.media === 'string' ? this.pathOf(spec.media) : null

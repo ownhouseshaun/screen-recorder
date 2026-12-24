@@ -263,6 +263,38 @@ async function editorSuite(c) {
     })
   }
 
+  // ---- the panel next to the tools can be closed ----
+  {
+    const look = () => editor.evaluate(() => {
+      const d = document.getElementById('drawer'), st = document.getElementById('stage')
+      return { open: getComputedStyle(d).visibility === 'visible' && d.getBoundingClientRect().width > 100, stage: Math.round(st.getBoundingClientRect().width), lit: [...document.querySelectorAll('.rail-btn[aria-pressed="true"]')].map((b) => b.id).join(), crop: window.__editor.store.cropMode, saved: !!JSON.parse(localStorage.getItem('screen-snap-editor-layout') || '{}').noDrawer }
+    })
+    await editor.click('#tool-shapes')
+    const open = await look()
+    await editor.click('#tool-shapes')
+    const shut = await look()
+    check(`${tag}: clicking the tool that is open closes its panel and the picture gets the room`, open.open && open.lit === 'tool-shapes' && !shut.open && shut.lit === '' && shut.stage >= open.stage + 150 && shut.saved, JSON.stringify({ open, shut }))
+    await editor.click('#tool-music')
+    const other = await look()
+    check(`${tag}: clicking a tool opens the panel again`, other.open && other.lit === 'tool-music' && other.stage === open.stage && !other.saved, JSON.stringify(other))
+    await editor.click('.drawer-close')
+    const crossed = await look()
+    check(`${tag}: the cross closes the panel too`, !crossed.open && crossed.stage === shut.stage, JSON.stringify(crossed))
+    const crosses = []
+    for (const id of await editor.evaluate(() => [...document.querySelectorAll('.rail-btn')].map((b) => b.id))) {
+      await editor.click('#' + id)
+      const s = await look()
+      await editor.click('.drawer-close')
+      const t = await look()
+      crosses.push(s.open && s.lit === id && !t.open && !t.crop ? '' : id)
+    }
+    check(`${tag}: every tool's panel opens and has a cross that closes it (closing Crop puts its handles away)`, crosses.length >= 8 && crosses.every((x) => !x), crosses.join())
+    await editor.dblclick('#grip-drawer')
+    check(`${tag}: a double-click on the bar still brings the panel back`, (await look()).open)
+    await editor.dblclick('#tool-titles')
+    check(`${tag}: a double-click on a tool opens it and leaves it open`, (await look()).lit === 'tool-titles')
+  }
+
   // ---- a comment ----
   await seekTo(editor, D * 0.15)
   await editor.click('#tool-comments')

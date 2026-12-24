@@ -39,6 +39,16 @@ function icon(path: string): SVGElement {
   return svg
 }
 
+/** The title of the panel next to the tools, with the cross that closes it. */
+export const drawerHead = (title: string, store: Store): HTMLElement =>
+  h('div', { class: 'drawer-head' },
+    h('h2', { class: 'drawer-title', text: title }),
+    h('button', { type: 'button', class: 'drawer-close', 'aria-label': 'Close this panel', title: 'Close this panel (or click the tool again)', text: '✕', onClick: () => {
+      const { tool } = store
+      store.setDrawer(false)
+      document.getElementById(`tool-${tool}`)?.focus()
+    } }))
+
 /** The tool rail and its drawer on the left, and the settings of whatever is selected on the right. */
 export class Panels {
   private sig = ''
@@ -51,7 +61,12 @@ export class Panels {
     private readonly askAi: AskAi
   ) {
     for (const t of TOOLS) {
-      const b = h('button', { type: 'button', class: 'rail-btn', id: `tool-${t.id}`, 'aria-pressed': 'false', title: t.label, onClick: () => store.setTool(t.id) }, icon(t.icon), h('span', { text: t.label }))
+      const b = h('button', { type: 'button', class: 'rail-btn', id: `tool-${t.id}`, 'aria-pressed': 'false', title: t.label, 'aria-controls': 'drawer', onClick: (e: MouseEvent) => {
+        // clicking the tool that is open closes its panel (the second half of a double-click doesn't count)
+        if (e.detail > 1) return
+        if (store.drawerOpen && store.tool === t.id) store.setDrawer(false)
+        else store.setTool(t.id)
+      } }, icon(t.icon), h('span', { text: t.label }))
       els.rail.append(b)
       if (t.id === 'ai') els.rail.append(h('div', { class: 'rail-line', 'aria-hidden': 'true' }))
     }
@@ -73,7 +88,7 @@ export class Panels {
   }
 
   private renderRail(): void {
-    for (const t of TOOLS) this.els.rail.querySelector(`#tool-${t.id}`)?.setAttribute('aria-pressed', String(this.store.tool === t.id))
+    for (const t of TOOLS) this.els.rail.querySelector(`#tool-${t.id}`)?.setAttribute('aria-pressed', String(this.store.drawerOpen && this.store.tool === t.id))
   }
 
   // ---------- drawer ----------
@@ -87,7 +102,7 @@ export class Panels {
     const s = this.store
     const a = this.actions
     const d = this.els.drawer
-    const heading = (t: string): HTMLElement => h('h2', { class: 'drawer-title', text: t })
+    const heading = (t: string): HTMLElement => drawerHead(t, s)
     const tip = (t: string): HTMLElement => h('p', { class: 'tip', text: t })
     if (s.tool === 'ai') {
       // it draws itself, and stays in place so what is being typed is never lost
@@ -318,7 +333,7 @@ export class Panels {
         save))
     save.disabled = !lines.length
     requestAnimationFrame(() => this.markLine())
-    return [h('h2', { class: 'drawer-title', text: 'Transcript' }), h('p', { class: 'tip', text: 'Turns the words in your video into text, on this computer. Nothing is uploaded.' }), model.root, sourcesFold.root, linesFold.root]
+    return [drawerHead('Transcript', this.store), h('p', { class: 'tip', text: 'Turns the words in your video into text, on this computer. Nothing is uploaded.' }), model.root, sourcesFold.root, linesFold.root]
   }
 
   private cropControls(): HTMLElement {

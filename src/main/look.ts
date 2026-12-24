@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { statSync } from 'node:fs'
-import { compareSamples, LOOK_H, LOOK_W, type Sample } from '../shared/ai-look.ts'
+import { compareSamples, edgeOf, LOOK_H, LOOK_W, type Sample } from '../shared/ai-look.ts'
 import type { Rect } from '../shared/types.ts'
 
 /** Looking through a video for the moments where the screen changes, and taking small pictures of it for the AI helper. Nothing here is sent anywhere. */
@@ -17,6 +17,8 @@ const run = (ffmpeg: string, args: string[], timeout: number, signal: AbortSigna
     execFile(ffmpeg, args, { windowsHide: true, timeout, maxBuffer: 96 * 1024 * 1024, encoding: 'buffer', signal }, (e, out, err) =>
       resolve({ ok: !e, out: out as Buffer, err: String(err) }))
   })
+
+const showTimes = (log: string): number[] => [...log.matchAll(/Parsed_showinfo[^\n]*? pts_time:\s*(-?[\d.]+)/g)].map((m) => Math.max(0, Number(m[1])))
 
 /** Longer videos are looked through by their key frames only (every 2 seconds in this app's recordings), which is many times faster. */
 const EVERY_FRAME_UP_TO = 480
@@ -37,8 +39,7 @@ export async function findChanges(ffmpeg: string, path: string, crop: Pixels | n
     ].join(',')
     const r = await run(ffmpeg, ['-hide_banner', '-nostats', ...(keyFrames ? ['-skip_frame', 'nokey'] : []), '-i', path, '-map', '0:v:0', '-an', '-vf', vf, '-vsync', '0', '-f', 'rawvideo', '-'], 240_000, signal)
     if (!r.ok) return null
-    const times = [...r.err.matchAll(/Parsed_showinfo[^\n]*? pts_time:\s*(-?[\d.]+)/g)].map((m) => Math.max(0, Number(m[1])))
-    const found = compareSamples(r.out, times)
+    const found = compareSamples(r.out, showTimes(r.err))
     return found.length ? found : null
   }
   const found = await go(duration > EVERY_FRAME_UP_TO)
@@ -47,6 +48,15 @@ export async function findChanges(ffmpeg: string, path: string, crop: Pixels | n
     known.set(key, found)
   }
   return found
+}
+
+/** When exactly the screen changed between two moments that are close together (every frame in between is looked at). */
+export async function findEdge(ffmpeg: string, path: string, crop: Pixels | null, from: number, to: number, signal: AbortSignal): Promise<{ first: number; last: number } | null> {
+  if (!(to > from) || to - from > 12) return null
+  const vf = [...(crop ? [`crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`] : []), `scale=${LOOK_W}:${LOOK_H}:flags=area`, 'format=gray', 'showinfo'].join(',')
+  const r = await run(ffmpeg, ['-hide_banner', '-nostats', '-ss', Math.max(0, from).toFixed(3), '-t', (to - from + 0.05).toFixed(3), '-i', path, '-map', '0:v:0', '-an', '-vf', vf, '-vsync', '0', '-f', 'rawvideo', '-'], 30_000, signal)
+  if (!r.ok) return null
+  return edgeOf(r.out, showTimes(r.err).map((t) => from + t))
 }
 
 export interface PictureSpec {

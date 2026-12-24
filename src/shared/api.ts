@@ -174,6 +174,8 @@ export interface EditorApi {
   aiCancel(): Promise<void>
   /** Goes through a video file (on this computer) for the moments where the screen changes. Null when that can't be done. */
   lookChanges(spec: { media: string; crop: Rect | null }): Promise<Sample[] | null>
+  /** When exactly the screen changed between two moments of a file (seconds). Null when that can't be told. */
+  lookEdge(spec: { media: string; crop: Rect | null; from: number; to: number }): Promise<{ first: number; last: number } | null>
   /** One small still picture as JPEG (nothing is sent by this). */
   lookPicture(spec: LookSpec): Promise<Uint8Array | null>
   /** Brings up the main window with Settings open at the AI helper. */

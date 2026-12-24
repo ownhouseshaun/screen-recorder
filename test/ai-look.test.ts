@@ -5,9 +5,9 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { findChanges, takePicture } from '../src/main/look.ts'
+import { findChanges, findEdge, takePicture } from '../src/main/look.ts'
 import { applyVideoPlan, groupVideo, readRawPlan, resolveVideoPlan, type ApplyContext } from '../src/shared/ai.ts'
-import { chooseLooks, compareSamples, hiddenAt, LOOK_H, LOOK_W, mainPieces, type Look, type Sample } from '../src/shared/ai-look.ts'
+import { chooseLooks, compareSamples, edgeOf, edgesOf, hiddenAt, LOOK_H, LOOK_W, mainPieces, tighten, type Look, type Sample } from '../src/shared/ai-look.ts'
 import { lookCaption, needsEyes, videoSystem } from '../src/shared/ai-prompt.ts'
 import { newProject, pixelGrid, removeSpan, totalDuration, type Overlay, type Project, type ZoomOverlay } from '../src/shared/project.ts'
 
@@ -35,6 +35,25 @@ test('looking: one picture for each stretch that stays the same, taken at its en
   assert.deepEqual(looks.map((l) => [l.from, l.at, l.to]), [[0, 3.5, 4], [3.5, 7.5, 8], [7.5, 19.5, 20]])
   assert.equal(looks[1].source, 7.5)
   assert.match(lookCaption(2, looks[1], { width: 1000, height: 500 }), /^Picture 2 \(1000 by 500 pixels\), on screen from 3\.5 to 8 seconds\. New since the picture before: x 500–600, y 250–300\.$/)
+})
+
+test('looking: the moment of a change is found to the frame, and boxes start and stop there', () => {
+  const size = LOOK_W * LOOK_H
+  const frames = 6
+  const data = new Uint8Array(size * frames).fill(200)
+  // halfway there at 0.3, all the way at 0.4
+  for (let i = 3; i < frames; i++) for (let y = 40; y < 50; y++) data.fill(i === 3 ? 190 : 0, size * i + y * LOOK_W + 80, size * i + y * LOOK_W + 90)
+  const times = [0, 0.1, 0.2, 0.3, 0.4, 0.5]
+  assert.deepEqual(edgeOf(data, times), { first: 0.2, last: 0.4 })
+  assert.equal(edgeOf(data.subarray(0, size * 3), times), null)
+  const { looks } = chooseLooks(project(), { recording: samples(20, { 4: 3 }) }, 40)
+  const [e] = edgesOf(looks)
+  assert.deepEqual([e.index, e.from, e.to], [1, 3.5, 4])
+  tighten(looks, 1, { first: 3.7, last: 3.8 })
+  near(looks[1].from, 3.65)
+  near(looks[0].to, 3.85)
+  tighten(looks, 1, { first: 1, last: 9 })
+  near(looks[1].from, 3.65)
 })
 
 test('looking: times follow the edit: cuts and speed count', () => {
@@ -150,6 +169,8 @@ test('a real video: the moment a small address appears is found, and what was hi
     const found = (await findChanges(ffmpeg, file, null, 6, signal))!
     const seen = found.filter((s) => s.score).map((s) => s.t)
     assert.ok(seen.length === 1 && seen[0] >= 3 && seen[0] < 3.6, String(seen))
+    const edge = (await findEdge(ffmpeg, file, null, seen[0] - 0.534, seen[0], signal))!
+    assert.ok(edge.first < 3 && edge.first > 2.85 && edge.last >= 2.99 && edge.last < 3.1, JSON.stringify(edge))
     const p = { ...project(6), overlays: [{ id: 'b', kind: 'blur', start: 0, end: 2, fade: false, x: 0, y: 0, w: 0.5, h: 0.5, mode: 'blur', strength: 5 }] as Overlay[] }
     const { looks } = chooseLooks(p, { recording: found }, 40)
     assert.deepEqual(looks.map((l) => hiddenAt(p, l).length), [1, 0])

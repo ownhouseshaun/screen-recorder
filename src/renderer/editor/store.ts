@@ -24,6 +24,8 @@ export class Store {
   /** Timeline zoom: pixels per second. */
   pxPerSec = 48
   tool: Tool = 'comments'
+  /** Is the panel next to the tools open? It can be closed to give the picture the room. */
+  drawerOpen = true
   cropMode = false
   /** Camera time = screen recording time + this (the camera may have started a moment after or before the screen). */
   cameraOffset = 0
@@ -115,8 +117,21 @@ export class Store {
     this.emit('selection')
   }
 
+  setDrawer(open: boolean): void {
+    if (open === this.drawerOpen) return
+    this.drawerOpen = open
+    // the crop handles belong to the crop panel: closing it is being done with it
+    if (!open && this.tool === 'crop') {
+      this.tool = 'comments'
+      this.cropMode = false
+      this.emit('project')
+    }
+    this.emit('tool')
+  }
+
   setTool(tool: Tool): void {
     this.tool = tool
+    this.drawerOpen = true
     if (tool !== 'crop' && this.cropMode) this.cropMode = false
     if (tool === 'crop') this.cropMode = true
     this.emit('tool')
