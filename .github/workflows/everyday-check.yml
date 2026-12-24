@@ -5,6 +5,8 @@ on:
   push:
     branches: [editor-v3]
     paths: ['src/main/**', 'native/win/**', 'scripts/**', 'electron-builder.yml', 'package-lock.json', 'test/e2e/everyday.cjs', 'test/e2e/window-watch.cs', '.github/workflows/everyday-check.yml']
+  # by hand: also tries the update from the version people have now
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -14,7 +16,7 @@ jobs:
       matrix:
         # "published" tries the version people have now, to see that this check finds what is wrong with it (only when asked for)
         # and this version three times over, each on a computer of its own, because some faults only show now and then
-        which: ${{ fromJSON(contains(github.event.head_commit.message, '[compare]') && '["1","2","3","published"]' || '["1","2","3"]') }}
+        which: ${{ fromJSON((github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compare]')) && '["1","2","3","published"]' || '["1","2","3"]') }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
