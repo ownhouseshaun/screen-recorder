@@ -198,6 +198,7 @@ class Update {
     try {
       ProcessStartInfo info = new ProcessStartInfo(installer, args);
       info.UseShellExecute = false;
+      info.CreateNoWindow = true; // the installer has no console, but whatever is run here: never a terminal
       using (Process p = Process.Start(info)) {
         if (p.WaitForExit(seconds * 1000)) return p.ExitCode;
         Note("the installer did not finish in " + seconds + " s: stopping it");

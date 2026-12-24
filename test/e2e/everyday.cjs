@@ -72,7 +72,9 @@ const dialogs = (since) => events().filter((e) => e.kind === 'show' && e.at >= s
 
 // ---------- the app ----------
 let feedUrl = ''
-const env = () => ({ ...process.env, SCREEN_SNAP_UPDATE_FEED: feedUrl })
+/** Only the update parts know of the newer version; in the others an update must not come in between. */
+let updates = false
+const env = () => ({ ...process.env, ...(updates ? { SCREEN_SNAP_UPDATE_FEED: feedUrl } : {}) })
 /** One click on the shortcut. */
 const click = () => {
   try {
@@ -164,8 +166,8 @@ async function part(name, fn) {
 
   // the watcher must be able to see what it is looking for
   const proof = Date.now()
-  spawnSync('cmd.exe', ['/d', '/c', 'start "" /wait cmd.exe /c exit'], { windowsHide: true, timeout: 20000 })
-  await sleep(500)
+  spawnSync(path.join(RESULTS, 'window-watch.exe'), ['terminal'], { timeout: 20000 })
+  await sleep(1500)
   check('The watcher notices a terminal that is up for only an instant', events().some((e) => e.at >= proof && e.kind === 'show' && TERMINAL.test(e.cls)))
 
   await part('Installing', async () => check(`Version ${OLD} installs`, (await install()) === 0 && freshVersion() === OLD))
@@ -243,10 +245,13 @@ async function part(name, fn) {
       slow.push(`${gap} ms: ${stays ? `${w.at - t} ms` : 'NOT OPEN'}`)
       await kill()
     }
+    check('Opening it again: this was all the version being tested', freshVersion() === OLD, freshVersion())
     check('Opening it again: closed and clicked again at once, it opens every time', !slow.some((x) => /NOT/.test(x)), slow.join(', '))
   })
 
+  updates = true
   await part('Restart to update', async () => {
+    await install()
     const { main } = await launchReady()
     const t = Date.now()
     await main.click('#update-action', { noWaitAfter: true }).catch(() => {})

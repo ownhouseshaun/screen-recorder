@@ -1,6 +1,7 @@
 // Watches this computer's screen for the everyday test: writes one line for every window that becomes visible (even for a few
 // milliseconds) and for every process that starts, until the stop file appears. Compiled by everyday.cjs; it has no window itself.
 //   window-watch.exe <log file> <stop file>
+//   window-watch.exe terminal      starts a console program the wrong way, so that its terminal is seen (to prove the watcher works)
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -65,6 +66,12 @@ static class WindowWatch {
   }
 
   static int Main(string[] a) {
+    if (a[0] == "terminal") {
+      var info = new ProcessStartInfo("where.exe", "where.exe");
+      info.UseShellExecute = false;
+      Process.Start(info).WaitForExit();
+      return 0;
+    }
     log = new StreamWriter(a[0], false, new UTF8Encoding(false));
     // windows that are only up for an instant are told by Windows itself (show = 0x8002)
     keep = (hook, ev, h, obj, child, thread, time) => { if (obj == 0 && h != IntPtr.Zero && GetAncestor(h, 2) == h) Seen(h); };
