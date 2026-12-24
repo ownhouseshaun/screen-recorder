@@ -1,16 +1,27 @@
 import { existsSync, statSync } from 'node:fs'
 import { runFfmpeg } from './ffmpeg.ts'
-import { parseMediaInfo } from './parse.ts'
+import { lookedAt, parseMediaInfo } from './parse.ts'
 import type { RecordingMeta } from '../shared/types.ts'
 
+async function look(file: string): Promise<{ meta: RecordingMeta | null; sure: boolean }> {
+  let stderr = ''
+  // no real answer: once more, with plenty of time
+  for (const timeout of [20000, 120000]) {
+    ;({ stderr } = await runFfmpeg(['-hide_banner', '-i', file], timeout))
+    if (lookedAt(stderr)) break
+  }
+  return { meta: parseMediaInfo(stderr), sure: lookedAt(stderr) }
+}
+
 export async function probeMedia(file: string): Promise<RecordingMeta | null> {
-  const { stderr } = await runFfmpeg(['-hide_banner', '-i', file])
-  return parseMediaInfo(stderr)
+  return (await look(file)).meta
 }
 
 export interface Verdict {
   ok: boolean
   reason?: string
+  /** Not ok only because the file could not be looked at. It may be perfectly good. */
+  unsure?: boolean
   meta?: RecordingMeta
 }
 
@@ -18,7 +29,9 @@ const DECODE_ERROR = /invalid data|moov atom|error while decoding|corrupt|trunca
 
 /** Decodes a short window of the file; a recording that can't be decoded is not a recording. */
 async function decodes(args: string[]): Promise<boolean> {
-  const res = await runFfmpeg(['-hide_banner', '-v', 'error', ...args, '-f', 'null', '-'], 5 * 60 * 1000)
+  const run = (): ReturnType<typeof runFfmpeg> => runFfmpeg(['-hide_banner', '-v', 'error', ...args, '-f', 'null', '-'], 5 * 60 * 1000)
+  let res = await run()
+  if (!res.ok && !res.stderr.trim()) res = await run() // stopped from outside, without a word about the recording
   return res.ok && !DECODE_ERROR.test(res.stderr)
 }
 
@@ -26,7 +39,8 @@ async function decodes(args: string[]): Promise<boolean> {
 export async function checkStructure(file: string): Promise<Verdict> {
   if (!existsSync(file)) return { ok: false, reason: 'The recording file was never created.' }
   if (statSync(file).size < 1024) return { ok: false, reason: 'The recording file is empty.' }
-  const meta = await probeMedia(file)
+  const { meta, sure } = await look(file)
+  if (!meta && !sure) return { ok: false, unsure: true, reason: 'The recording could not be checked.' }
   if (!meta) return { ok: false, reason: 'The recording has no readable video in it.' }
   if (!(meta.duration > 0.2)) return { ok: false, reason: 'The recording contains no video frames.' }
   return { ok: true, meta }

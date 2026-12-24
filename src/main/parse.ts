@@ -42,6 +42,12 @@ export interface MediaInfo {
 }
 
 /** Reads the stream summary FFmpeg prints for `ffmpeg -i file`. */
+/**
+ * Did FFmpeg really look at the file and say what it is? It didn't when it was stopped, was too slow, or could not get at the file: that
+ * says nothing about the recording, and must never be taken for "this recording is broken".
+ */
+export const lookedAt = (stderr: string): boolean => /at least one output file must be specified|moov atom not found|invalid data found/i.test(stderr)
+
 export function parseMediaInfo(stderr: string): MediaInfo | null {
   const video = stderr.split(/\r?\n/).find((l) => /Stream #.*: Video:/.test(l))
   if (!video) return null

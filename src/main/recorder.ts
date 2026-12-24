@@ -7,7 +7,7 @@ import {
 } from './args.ts'
 import { ffmpegPath, runFfmpeg } from './ffmpeg.ts'
 import { ProgressParser } from './parse.ts'
-import { joinListFor, moveFile, segmentPathFor } from './pending.ts'
+import { joinListFor, moveFile, segmentPathFor, setAside } from './pending.ts'
 import { probeMedia, verifyRecording, type Verdict } from './verify.ts'
 import type { RecordingStatus } from '../shared/types.ts'
 
@@ -316,7 +316,7 @@ export class Recorder extends EventEmitter {
     }
     this.log?.write(`\n! verification failed: ${verdict.reason ?? ''} / raw: ${raw.reason ?? ''}\n`)
     rmSync(this.finalPath, { force: true })
-    rmSync(piece, { force: true })
+    setAside([piece]) // never thrown away: whatever was captured may still be saved by hand
     return verdict
   }
 
@@ -353,10 +353,12 @@ export class Recorder extends EventEmitter {
     for (const piece of ranked) {
       const one = await this.finishOne(piece)
       if (one.ok) {
+        setAside(pieces)
         clean()
         return { verdict: one, note: 'The recording could only be saved in part: the pieces from before and after the pause could not be joined, so only one of them was kept.' }
       }
     }
+    setAside(pieces)
     clean()
     return { verdict }
   }

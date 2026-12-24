@@ -5,7 +5,7 @@ import {
 } from '../src/main/args.ts'
 import { buildGrabArgs, compareBar } from '../src/main/barprobe.ts'
 import { matchOutput, parseDxgiOutputs } from '../src/main/displays.ts'
-import { parseAvfoundationScreens, parseMediaInfo, parseRange, ProgressParser } from '../src/main/parse.ts'
+import { lookedAt, parseAvfoundationScreens, parseMediaInfo, parseRange, ProgressParser } from '../src/main/parse.ts'
 import { cropPixels } from '../src/main/project-export.ts'
 
 const base: RecordArgsInput = {
@@ -262,4 +262,13 @@ test('single-frame grab args mirror each capture backend', () => {
   const avf = buildGrabArgs({ backend: 'avfoundation', avf: { device: 2, pixelFormat: 'bgr0' }, rect })
   assert.ok(avf.includes('2:none') && avf.includes('crop=300:44:362:12'))
   assert.ok(buildGrabArgs({ backend: 'x11grab', x11Display: ':1', rect }).includes(':1+362,12'))
+})
+
+test('a recording is only called broken when FFmpeg really looked at it', () => {
+  assert.ok(lookedAt("Input #0, mov,mp4\n  Stream #0:0: Video: h264, 1280x720\nAt least one output file must be specified"))
+  assert.ok(lookedAt('[mov,mp4] moov atom not found\nError opening input: Invalid data found when processing input'))
+  // stopped, too slow, or not let in
+  assert.ok(!lookedAt(''))
+  assert.ok(!lookedAt('Error opening input: Permission denied'))
+  assert.ok(!lookedAt('Error opening input: Device or resource busy'))
 })

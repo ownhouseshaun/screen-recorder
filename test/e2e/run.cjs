@@ -536,6 +536,11 @@ async function save(app, editor, name) {
   makePiece(`${stemA}.recording2.mp4`, 600)
   makePiece(`${stemB}.recording.mp4`, 500)
   fs.writeFileSync(path.join(pendingDirSeed, 'Recording 2020-01-01 12-00-00.recording.mp4'), '')
+  const halfWritten = path.join(pendingDirSeed, 'Recording 2020-01-01 13-00-00.mp4')
+  makePiece(halfWritten.replace('.mp4', '.recording.mp4'), 450)
+  fs.writeFileSync(halfWritten, fs.readFileSync(`${stemB}.recording.mp4`).subarray(20, 9000)) // the first part of a file, without what makes it playable
+  const broken = path.join(pendingDirSeed, 'Recording 2020-01-01 14-00-00.mp4')
+  fs.writeFileSync(broken, Buffer.alloc(5000, 7))
 
   // A tiny update feed on this computer (Windows only: Linux runs from source, which never self-updates).
   let feedVersion = require(path.join(ROOT, 'package.json')).version
@@ -585,6 +590,9 @@ async function save(app, editor, name) {
       log('--- recovery of interrupted recordings ---')
       // (the window opens first; the recordings are looked through after that)
       for (let i = 0; i < 100 && fs.readdirSync(pendingDirSeed).some((n) => /\.(recording\d*|joining)\.mp4$|\.pieces\.txt$/.test(n)); i++) await sleep(200)
+      const later = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await sleep(200); return ok() }
+      check('Recovery: a recording that was only half written when the app was closed is made again from what was captured', /Duration: 00:00:0[12]\.\d/.test(info(halfWritten)) && fullDecode(halfWritten).ok, info(halfWritten).slice(-300))
+      check('Recovery: a recording that cannot be opened is set aside, not deleted', await later(() => !fs.existsSync(broken) && fs.existsSync(broken + '.damaged')) && fs.statSync(broken + '.damaged').size === 5000)
       const left = fs.readdirSync(pendingDirSeed)
       const a = path.join(pendingDirSeed, 'Recording 2020-01-01 10-00-00.mp4')
       const b = path.join(pendingDirSeed, 'Recording 2020-01-01 11-00-00.mp4')
@@ -603,7 +611,7 @@ async function save(app, editor, name) {
       let opened = 0
       if (await main.isVisible('#pending')) await main.click('#review')
       // discarding one opens the next waiting recording by itself, so keep looking until none opens
-      for (let n = 0; n < 4; n++) {
+      for (let n = 0; n < 5; n++) {
         const ed = await waitForWindow(app, 'editor.html', n === 0 ? 30000 : 5000).catch(() => null)
         if (!ed) break
         await ed.waitForFunction(() => document.querySelector('#info')?.textContent, null, { timeout: 30000 })
@@ -613,7 +621,7 @@ async function save(app, editor, name) {
         while (!ed.isClosed() && Date.now() - t0 < 30000) await sleep(100)
         await sleep(400)
       }
-      check('Recovery: the recovered recordings open in the editor and can be discarded', opened === 2 && !(await main.isVisible('#pending')), `${opened} opened`)
+      check('Recovery: the recovered recordings open in the editor and can be discarded', opened === 3 && !(await main.isVisible('#pending')), `${opened} opened`)
     }
     const runVersion = await app.evaluate(({ app }) => app.getVersion())
     feedVersion = runVersion // the feed starts out announcing the very version that is running

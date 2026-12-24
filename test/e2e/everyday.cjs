@@ -207,9 +207,36 @@ async function part(name, fn) {
     await kill()
   })
 
+  // Something stops or blocks FFmpeg while the app looks through the recordings (a virus scanner, Windows closing, an installer): that says
+  // nothing about the recordings, so every one of them must still be there.
+  await part('Recordings are never lost', async () => {
+    const good = () => fs.readdirSync(PENDING).filter((f) => /^Recording 2026-01-\d+ 10-00-00\.mp4$/.test(f)).length
+    const broken = path.join(PENDING, 'Recording 2025-01-01 10-00-00.mp4')
+    fs.writeFileSync(broken, Buffer.alloc(5000, 7))
+    click()
+    const t = Date.now()
+    while (Date.now() - t < 12000) {
+      spawnSync('taskkill', ['/F', '/IM', 'ffmpeg.exe'], { windowsHide: true })
+      await sleep(20)
+    }
+    check('Recordings are never lost: all are still there after the look at them was stopped again and again', good() === 12, `${good()} of 12`)
+    await kill()
+    click()
+    const aside = await until(() => !fs.existsSync(broken) && fs.existsSync(`${broken}.damaged`), 30000)
+    check('Recordings are never lost: one that cannot be opened is set aside, not deleted', aside)
+    await sleep(3000)
+    await kill()
+    check('Recordings are never lost: all are still there after that', good() === 12, `${good()} of 12`)
+    for (let i = 10; i < 22; i++) fs.copyFileSync(clip, path.join(PENDING, `Recording 2026-01-${i} 10-00-00.mp4`))
+  })
+
   await part('Opening it again', async () => {
     const app = await launch()
-    await page(app, 'index.html')
+    const main = await page(app, 'index.html')
+    await until(() => main.evaluate(() => !!window.api), 30000)
+    const seen = Date.now()
+    const waitingOne = await until(() => main.evaluate(() => window.api.getStatus().then((x) => x.pending)), 30000, 30)
+    check('Opening it again: the newest waiting recording is offered within 5 seconds of the window', /2026-01-21/.test(waitingOne) && Date.now() - seen < 5000, `${waitingOne} after ${Date.now() - seen} ms`)
     await sleep(3000)
     const state = () => app.evaluate(({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('index.html'))
@@ -262,8 +289,12 @@ async function part(name, fn) {
   await part('Restart to update with a video open', async () => {
     await install()
     const { app, main } = await launchReady()
+    // "Review & save" is there once the recording has been looked at (the window opens before that)
+    const offered = await until(() => main.evaluate(() => window.api.getStatus().then((s) => s.pending)), 30000)
+    check('With a video open: the waiting recording is offered', !!offered, String(offered))
     await main.evaluate(() => window.api.openReview())
     const ed = await page(app, 'editor.html')
+    if (!ed) throw new Error(`the video did not open: ${JSON.stringify(await main.evaluate(() => window.api.getStatus()))} | ${fs.readdirSync(PENDING).join(', ')}`)
     await until(() => ed.evaluate(() => !!window.__editor?.store?.project), 30000)
     await ed.fill('#name', 'Edited before the update')
     const t = Date.now()

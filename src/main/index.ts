@@ -20,7 +20,7 @@ import { Updater } from './updater.ts'
 import { avfoundationScreens, chooseEncoder, detectFeatures, needsBasicTuning, runFfmpeg, runFfmpegBinary } from './ffmpeg.ts'
 import { macDisplayOrder } from './mac-helper.ts'
 import { handleMediaProtocol, registerMediaScheme, setAddedMediaResolver } from './media-protocol.ts'
-import { cameraFileFor, cameraInfoFor, cameraRawFor, joinListFor, listKept, listPending, pendingDir, projectSize, readKept, recoverInterrupted, removePending, resolvePending, thumbFileFor } from './pending.ts'
+import { cameraFileFor, cameraInfoFor, cameraRawFor, damagedOf, joinListFor, listKept, listPending, pendingDir, projectSize, readKept, recoverInterrupted, removePending, resolvePending, segmentsOf, setAside, thumbFileFor } from './pending.ts'
 import { alignCamera, convertCamera, writeCameraInfo } from './camera.ts'
 import { Recorder, type RecordedInfo } from './recorder.ts'
 import { checkStructure } from './verify.ts'
@@ -1206,11 +1206,12 @@ recorder.on('recorded', async (file: string, info: RecordedInfo) => {
   await finishCameraFor(file, info.ok)
   // Never open the review window on a recording that doesn't play — say what went wrong instead.
   if (!info.ok) {
-    removePending(file)
+    setAside([file, ...segmentsOf(file)])
+    const [kept] = damagedOf(file)
     const reason = lastLine(info.stderr)
     recorder.update({
       pending: newestPending(),
-      error: `The recording failed: ${info.reason ?? 'no video was captured.'}${reason ? `\nFFmpeg said: ${reason}` : ''}\nFull details: ${info.log}`
+      error: `The recording failed: ${info.reason ?? 'no video was captured.'}${reason ? `\nFFmpeg said: ${reason}` : ''}${kept ? `\nWhat was captured has been kept: ${kept}` : ''}\nFull details: ${info.log}`
     })
     showMainWindow()
     return
@@ -1272,8 +1273,16 @@ void app.whenReady().then(async () => {
       return (await runFfmpeg(buildConcatArgs(list, o), 10 * 60 * 1000)).ok && (await checkStructure(o)).ok
     }
   )
-  // Recordings left over from earlier versions that can't be opened would only get in the way. (Only what was there when the app started:
-  // a recording made since then may still be being written.)
-  for (const f of waiting) if (existsSync(f) && editor.currentFile !== f && !(await checkStructure(f)).ok) removePending(f)
+  // Recordings that can't be opened would only get in the way, so they are set aside: only when FFmpeg really looked and found no video, and
+  // never deleted. (Only what was there when the app started: a recording made since then may still be being written.)
+  for (const f of waiting) {
+    if (!existsSync(f)) continue
+    if (editor.currentFile === f) continue
+    const verdict = await checkStructure(f)
+    if (!verdict.ok && !verdict.unsure && editor.currentFile !== f) {
+      setAside([f])
+      if (recorder.getStatus().pending === basename(f)) recorder.update({ pending: newestPending() })
+    }
+  }
   if (!recorder.getStatus().pending) recorder.update({ pending: newestPending() })
 })

@@ -126,6 +126,30 @@ export function removePending(file: string): void {
   retryBusy(() => rmSync(mediaDirFor(file), { recursive: true, force: true }))
 }
 
+const DAMAGED = '.damaged'
+
+/**
+ * A recording (or a piece of one) that doesn't play is moved out of the way, never deleted: only the person deletes recordings.
+ * An empty file holds nothing, so that does go.
+ */
+export function setAside(files: string[]): void {
+  for (const p of files) {
+    if (!existsSync(p)) continue
+    if (statSync(p).size < 1024) rmSync(p, { force: true })
+    else {
+      let to = p + DAMAGED
+      for (let n = 2; existsSync(to); n++) to = `${p}.${n}${DAMAGED}`
+      moveFile(p, to)
+    }
+  }
+}
+
+/** What was set aside of a recording. */
+export function damagedOf(file: string): string[] {
+  const stem = basename(file).replace(/\.mp4$/i, '')
+  return readdirSync(dirname(file)).filter((n) => n.startsWith(`${stem}.`) && n.endsWith(DAMAGED)).map((n) => join(dirname(file), n))
+}
+
 /** Every piece of a recording that is still around, in order. */
 export function segmentsOf(file: string): string[] {
   const dir = dirname(file)
@@ -149,22 +173,35 @@ export async function recoverInterrupted(
     const m = /^(.*)\.recording\d*\.mp4$/i.exec(name)
     if (m) stems.add(m[1])
   }
-  for (const stem of stems) {
+  const recover = async (stem: string): Promise<void> => {
     const final = join(dir, `${stem}.mp4`)
     const pieces = segmentsOf(final).filter((p) => statSync(p).size > 0)
     const part = joiningFor(final)
-    let done = existsSync(final)
-    if (!done && pieces.length) {
-      const made = (pieces.length > 1 && (await joinPieces(pieces, part))) || (await remux(pieces[0], part))
+    let done = false
+    let whole = false
+    // (Pieces go only once the finished file is known to play. So if there are both, the app was closed while it was writing that file,
+    // which may be half a file: it is made again.)
+    if (pieces.length) {
+      whole = pieces.length > 1 ? await joinPieces(pieces, part) : await remux(pieces[0], part)
+      const made = whole || (pieces.length > 1 && !existsSync(final) && (await remux(pieces[0], part)))
       // (the app can be closed at any moment: half a file must never pass for the recording)
       if (made && existsSync(part)) {
+        retryBusy(() => rmSync(final, { force: true }))
         renameSync(part, final)
         done = true
       }
     }
     for (const p of [part, joinListFor(part)]) rmSync(p, { force: true })
-    // Keep the pieces only while there is nothing better to show for them.
+    // Keep the pieces while there is nothing to show for them; and those that are not in the finished file are set aside.
+    if (done && !whole) setAside(pieces.slice(1))
     if (done || !pieces.length) for (const p of [...segmentsOf(final), joinListFor(final)]) rmSync(p, { force: true })
+  }
+  for (const stem of stems) {
+    try {
+      await recover(stem)
+    } catch {
+      // a file that is still in use: everything is still there, so it is tried again at the next start
+    }
   }
 }
 
