@@ -1,0 +1,317 @@
+'use strict'
+// Everyday test (Windows only): what a person sees when they open, close, reopen and update the installed app.
+//   node test/e2e/everyday.cjs "<Screen-Snap-Setup-<version>.exe>" "<folder with the newer build and its latest.yml>" [--report]
+// A watcher (window-watch.cs) notes every window that appears on the screen, however briefly, and every program that starts. So this
+// proves: no terminal is ever seen, no PowerShell is ever started, the app opens on the first click whatever state it is in, and
+// "Restart to update" always ends with the new version on screen. --report only reports (to try it on an older version).
+const { _electron: electron } = require('playwright-core')
+const fs = require('node:fs')
+const http = require('node:http')
+const path = require('node:path')
+const { spawn, spawnSync } = require('node:child_process')
+
+if (process.platform !== 'win32') {
+  console.log('The everyday test needs Windows. Skipped.')
+  process.exit(0)
+}
+const ROOT = path.resolve(__dirname, '../..')
+const RESULTS = path.join(ROOT, 'test-results', 'everyday')
+fs.rmSync(RESULTS, { recursive: true, force: true })
+fs.mkdirSync(RESULTS, { recursive: true })
+const REPORT = process.argv.includes('--report')
+const SETUP = path.resolve(process.argv[2])
+const NEWER = path.resolve(process.argv[3])
+const OLD = /Setup-(\d+\.\d+\.\d+)\.exe$/.exec(SETUP)[1]
+const NEW = /version:\s*(\S+)/.exec(fs.readFileSync(path.join(NEWER, 'latest.yml'), 'utf8'))[1]
+const DIR = 'C:\\Snap Everyday Test' // with spaces, like a real folder
+const EXE = path.join(DIR, 'Screen Snap.exe')
+const DATA = path.join(process.env.APPDATA, 'Screen Snap')
+const PENDING = path.join(DATA, 'pending')
+const FFMPEG = require('ffmpeg-static')
+
+const results = []
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const log = (...a) => console.log(`[${new Date().toISOString().slice(11, 23)}]`, ...a)
+function check(name, ok, detail = '') {
+  results.push({ name, ok: !!ok, detail })
+  log(ok ? 'PASS' : 'FAIL', name, detail ? `— ${detail}` : '')
+  return ok
+}
+async function until(fn, ms, every = 100) {
+  const t0 = Date.now()
+  for (;;) {
+    let v = null
+    try {
+      v = await fn()
+    } catch {
+      /* not yet */
+    }
+    if (v) return v
+    if (Date.now() - t0 > ms) return null
+    await sleep(every)
+  }
+}
+
+// ---------- the watcher ----------
+const WATCH_LOG = path.join(RESULTS, 'windows.log')
+const STOP = path.join(RESULTS, 'stop')
+const CSC = path.join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe')
+const events = () =>
+  (fs.existsSync(WATCH_LOG) ? fs.readFileSync(WATCH_LOG, 'utf8') : '').split(/\r?\n/).filter(Boolean).map((l) => {
+    const [at, kind, ...r] = l.split('\t')
+    if (kind === 'start') return { at: +at, kind, pid: +r[0], exe: r[1], parent: `${r[3]} (${r[2]})` }
+    return { at: +at, kind, h: r[0], cls: r[1], title: r[2], pid: +r[3], exe: r[4] }
+  })
+const TERMINAL = /^(ConsoleWindowClass|CASCADIA_HOSTING_WINDOW_CLASS|PseudoConsoleWindow|VirtualConsoleClass)$/
+const isApp = (e) => /^Screen Snap\.exe$/i.test(e.exe || '')
+const shown = (since, title) => events().filter((e) => e.kind === 'show' && e.at >= since && isApp(e) && e.title === title)
+const hidden = (e) => events().find((x) => x.kind === 'hide' && x.h === e.h && x.at >= e.at)
+const UPDATING = 'Updating Screen Snap'
+const updatingWindows = (since) => events().filter((e) => e.kind === 'show' && e.at >= since && e.title === UPDATING)
+const dialogs = (since) => events().filter((e) => e.kind === 'show' && e.at >= since && e.cls === '#32770')
+
+// ---------- the app ----------
+let feedUrl = ''
+const env = () => ({ ...process.env, SCREEN_SNAP_UPDATE_FEED: feedUrl })
+/** One click on the shortcut. */
+const click = () => {
+  try {
+    spawn(EXE, [], { detached: true, stdio: 'ignore', env: env() }).on('error', (e) => log('click failed:', e.code)).unref()
+  } catch (e) {
+    log('click failed:', e.code)
+  }
+}
+const kill = async () => {
+  spawnSync('taskkill', ['/F', '/T', '/IM', 'Screen Snap.exe'], { windowsHide: true })
+  await sleep(1200)
+}
+const version = () => JSON.parse(require('@electron/asar').extractFile(path.join(DIR, 'resources', 'app.asar'), 'package.json').toString()).version
+const freshVersion = () => {
+  require('@electron/asar').uncacheAll()
+  return version()
+}
+const install = async () => {
+  await kill()
+  const r = spawnSync(SETUP, ['/S', '/currentuser', `/D=${DIR}`], { windowsHide: true, timeout: 300000 })
+  await until(() => freshVersion() === OLD, 60000)
+  return r.status
+}
+const launch = () => electron.launch({ executablePath: EXE, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], env: env(), timeout: 120000 })
+const page = (app, name) => until(() => app.windows().find((p) => p.url().includes(name)), 60000)
+/** Opens the app and waits until the newer version has been downloaded. */
+async function launchReady() {
+  const app = await launch()
+  const main = await page(app, 'index.html')
+  await until(() => main.evaluate(() => !!window.api), 30000)
+  await main.evaluate(() => window.api.checkForUpdates())
+  const s = await until(async () => {
+    const x = await main.evaluate(() => window.api.getUpdateStatus())
+    return x.state === 'ready' || x.state === 'error' ? x : null
+  }, 240000, 400)
+  if (!s || s.state !== 'ready') throw new Error(`the update was not downloaded: ${JSON.stringify(s)}`)
+  if ((await main.getAttribute('#settings-toggle', 'aria-expanded').catch(() => '')) !== 'true') await main.click('#settings-toggle').catch(() => {})
+  await main.waitForSelector('#update-action', { state: 'attached', timeout: 10000 })
+  return { app, main }
+}
+/** After a restart: the new version's window is up, the notice is gone, and what happened in between. */
+async function restarted(since, tag, { window = true } = {}) {
+  const up = await until(() => freshVersion() === NEW && shown(since + 500, 'Screen Snap')[0], 150000, 250)
+  check(`${tag}: the new version is on screen by itself`, up && freshVersion() === NEW, up ? `${((up.at - since) / 1000).toFixed(1)} s after the click` : 'never appeared')
+  if (window) {
+    const w = updatingWindows(since)
+    const gone = await until(() => updatingWindows(since).length && updatingWindows(since).every(hidden), 30000, 300)
+    check(`${tag}: a small window says that it is updating, and closes`, w.length === 1 && gone, w.map((x) => `${((x.at - since) / 1000).toFixed(1)}–${hidden(x) ? ((hidden(x).at - since) / 1000).toFixed(1) : 'still there'} s`).join(', ') || 'no such window')
+  }
+  check(`${tag}: no error message on the way`, !dialogs(since).length, dialogs(since).map((d) => `${d.exe}: ${d.title}`).join(', '))
+}
+
+async function part(name, fn) {
+  log(`--- ${name} ---`)
+  const at = Date.now()
+  try {
+    await fn()
+  } catch (e) {
+    check(`${name}: ran to the end`, false, String(e.message).slice(0, 300))
+  }
+  const seen = events().filter((e) => e.at >= at && e.kind === 'show' && TERMINAL.test(e.cls))
+  check(`${name}: no terminal window was seen, not even for an instant`, !seen.length, seen.map((e) => `${e.exe} "${e.title}" for ${hidden(e) ? hidden(e).at - e.at : '?'} ms`).join(' | '))
+  const shells = events().filter((e) => e.at >= at && e.kind === 'start' && /^(powershell|pwsh|wscript|cscript|mshta)\.exe$/i.test(e.exe))
+  check(`${name}: no PowerShell or other script program was started`, !shells.length, shells.map((e) => `${e.exe} by ${e.parent}`).join(' | '))
+}
+
+;(async () => {
+  await kill()
+  const made = spawnSync(CSC, ['/nologo', '/target:winexe', `/out:${path.join(RESULTS, 'window-watch.exe')}`, path.join(__dirname, 'window-watch.cs')], { encoding: 'utf8', windowsHide: true })
+  if (made.status !== 0) throw new Error(`the watcher did not compile: ${made.stdout}`)
+  const server = http.createServer((req, res) => {
+    const f = path.join(NEWER, path.basename(decodeURIComponent(req.url.split('?')[0])))
+    if (!fs.existsSync(f)) return res.writeHead(404).end()
+    res.writeHead(200, { 'Content-Length': fs.statSync(f).size })
+    fs.createReadStream(f).pipe(res)
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  feedUrl = `http://127.0.0.1:${server.address().port}`
+
+  spawn(path.join(RESULTS, 'window-watch.exe'), [WATCH_LOG, STOP], { stdio: 'ignore' })
+  await until(() => events().some((e) => e.kind === 'ready'), 15000)
+
+  // the watcher must be able to see what it is looking for
+  const proof = Date.now()
+  spawnSync('cmd.exe', ['/d', '/c', 'start "" /wait cmd.exe /c exit'], { windowsHide: true, timeout: 20000 })
+  await sleep(500)
+  check('The watcher notices a terminal that is up for only an instant', events().some((e) => e.at >= proof && e.kind === 'show' && TERMINAL.test(e.cls)))
+
+  await part('Installing', async () => check(`Version ${OLD} installs`, (await install()) === 0 && freshVersion() === OLD))
+
+  // twelve recordings waiting for review, as someone who uses it every day has
+  fs.mkdirSync(PENDING, { recursive: true })
+  const clip = path.join(RESULTS, 'clip.mp4')
+  spawnSync(FFMPEG, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=1280x720:r=30:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', clip], { windowsHide: true })
+  for (let i = 10; i < 22; i++) fs.copyFileSync(clip, path.join(PENDING, `Recording 2026-01-${i} 10-00-00.mp4`))
+
+  await part('Opening', async () => {
+    let t = Date.now()
+    click()
+    await until(() => shown(t, 'Screen Snap')[0], 60000)
+    await sleep(6000)
+    await kill()
+    const times = []
+    for (let i = 0; i < 3; i++) {
+      t = Date.now()
+      click()
+      const w = await until(() => shown(t, 'Screen Snap')[0], 40000, 30)
+      times.push(w ? w.at - t : 99999)
+      await sleep(1500)
+      await kill()
+    }
+    check('Opening: one click and the window is there within 4 seconds, with 12 recordings waiting', Math.max(...times) < 4000, `${times.join(', ')} ms`)
+    t = Date.now()
+    click()
+    await sleep(250)
+    click()
+    await sleep(400)
+    click()
+    await sleep(9000)
+    const up = shown(t, 'Screen Snap').filter((e) => !hidden(e))
+    check('Opening: three impatient clicks open it once', up.length === 1, `${up.length} windows`)
+    check('Opening: every recording that was waiting is still there', fs.readdirSync(PENDING).filter((f) => /^Recording 2026-01-\d+ 10-00-00\.mp4$/.test(f)).length === 12)
+    await kill()
+  })
+
+  await part('Opening it again', async () => {
+    const app = await launch()
+    await page(app, 'index.html')
+    await sleep(3000)
+    const state = () => app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('index.html'))
+      return w ? { visible: w.isVisible(), minimized: w.isMinimized(), focused: w.isFocused() } : null
+    })
+    const ready = async () => {
+      const s = await state()
+      return s && s.visible && !s.minimized ? s : null
+    }
+    const panel = (what) => app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('index.html'))[w](), what)
+    for (const [what, how] of [['minimised', 'minimize'], ['hidden', 'hide'], ['minimised again', 'minimize']]) {
+      await panel(how)
+      await sleep(700)
+      click()
+      const ok = await until(ready, 5000, 60)
+      check(`Opening it again: one click brings it back when it is ${what}`, !!ok, JSON.stringify(await state()))
+    }
+    await app.close().catch(() => {})
+    await kill()
+    // closed and clicked again straight away
+    const slow = []
+    for (const gap of [0, 40, 120, 300, 700, 1500]) {
+      const a = await launch()
+      await page(a, 'index.html')
+      await sleep(1500)
+      const t = Date.now()
+      await a.evaluate(({ BrowserWindow }) => setTimeout(() => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('index.html')).close(), 0)).catch(() => {})
+      await sleep(gap)
+      click()
+      const w = await until(() => shown(t, 'Screen Snap').find((e) => !hidden(e)), 9000, 60)
+      if (w) await sleep(1200)
+      const stays = w && !hidden(w)
+      slow.push(`${gap} ms: ${stays ? `${w.at - t} ms` : 'NOT OPEN'}`)
+      await kill()
+    }
+    check('Opening it again: closed and clicked again at once, it opens every time', !slow.some((x) => /NOT/.test(x)), slow.join(', '))
+  })
+
+  await part('Restart to update', async () => {
+    const { main } = await launchReady()
+    const t = Date.now()
+    await main.click('#update-action', { noWaitAfter: true }).catch(() => {})
+    await restarted(t, 'Restart to update')
+    await kill()
+  })
+
+  await part('Restart to update with a video open', async () => {
+    await install()
+    const { app, main } = await launchReady()
+    await main.evaluate(() => window.api.openReview())
+    const ed = await page(app, 'editor.html')
+    await until(() => ed.evaluate(() => !!window.__editor?.store?.project), 30000)
+    await ed.fill('#name', 'Edited before the update')
+    const t = Date.now()
+    await main.click('#update-action', { noWaitAfter: true }).catch(() => {})
+    await restarted(t, 'With a video open')
+    const back = await until(() => shown(t + 500, 'Review recording')[0], 15000)
+    check('With a video open: the video opens again after the update', !!back)
+    check('With a video open: the last thing typed was kept', fs.readdirSync(PENDING).some((f) => /\.project\.json$/.test(f) && fs.readFileSync(path.join(PENDING, f), 'utf8').includes('Edited before the update')))
+    await kill()
+  })
+
+  await part('Closing it with an update waiting', async () => {
+    await install()
+    const { app } = await launchReady()
+    const t = Date.now()
+    await app.evaluate(({ app: a }) => setTimeout(() => a.quit(), 0)).catch(() => {})
+    await sleep(1200)
+    click() // the person changes their mind and opens it at once
+    await restarted(t, 'Closed and opened again during the update')
+    await kill()
+  })
+
+  const helper = path.join(DIR, 'resources', 'bin', 'snap-helper.exe')
+  if (fs.existsSync(helper)) await part('An update that goes wrong', async () => {
+    const work = path.join(DATA, 'updating test')
+    fs.mkdirSync(work, { recursive: true })
+    const run = async (installer, limit) => {
+      const t = Date.now()
+      const p = spawn(helper, ['update', '--installer', installer, '--app', EXE, '--pid', '0', '--version', '9.9.9', '--work', work, '--open', '1', '--limit', String(limit)], { stdio: 'ignore', env: env() })
+      const code = await Promise.race([new Promise((r) => p.once('exit', r)), sleep(90000).then(() => 'stuck')])
+      const w = shown(t, 'Screen Snap')[0]
+      const seconds = Math.round((Date.now() - t) / 1000)
+      await kill()
+      return { code, seconds, opened: !!w }
+    }
+    const broken = await run(path.join(process.env.SystemRoot, 'System32', 'where.exe'), 20)
+    check('An installer that fails: it says so, the version you had opens again, and the window goes away', broken.code === 1 && broken.opened, JSON.stringify(broken))
+    const hung = await run(hangingProgram(), 5)
+    check('An installer that hangs: it is stopped, the version you had opens again, and the window goes away', hung.code === 1 && hung.opened, JSON.stringify(hung))
+  })
+
+  fs.writeFileSync(STOP, '')
+  await kill()
+  server.close()
+})()
+  .catch((e) => check('The test ran to the end', false, e.stack))
+  .finally(() => {
+    fs.writeFileSync(STOP, '')
+    fs.writeFileSync(path.join(RESULTS, 'results.json'), JSON.stringify(results, null, 2))
+    const bad = results.filter((r) => !r.ok)
+    console.log(`\n${results.length - bad.length}/${results.length} everyday checks passed`)
+    bad.forEach((r) => console.log(`  FAILED: ${r.name} — ${r.detail}`))
+    process.exit(bad.length && !REPORT ? 1 : 0)
+  })
+
+/** A program that never ends by itself, standing in for an installer that hangs. */
+function hangingProgram() {
+  const src = path.join(RESULTS, 'hang.cs')
+  const exe = path.join(RESULTS, 'hang.exe')
+  fs.writeFileSync(src, 'static class H { static void Main() { System.Threading.Thread.Sleep(600000); } }')
+  spawnSync(CSC, ['/nologo', '/target:winexe', `/out:${exe}`, src], { windowsHide: true })
+  return exe
+}

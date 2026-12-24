@@ -1,0 +1,44 @@
+name: Everyday check
+# Installs, opens, closes, reopens and updates the app on a real Windows computer while watching the screen for anything that should
+# not be there (a terminal, an error message, an app that doesn't open). Runs before a change goes to main. Publishes nothing.
+on:
+  push:
+    branches: [editor-v3]
+    paths: ['src/main/**', 'native/win/**', 'scripts/**', 'electron-builder.yml', 'package-lock.json', 'test/e2e/everyday.cjs', 'test/e2e/window-watch.cs', '.github/workflows/everyday-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx electron-builder --win nsis --publish never -c.extraMetadata.version=2.0.0 -c.directories.output=dist-newer -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
+      # the version people have now, to see that this check finds what is wrong with it
+      - name: The published version
+        if: contains(github.event.head_commit.message, '[compare]')
+        shell: bash
+        run: |
+          curl -sSfL -o latest.yml https://github.com/ownhouseshaun/screen-recorder/releases/download/updates/latest.yml
+          v=$(sed -n 's/^version: *//p' latest.yml | tr -d '\r')
+          curl -sSfL -o "Screen-Snap-Setup-$v.exe" "https://github.com/ownhouseshaun/screen-recorder/releases/download/updates/Screen-Snap-Setup-$v.exe"
+          node test/e2e/everyday.cjs "Screen-Snap-Setup-$v.exe" dist-newer --report
+          mv test-results/everyday test-results/everyday-published
+      - run: npx electron-builder --win nsis --publish never -c.extraMetadata.version=1.9.0 -c.directories.output=dist-older -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
+      - name: This version
+        shell: bash
+        run: node test/e2e/everyday.cjs dist-older/Screen-Snap-Setup-1.9.0.exe dist-newer
+      - uses: actions/upload-artifact@v7
+        if: always()
+        continue-on-error: true
+        with:
+          name: everyday
+          path: test-results
+          retention-days: 2
