@@ -162,6 +162,8 @@ export interface EditorApi {
   saveAsset(spec: AssetSave): Promise<{ path?: string; error?: string }>
   /** Saves the edit so far next to the recording (called as the person works), so the recording can be opened again later. */
   saveProject(req: { project: Project; fileName: string }): Promise<boolean>
+  /** The app is about to restart: write down the latest changes. */
+  onFlush(cb: () => Promise<void>): void
   /** Is speech recognition part of this build, and is its model on this computer? */
   transcribeStatus(): Promise<{ engine: boolean; model: boolean; modelBytes: number; modelName: string } | null>
   /** Writes down the speech in one sound file ('recording', 'recording-mic', 'camera', or an added file); downloads the model first when needed. */

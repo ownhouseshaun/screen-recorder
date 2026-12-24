@@ -2,9 +2,9 @@ import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, shell } from 'electron'
-import { autoUpdater, type ProgressInfo, type UpdateInfo } from 'electron-updater'
+import { autoUpdater, type ProgressInfo, type UpdateDownloadedEvent, type UpdateInfo } from 'electron-updater'
 import { friendlyUpdateError, type UpdateStatus } from '../shared/updates.ts'
-import { showUpdatingWindow } from './updating-window.ts'
+import { startUpdate } from './helper.ts'
 
 const LOCAL_FEED = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/
 /** The tests can also read the "newer build" from one fixed GitHub release (to try GitHub's real download links). */
@@ -19,6 +19,8 @@ interface Deps {
   auto: () => boolean
   /** A reason NOT to restart right now (recording, a screenshot being edited…), or null when it's fine. */
   busy: () => string | null
+  /** Called just before the restart: put away what is open so that it can be opened again afterwards. */
+  prepare: () => Promise<void>
 }
 
 /** Build-time facts stamped into the packaged package.json by CI. */
@@ -35,6 +37,7 @@ function appMeta(): { signedBuild: boolean; releasePage: string } {
  * The installed app updates itself: it looks for a newer version in the background, downloads only what changed, and installs
  * it the next time the app is closed (or when the person clicks "Restart to update"). Settings and unsaved recordings are kept
  * because they live outside the program folder.
+ * On Windows the installing is done by the helper (helper.ts): it shows a small window, checks the result and opens the app again.
  */
 export class Updater extends EventEmitter {
   private status: UpdateStatus
@@ -45,6 +48,12 @@ export class Updater extends EventEmitter {
   private checking = false
   private lastCheck = 0
   private readonly staleAfter: number
+  /** The downloaded installer. */
+  private installer = ''
+  private restarting = false
+  /** The app was asked for again while it was closing. */
+  private reopenWanted = false
+  private sessionEnding = false
 
   constructor(private readonly deps: Deps) {
     super()
@@ -84,8 +93,33 @@ export class Updater extends EventEmitter {
     )
     autoUpdater.on('update-not-available', () => this.set({ state: 'none', latest: undefined, percent: undefined }))
     autoUpdater.on('download-progress', (p: ProgressInfo) => this.set({ state: 'downloading', percent: p.percent }))
-    autoUpdater.on('update-downloaded', (info: UpdateInfo) => this.set({ state: 'ready', latest: info.version, percent: 100 }))
+    autoUpdater.on('update-downloaded', (info: UpdateDownloadedEvent) => {
+      this.installer = info.downloadedFile
+      this.set({ state: 'ready', latest: info.version, percent: 100 })
+    })
+    // Closed with an update waiting: it is installed now (this comes before the library's own way of doing that, which shows nothing).
+    app.on('quit', (_e, code) => {
+      if (this.restarting || code !== 0 || !this.waitsForQuit()) return
+      if (this.sessionEnding || startUpdate(this.installer, this.status.latest!, this.reopenWanted)) autoUpdater.autoInstallOnAppQuit = false
+    })
+    // Windows is shutting down or signing out: an installer started now would be cut off half way and leave no app at all.
+    app.on('browser-window-created', (_e, win) => win.on('session-end', () => (this.sessionEnding = true)))
     autoUpdater.on('error', (err: Error) => this.set({ state: 'error', detail: friendlyUpdateError(String(err?.message ?? err)) }))
+  }
+
+  private waitsForQuit(): boolean {
+    return process.platform === 'win32' && this.status.state === 'ready' && !!this.installer && !!this.status.latest
+  }
+
+  get isRestarting(): boolean {
+    return this.restarting
+  }
+
+  /** The app is closing and is asked for again: true when the update that is about to start will open it. */
+  reopenAfterQuit(): boolean {
+    if (this.restarting) return true
+    this.reopenWanted = true
+    return this.waitsForQuit()
   }
 
   getStatus(): UpdateStatus {
@@ -151,14 +185,19 @@ export class Updater extends EventEmitter {
   }
 
   /** Closes the app, installs the downloaded update and starts the new version. */
-  install(): { ok: boolean; reason?: string } {
+  async install(): Promise<{ ok: boolean; reason?: string }> {
+    if (this.restarting) return { ok: true }
     if (this.status.state !== 'ready') return { ok: false, reason: 'No update is ready yet.' }
     const busy = this.deps.busy()
     if (busy) return { ok: false, reason: busy }
-    setImmediate(() => {
-      showUpdatingWindow() // the installer is silent: this says what is happening until the new copy opens
-      autoUpdater.quitAndInstall(true, true)
-    })
+    this.restarting = true
+    await this.deps.prepare().catch(() => undefined)
+    if (startUpdate(this.installer, this.status.latest!, true)) {
+      autoUpdater.autoInstallOnAppQuit = false // the helper does it
+      app.quit()
+      // Whatever might hold up the closing: everything is saved by now, so go.
+      setTimeout(() => app.exit(0), 8000)
+    } else setImmediate(() => autoUpdater.quitAndInstall(true, true))
     return { ok: true }
   }
 }

@@ -1,4 +1,5 @@
 'use strict'
+// Runs before every packaging: builds the Windows helper, and repairs the installer toolkit.
 // electron-builder 25's Windows installer can crash (0xC0000005) in its first second on a computer that never had the app: it asks Windows
 // for the "user programs" folder and then reads thousands of characters past the end of the short answer. It never used that answer (the
 // line before already chose the same folder), so the lookup is taken out. Later versions of electron-builder rewrote it; once this app uses
@@ -15,7 +16,8 @@ function withoutFaultyLookup(script) {
   return script
 }
 
-module.exports = async () => {
+module.exports = async (context) => {
+  if (context?.electronPlatformName === 'win32') require('./build-helper.cjs')()
   const file = path.join(path.dirname(require.resolve('app-builder-lib/package.json')), 'templates', 'nsis', 'multiUser.nsh')
   const was = fs.readFileSync(file, 'utf8')
   const now = withoutFaultyLookup(was)

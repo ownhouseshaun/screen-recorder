@@ -31,6 +31,7 @@ const editor: EditorApi = {
     return () => ipcRenderer.removeListener('editor:transcribe-progress', listener)
   },
   saveText: (spec) => ipcRenderer.invoke('editor:save-text', spec),
+  onFlush: (cb) => ipcRenderer.on('editor:flush', () => void cb().finally(() => ipcRenderer.invoke('editor:flushed'))),
   saveProject: (req) => ipcRenderer.invoke('editor:save-project', req),
   grabFrame: (spec) => ipcRenderer.invoke('editor:grab-frame', spec),
   pathFor: (file) => webUtils.getPathForFile(file),

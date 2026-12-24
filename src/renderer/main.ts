@@ -337,6 +337,8 @@ function renderUpdate(s: UpdateStatus): void {
   // The status line (with the download's progress) says what is going on; when there is something to click it becomes a button.
   const button = updateButton(s)
   el.updateAction.hidden = !button
+  el.updateAction.disabled = false
+  el.updateHint.classList.remove('warn')
   el.updateAction.textContent = button?.label ?? ''
   el.updateAction.dataset.action = button?.action ?? ''
   el.updateCheck.hidden = !!button
@@ -349,11 +351,15 @@ function renderUpdate(s: UpdateStatus): void {
 async function runUpdateAction(): Promise<void> {
   const action = el.updateAction.dataset.action
   if (action === 'restart') {
-    const res = await api.installUpdate()
-    if (!res.ok) {
-      el.warning.hidden = false
-      el.warning.textContent = res.reason ?? 'Can’t restart right now.'
-    }
+    // answer the click at once: closing and saving what is open can take a moment
+    el.updateAction.disabled = true
+    el.updateAction.textContent = 'Restarting…'
+    const res = await api.installUpdate().catch(() => ({ ok: false, reason: 'Can’t restart right now. Close Screen Snap and open it again to update.' }))
+    if (res.ok) return
+    if (update) renderUpdate(update)
+    // right under the button, where the person is looking
+    el.updateHint.textContent = res.reason ?? 'Can’t restart right now.'
+    el.updateHint.classList.add('warn')
   } else if (action === 'download' || action === 'open') await api.downloadUpdate()
 }
 

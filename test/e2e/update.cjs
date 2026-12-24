@@ -32,11 +32,6 @@ const UPDATE_OUT = path.join(ROOT, 'dist-update')
 const results = []
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const log = (...a) => console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a)
-/** Like check(), but only reported: used while a new piece is still being proven on real Windows (it does not fail the run). */
-function soft(name, ok, detail = '') {
-  log(ok ? 'PASS' : 'NOTE (not blocking)', name, detail ? `— ${detail}` : '')
-  return ok
-}
 function check(name, ok, detail = '') {
   results.push({ name, ok, detail })
   log(ok ? 'PASS' : 'FAIL', name, detail ? `— ${detail}` : '')
@@ -112,23 +107,6 @@ async function waitFor(fn, ms, every = 1000) {
     log(`installer finished: exit ${inst.status}${inst.error ? `, ${inst.error.message}` : ''}`)
     check(`The older build (${OLD}) installed`, !!(await waitFor(() => fs.existsSync(EXE), 180000)) && exeVersion().startsWith(OLD), `${exeVersion()} at ${EXE}`)
 
-    // The "Updating" window on its own, started the way the app starts it (no Electron involved): is its script valid PowerShell, does the window appear?
-    {
-      const f = path.join(RESULTS, 'updating-window.ps1')
-      const gen = spawnSync(process.execPath, ['-e', `import('./src/main/updating-window.ts').then((m) => require('node:fs').writeFileSync(${JSON.stringify(f)}, m.updatingScript()))`], { cwd: ROOT, encoding: 'utf8' })
-      const parsed = ps(`$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseFile('${f}',[ref]$t,[ref]$e);if($e.Count){($e | ForEach-Object { "line $($_.Extent.StartLineNumber): $($_.Message)" }) -join ' | '}else{'OK'}`)
-      check('The "Updating" window script is valid PowerShell', parsed === 'OK', parsed || (gen.stderr || '').slice(0, 200))
-      spawnSync(process.execPath, ['-e', `import('./src/main/updating-window.ts').then((m) => m.showUpdatingWindow())`], { cwd: ROOT, encoding: 'utf8' })
-      const shownAlone = await waitFor(() => splashCount() !== '0', 25000, 700)
-      check('Started on its own (no app involved), the "Updating" window appears', !!shownAlone)
-      if (!shownAlone) {
-        log('standalone spawn log:', ps('Get-Content "$env:TEMP\\screen-snap-updating-spawn.log" -ErrorAction SilentlyContinue'))
-        log('standalone window log:', ps('Get-Content "$env:TEMP\\screen-snap-updating.log" -ErrorAction SilentlyContinue'))
-      }
-      spawnSync('taskkill', ['/F', '/FI', 'WINDOWTITLE eq Updating Screen Snap'], { windowsHide: true })
-      spawnSync('powershell.exe', ['-NoProfile', '-Command', 'Remove-Item "$env:TEMP\\screen-snap-updating*.log" -ErrorAction SilentlyContinue'], { windowsHide: true })
-    }
-
     // 4) run it; it must find the update on its own feed and download it in the background
     const launch = () => electron.launch({ executablePath: EXE, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
       env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: feedUrl }, timeout: 120000 })
@@ -167,13 +145,11 @@ async function waitFor(fn, ms, every = 1000) {
     const splash = await waitFor(() => splashCount() !== '0', 20000, 500)
     check('A small "Updating Screen Snap" window is on screen while the update installs', !!splash, splash ? '' : 'no such window')
     if (!splash) {
-      log('powershell processes:', ps('Get-Process powershell -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) [$($_.MainWindowTitle)]" }'))
-      log('window log:', ps('Get-Content "$env:TEMP\\screen-snap-updating.log" -ErrorAction SilentlyContinue'))
-      log('spawn log:', ps('Get-Content "$env:TEMP\\screen-snap-updating-spawn.log" -ErrorAction SilentlyContinue'))
+      log('update log:', ps('Get-Content "$env:APPDATA\\Screen Snap\\updating\\update.log" -ErrorAction SilentlyContinue'))
     }
     const installed = await waitFor(() => exeVersion().startsWith(NEW), 240000, 2000)
     check(`The installer replaced the program with ${NEW}`, !!installed, exeVersion())
-    // The installer restarts the app by itself.
+    // The helper opens the new version.
     const relaunched = await waitFor(() => running(), 90000, 1000)
     check('The new version started itself after the update', !!relaunched)
     const splashGone = await waitFor(() => splashCount() === '0', 30000, 1000)

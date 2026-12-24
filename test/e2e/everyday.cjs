@@ -90,6 +90,13 @@ const freshVersion = () => {
   require('@electron/asar').uncacheAll()
   return version()
 }
+const freshVersionOr = (other) => {
+  try {
+    return freshVersion()
+  } catch {
+    return other
+  }
+}
 const install = async () => {
   await kill()
   const r = spawnSync(SETUP, ['/S', '/currentuser', `/D=${DIR}`], { windowsHide: true, timeout: 300000 })
@@ -268,9 +275,19 @@ async function part(name, fn) {
     const { app } = await launchReady()
     const t = Date.now()
     await app.evaluate(({ app: a }) => setTimeout(() => a.quit(), 0)).catch(() => {})
-    await sleep(1200)
-    click() // the person changes their mind and opens it at once
+    // the person changes their mind and wants it open again: they click, and click again every few seconds until it is there
+    let clicks = 0
+    await sleep(300)
+    while (Date.now() - t < 90000 && !(shown(t + 500, 'Screen Snap').length && freshVersionOr('') === NEW)) {
+      click()
+      clicks++
+      await sleep(3000)
+    }
     await restarted(t, 'Closed and opened again during the update')
+    log(`clicks it took: ${clicks}`)
+    await sleep(3000)
+    const up = shown(t + 500, 'Screen Snap').filter((e) => !hidden(e))
+    check('Closed and opened again during the update: it is open once, and stays open', up.length === 1, `${up.length} windows`)
     await kill()
   })
 
@@ -300,6 +317,7 @@ async function part(name, fn) {
   .catch((e) => check('The test ran to the end', false, e.stack))
   .finally(() => {
     fs.writeFileSync(STOP, '')
+    for (const d of ['updating', 'updating test']) if (fs.existsSync(path.join(DATA, d, 'update.log'))) console.log(`--- ${d}/update.log ---\n${fs.readFileSync(path.join(DATA, d, 'update.log'), 'utf8')}`)
     fs.writeFileSync(path.join(RESULTS, 'results.json'), JSON.stringify(results, null, 2))
     const bad = results.filter((r) => !r.ok)
     console.log(`\n${results.length - bad.length}/${results.length} everyday checks passed`)

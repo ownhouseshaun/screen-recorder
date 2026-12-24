@@ -3,6 +3,7 @@ out/
 dist/
 build/
 resources/mac/mac-helper
+resources/win/
 *.log
 test-results/
 

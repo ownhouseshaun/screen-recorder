@@ -51,6 +51,7 @@ export class EditorController {
   private win: BrowserWindow | null = null
   private file: string | null = null
   private exportProc: ChildProcess | null = null
+  private flushed: () => void = () => undefined
   private cancelled = false
   /** Files the person added to this video, by id (the recording itself is 'recording'). */
   private readonly added = new Map<string, Added>()
@@ -121,6 +122,7 @@ export class EditorController {
       if (this.owns(e.sender)) this.transcriber.cancel()
     })
     ipcMain.handle('editor:save-text', (e, spec: { name: string; ext: 'txt' | 'srt' | 'vtt'; content: string }) => (this.owns(e.sender) ? this.saveText(spec) : {}))
+    ipcMain.handle('editor:flushed', (e) => this.owns(e.sender) && this.flushed())
     ipcMain.handle('editor:save-project', (e, req: { project: Project; fileName: string }) => (this.owns(e.sender) ? this.saveProject(req) : false))
     // looking at the video for the AI helper: everything here stays on this computer; only pressing Ask sends pictures
     ipcMain.handle('editor:look-changes', async (e, spec: { media: string; crop: Rect | null }) => {
@@ -189,6 +191,22 @@ export class EditorController {
 
   isOpen(): boolean {
     return !!this.win && !this.win.isDestroyed()
+  }
+
+  /** Why the editor can't be closed right now, or null. */
+  working(): string | null {
+    if (this.exportProc) return 'A video is being saved. Restart when it is done.'
+    if (this.transcriber.running) return 'A transcript is being made. Restart when it is done.'
+    return null
+  }
+
+  /** Before a restart: writes down the latest changes. Returns the recording to open again afterwards (none once it has been saved as a video). */
+  async putAway(): Promise<string | null> {
+    if (!this.isOpen() || !this.file) return null
+    const done = new Promise<void>((resolve) => (this.flushed = resolve))
+    this.win!.webContents.send('editor:flush')
+    await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 4000))])
+    return this.savedOnce && !isKept(this.file) ? null : this.file
   }
 
   open(file: string): void {

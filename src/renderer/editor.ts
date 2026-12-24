@@ -390,6 +390,7 @@ async function init(): Promise<void> {
   })
   nameInput.addEventListener('input', persistSoon)
   void persistNow()
+  api.onFlush(() => persistNow())
 
   player = new Player(store, { frame, layers: $('layers'), pips: $('pips'), canvas: $<HTMLCanvasElement>('overlay-canvas') })
   player.recordingUrl = src.url

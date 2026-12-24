@@ -28,7 +28,10 @@ export const thumbFileFor = (file: string): string => file.replace(/\.mp4$/i, '.
 /** The computer sound / microphone of a recording taken out as files of their own, for the editor. */
 export const trackFileFor = (file: string, kind: 'pc' | 'mic'): string => file.replace(/\.mp4$/i, `.${kind}.m4a`)
 
-const isRecording = (name: string): boolean => /\.mp4$/i.test(name) && !/\.(recording\d*|proxy|camera)\.mp4$/i.test(name)
+/** An interrupted recording while it is being put back together; it gets its real name only when it is complete. */
+const joiningFor = (file: string): string => file.replace(/\.mp4$/i, '.joining.mp4')
+
+const isRecording = (name: string): boolean => /\.mp4$/i.test(name) && !/\.(recording\d*|proxy|camera|joining)\.mp4$/i.test(name)
 
 /** Resolves a basename to a file inside the pending folder, refusing anything else. */
 export function resolvePending(name: string): string | null {
@@ -149,9 +152,17 @@ export async function recoverInterrupted(
   for (const stem of stems) {
     const final = join(dir, `${stem}.mp4`)
     const pieces = segmentsOf(final).filter((p) => statSync(p).size > 0)
+    const part = joiningFor(final)
     let done = existsSync(final)
-    if (!done && pieces.length === 1) done = await remux(pieces[0], final)
-    else if (!done && pieces.length > 1) done = (await joinPieces(pieces, final)) || (await remux(pieces[0], final))
+    if (!done && pieces.length) {
+      const made = (pieces.length > 1 && (await joinPieces(pieces, part))) || (await remux(pieces[0], part))
+      // (the app can be closed at any moment: half a file must never pass for the recording)
+      if (made && existsSync(part)) {
+        renameSync(part, final)
+        done = true
+      }
+    }
+    for (const p of [part, joinListFor(part)]) rmSync(p, { force: true })
     // Keep the pieces only while there is nothing better to show for them.
     if (done || !pieces.length) for (const p of [...segmentsOf(final), joinListFor(final)]) rmSync(p, { force: true })
   }

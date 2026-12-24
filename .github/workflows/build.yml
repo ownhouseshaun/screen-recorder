@@ -157,6 +157,12 @@ jobs:
         shell: bash
         run: node test/e2e/update.cjs "dist/Screen-Snap-Setup-$APP_VERSION.exe"
 
+      # Opens, closes, reopens and updates the installed app the way a person does, while watching the screen: no terminal may be seen even
+      # for an instant, one click must always open the app, and "Restart to update" must always end with the new version on screen.
+      - name: Everyday test (no terminals, opens on the first click, restarts into the update)
+        shell: bash
+        run: node test/e2e/everyday.cjs "dist/Screen-Snap-Setup-$APP_VERSION.exe" dist-update
+
       # The same update test, but the newer build is hosted on GitHub itself (one fixed release, "update-test") and downloaded through
       # GitHub's real download links, redirects and partial downloads included — the way installed copies get their updates.
       # It cannot hold up a release while it is being proven; a failure shows in this step.
@@ -208,6 +214,7 @@ jobs:
             test-results/e2e
             test-results/update
             test-results/update-github
+            test-results/everyday
           if-no-files-found: ignore
           retention-days: 2
 

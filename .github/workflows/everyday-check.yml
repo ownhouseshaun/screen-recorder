@@ -9,8 +9,16 @@ permissions:
   contents: read
 jobs:
   check:
+    strategy:
+      fail-fast: false
+      matrix:
+        # "published" tries the version people have now, to see that this check finds what is wrong with it (only when asked for)
+        which: ${{ fromJSON(contains(github.event.head_commit.message, '[compare]') && '["this","published"]' || '["this"]') }}
     runs-on: windows-latest
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -20,25 +28,24 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - run: npx electron-builder --win nsis --publish never -c.extraMetadata.version=2.0.0 -c.directories.output=dist-newer -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
-      # the version people have now, to see that this check finds what is wrong with it
+      - name: Package a newer version
+        run: npx electron-builder --win nsis --publish never -c.extraMetadata.version=2.0.0 -c.directories.output=dist-newer -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
       - name: The published version
-        if: contains(github.event.head_commit.message, '[compare]')
-        shell: bash
+        if: matrix.which == 'published'
         run: |
-          curl -sSfL -o latest.yml https://github.com/ownhouseshaun/screen-recorder/releases/download/updates/latest.yml
-          v=$(sed -n 's/^version: *//p' latest.yml | tr -d '\r')
-          curl -sSfL -o "Screen-Snap-Setup-$v.exe" "https://github.com/ownhouseshaun/screen-recorder/releases/download/updates/Screen-Snap-Setup-$v.exe"
+          feed=https://github.com/ownhouseshaun/screen-recorder/releases/download/updates
+          v=$(curl -sSfL $feed/latest.yml | sed -n 's/^version: *//p' | tr -d '\r')
+          curl -sSfL -o "Screen-Snap-Setup-$v.exe" "$feed/Screen-Snap-Setup-$v.exe"
           node test/e2e/everyday.cjs "Screen-Snap-Setup-$v.exe" dist-newer --report
-          mv test-results/everyday test-results/everyday-published
-      - run: npx electron-builder --win nsis --publish never -c.extraMetadata.version=1.9.0 -c.directories.output=dist-older -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
       - name: This version
-        shell: bash
-        run: node test/e2e/everyday.cjs dist-older/Screen-Snap-Setup-1.9.0.exe dist-newer
+        if: matrix.which == 'this'
+        run: |
+          npx electron-builder --win nsis --publish never -c.extraMetadata.version=1.9.0 -c.directories.output=dist-older -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
+          node test/e2e/everyday.cjs dist-older/Screen-Snap-Setup-1.9.0.exe dist-newer
       - uses: actions/upload-artifact@v7
         if: always()
         continue-on-error: true
         with:
-          name: everyday
+          name: everyday-${{ matrix.which }}
           path: test-results
           retention-days: 2

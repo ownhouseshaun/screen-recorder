@@ -1,3 +1,4 @@
+import './hide-consoles.ts' // first: nothing this app starts may ever show a terminal
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import {
@@ -9,6 +10,7 @@ import { registerAiIpc, stopAi } from './ai/index.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
 import { EditorController } from './editor.ts'
+import { helperPath, openAfterUpdate, rememberOpen, takeReopen, updateAtWork } from './helper.ts'
 import { buildGrabArgs, compareBar } from './barprobe.ts'
 import { availableFormats } from './ffmpeg-codecs.ts'
 import { migrateFromOldName } from './migrate.ts'
@@ -69,7 +71,12 @@ let cancelCountdown: (() => void) | null = null
 let startAborted = false
 let countdownWin: BrowserWindow | null = null
 
-if (!app.requestSingleInstanceLock()) app.quit()
+// Opened while an update is replacing the program: that update opens the app when it is done.
+const updating = updateAtWork()
+if (updating) openAfterUpdate()
+// Already open: the copy that is running comes to the front (see 'second-instance'), and this one must not touch anything.
+const isFirst = !updating && app.requestSingleInstanceLock()
+if (!isFirst) app.exit(0)
 
 function loadPage(win: BrowserWindow, page: Page, query: Record<string, string> = {}): void {
   const devUrl = process.env.ELECTRON_RENDERER_URL
@@ -148,8 +155,12 @@ const updater = new Updater({
   busy: () => {
     if (recorder.getStatus().state !== 'idle') return 'Finish your recording (or screenshot) first, then restart to update.'
     if (shots.isOpen()) return 'Save or discard the screenshot you are editing first — unsaved screenshots are not kept across a restart.'
-    if (editor.isOpen()) return 'Save or finish the video you are editing first, then restart to update.'
-    return null
+    return editor.working()
+  },
+  // An open video doesn't stand in the way: the edit is kept, and it is opened again after the restart.
+  prepare: async () => {
+    const file = await editor.putAway()
+    if (file) rememberOpen(basename(file))
   }
 })
 // Say so once per version, even when the app is in the background: a notice that opens Screen Snap, where the banner has the button.
@@ -256,7 +267,15 @@ function createMainWindow(): void {
   })
   // Keeps the control panel out of every recording (WDA_EXCLUDEFROMCAPTURE on Windows 10 2004+).
   mainWindow.setContentProtection(true)
-  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  const win = mainWindow
+  let appeared = false
+  const appear = (): void => {
+    if (appeared || win.isDestroyed()) return
+    appeared = true
+    if (!win.isVisible() && !panelHiddenForRecording) win.show()
+  }
+  win.once('ready-to-show', appear)
+  setTimeout(appear, 4000) // whatever goes wrong with drawing it: a click on the shortcut must open something
   mainWindow.on('focus', () => updater.checkIfStale())
   mainWindow.on('close', (e) => {
     if (!quitting && recorder.getStatus().state !== 'idle') {
@@ -273,11 +292,29 @@ function createMainWindow(): void {
 }
 
 function showMainWindow(): void {
+  if (!app.isReady()) return // still starting: the window is on its way
   if (!mainWindow) createMainWindow()
   else {
+    if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.show()
+    mainWindow.moveTop()
     mainWindow.focus()
   }
+}
+
+let relaunching = false
+/** The shortcut was clicked while the app is open (or is just closing). */
+function openedAgain(): void {
+  const anythingLeft = BrowserWindow.getAllWindows().some((w) => !w.isDestroyed() && w.isVisible())
+  if (!quitting || (anythingLeft && recorder.getStatus().state === 'idle' && !updater.isRestarting)) {
+    quitting = false
+    showMainWindow()
+    return
+  }
+  // It is on its way out: it opens again as soon as it has closed (after the update, if one is about to be installed).
+  if (relaunching || updater.reopenAfterQuit()) return
+  relaunching = true
+  app.relaunch()
 }
 
 // The hidden audio window keeps Electron's window-all-closed from firing, so quit explicitly.
@@ -811,7 +848,7 @@ async function grabAttempts(display: Display): Promise<Attempt[]> {
     list = [{ ...base, backend: 'x11grab', x11Display: process.env.DISPLAY ?? ':0', rect: toPhysical(display.bounds) }]
   } else {
     const features = await detectFeatures()
-    const outputs = s.backend === 'gdigrab' ? [] : await dxgiOutputs()
+    const outputs = s.backend === 'gdigrab' ? [] : await dxgiOutputs(helperPath())
     list = windowsAttempts(base, s, display, toPhysical(display.bounds), features.ddagrab, outputs)
   }
   // The encoder doesn't matter for one picture, so drop the duplicates that only differ by it.
@@ -838,7 +875,7 @@ async function startRecording(): Promise<void> {
   // Everything slow happens before the countdown, so recording starts right after "1".
   const [features, outputs] = await Promise.all([
     detectFeatures(),
-    process.platform !== 'win32' || s.backend === 'gdigrab' ? Promise.resolve([]) : dxgiOutputs()
+    process.platform !== 'win32' || s.backend === 'gdigrab' ? Promise.resolve([]) : dxgiOutputs(helperPath())
   ])
   const encoder = chooseEncoder(features.encoders, s.encoder, s.quality)
 
@@ -1186,7 +1223,7 @@ recorder.on('recorded', async (file: string, info: RecordedInfo) => {
 
 audio.on('levels', (levels) => mainWindow?.webContents.send('audio:levels', levels))
 
-app.on('second-instance', showMainWindow)
+app.on('second-instance', openedAgain)
 app.on('activate', showMainWindow)
 
 app.on('before-quit', (e) => {
@@ -1201,6 +1238,7 @@ app.on('before-quit', (e) => {
 app.on('will-quit', () => globalShortcut.unregisterAll())
 
 void app.whenReady().then(async () => {
+  if (!isFirst) return
   if (process.platform === 'win32') app.setAppUserModelId('com.shaunownhouse.screensnap')
   migrateFromOldName()
   clearShotTmp()
@@ -1215,6 +1253,17 @@ void app.whenReady().then(async () => {
   screen.on('display-removed', notifyDisplays)
   screen.on('display-metrics-changed', notifyDisplays)
 
+  // The window comes first. Looking through the recordings can take a while when there are many, and with nothing on screen people click again.
+  const waiting = listPending()
+  createMainWindow()
+  createTray()
+  updater.start()
+  void detectFeatures()
+  void dxgiOutputs(helperPath())
+  const reopen = takeReopen()
+  const reopenPath = reopen && resolvePending(reopen)
+  if (reopenPath) editor.open(reopenPath)
+
   await recoverInterrupted(
     async (i, o) => (await runFfmpeg(buildRemuxArgs(i, o), 10 * 60 * 1000)).ok,
     async (inputs, o) => {
@@ -1223,12 +1272,8 @@ void app.whenReady().then(async () => {
       return (await runFfmpeg(buildConcatArgs(list, o), 10 * 60 * 1000)).ok && (await checkStructure(o)).ok
     }
   )
-  // Recordings left over from earlier versions that can't be opened would only get in the way.
-  for (const f of listPending()) if (!(await checkStructure(f)).ok) removePending(f)
-  recorder.update({ pending: newestPending() })
-  createMainWindow()
-  createTray()
-  updater.start()
-  void detectFeatures()
-  void dxgiOutputs()
+  // Recordings left over from earlier versions that can't be opened would only get in the way. (Only what was there when the app started:
+  // a recording made since then may still be being written.)
+  for (const f of waiting) if (existsSync(f) && editor.currentFile !== f && !(await checkStructure(f)).ok) removePending(f)
+  if (!recorder.getStatus().pending) recorder.update({ pending: newestPending() })
 })

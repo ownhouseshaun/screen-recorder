@@ -583,6 +583,8 @@ async function save(app, editor, name) {
     await sleep(1500)
     {
       log('--- recovery of interrupted recordings ---')
+      // (the window opens first; the recordings are looked through after that)
+      for (let i = 0; i < 100 && fs.readdirSync(pendingDirSeed).some((n) => /\.(recording\d*|joining)\.mp4$|\.pieces\.txt$/.test(n)); i++) await sleep(200)
       const left = fs.readdirSync(pendingDirSeed)
       const a = path.join(pendingDirSeed, 'Recording 2020-01-01 10-00-00.mp4')
       const b = path.join(pendingDirSeed, 'Recording 2020-01-01 11-00-00.mp4')
