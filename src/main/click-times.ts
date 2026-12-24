@@ -54,11 +54,20 @@ export class ClockLines {
   private rest = ''
   /** Clock time (ms) of the first picture; 0 = not known. The quickest line to arrive counts: the others were held up on the way. */
   clock = 0
+  /** How far FFmpeg has got: the time in the video of the last picture it worked on (seconds), and when it said so. */
+  last = 0
+  saidAt = 0
+
+  /** How many seconds behind the clock it is. */
+  behind(now: number): number {
+    return this.clock ? (now - this.clock) / 1000 - this.last : 0
+  }
+
   private readonly heard: number[] = []
 
   /** How long each line took compared with the quickest, for the log. */
   delays(): string {
-    return this.heard.map((at) => Math.round(at - this.clock)).join(' ')
+    return this.heard.slice(0, 24).map((at) => Math.round(at - this.clock)).join(' ')
   }
 
   push(chunk: string, now: number): string {
@@ -85,7 +94,9 @@ export class ClockLines {
       const m = /^frame:\d+\s+pts:\S+\s+pts_time:([\d.]+)/.exec(line)
       if (m) {
         const at = now - Number(m[1]) * 1000
-        this.heard.push(at)
+        if (this.heard.length < 24) this.heard.push(at)
+        this.last = Math.max(this.last, Number(m[1]))
+        this.saidAt = now
         if (!this.clock || at < this.clock) this.clock = at
       }
       return !m && !/^snapclock=/.test(line)

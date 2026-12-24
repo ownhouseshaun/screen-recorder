@@ -45,8 +45,13 @@ export interface RecordArgsInput {
   outputPath: string
   /** The GPU rejected the top-tier tuning options; use the plain set at the same quality target. */
   basicTuning?: boolean
-  /** Say when some of the first pictures come in (see ClockLines), so clicks can be given their time in the video. */
+  /** Say when every fourth picture comes in (see ClockLines): so it is known when the video starts, and how far behind FFmpeg is. */
   clock?: boolean
+  /**
+   * false: a picture that isn't there is left out, instead of filled in with a repeat of the last one. Then the video doesn't have the same
+   * number of pictures every second, but a computer that can't keep up doesn't get further behind all the time either.
+   */
+  repeats?: boolean
 }
 
 export const HARDWARE_ENCODERS = [
@@ -201,6 +206,14 @@ function audioGraph(inputs: AudioInput[], firstIndex: number): { graph: string |
   }
 }
 
+/**
+ * How many pictures of the screen may wait to be worked on. When the computer can't keep up, the capture then waits a moment and takes its next
+ * picture later: the video gets fewer pictures a second for a while, and stays exactly in time. With a long queue (it was 8192) the video fell
+ * further and further behind instead, every waiting picture took megabytes of memory, and all of them were lost when Stop was pressed.
+ * (FFmpeg says "Thread message queue blocking" when it is full. That is how it is meant to be.)
+ */
+const PICTURES_WAITING = '8'
+
 export function buildRecordArgs(o: RecordArgsInput): string[] {
   const w = even(o.rect.width)
   const h = even(o.rect.height)
@@ -235,7 +248,7 @@ export function buildRecordArgs(o: RecordArgsInput): string[] {
     filters.push(`crop=${w}:${h}:${o.rect.x}:${o.rect.y}`)
   } else if (o.backend === 'x11grab') {
     args.push(
-      '-f', 'x11grab', '-thread_queue_size', '1024', '-framerate', String(o.fps), '-draw_mouse', cursor,
+      '-f', 'x11grab', '-thread_queue_size', PICTURES_WAITING, '-framerate', String(o.fps), '-draw_mouse', cursor,
       '-video_size', `${w}x${h}`, '-i', `${o.x11Display ?? ':0'}+${o.rect.x},${o.rect.y}`
     )
   } else {
@@ -244,15 +257,15 @@ export function buildRecordArgs(o: RecordArgsInput): string[] {
     audioIndex = 0
     for (const a of o.audio) args.push(...audioInputArgs(a.url))
     args.push(
-      '-f', 'gdigrab', '-thread_queue_size', '8192', '-framerate', String(o.fps), '-draw_mouse', cursor,
+      '-f', 'gdigrab', '-thread_queue_size', PICTURES_WAITING, '-framerate', String(o.fps), '-draw_mouse', cursor,
       '-probesize', '50M', '-offset_x', String(o.rect.x), '-offset_y', String(o.rect.y), '-video_size', `${w}x${h}`, '-i', 'desktop'
     )
   }
 
   if (o.backend !== 'gdigrab') for (const a of o.audio) args.push(...audioInputArgs(a.url))
 
-  // The first pictures and then one a second for a while. The pictures themselves are not touched.
-  if (o.clock) filters.push(`metadata=add:key=snapclock:value=1:enable='lt(n,3)+not(mod(n,${o.fps}))*lt(n,${o.fps * 20})'`, "metadata=print:key=snapclock:file='pipe\\:2':direct=1")
+  // (The pictures themselves are not touched.)
+  if (o.clock) filters.push(`metadata=add:key=snapclock:value=1:enable='lt(n,3)+not(mod(n,4))'`, "metadata=print:key=snapclock:file='pipe\\:2':direct=1")
 
   const size = out.height !== h ? `w=${out.width}:h=${out.height}:` : ''
   // Tag and convert as BT.709 so colours don't shift in players that assume HD colourimetry.
@@ -263,19 +276,27 @@ export function buildRecordArgs(o: RecordArgsInput): string[] {
   args.push('-filter_complex', graph, '-map', '[v]')
   for (const m of audio.maps) args.push('-map', m)
   audio.names.forEach((n, i) => args.push(`-metadata:s:a:${i}`, `handler_name=${n}`))
-  args.push('-fps_mode', 'cfr', '-r', String(o.fps))
+  if (o.repeats === false) args.push('-fps_mode', 'vfr', '-enc_time_base:v', `1/${o.fps}`)
+  else args.push('-fps_mode', 'cfr', '-r', String(o.fps))
   args.push(...encoderArgs(encoder, o.quality, out.width * out.height * o.fps, o.basicTuning), '-g', String(o.fps * 2))
   args.push(...COLOR_TAGS)
   if (audio.maps.length) args.push(...audioEncodeArgs(o.quality))
   // Fragmented MP4 stays playable up to the last keyframe if the app or PC crashes mid-recording.
   // A deep muxing queue lets audio wait for a slow-starting video encoder instead of aborting.
   args.push('-max_muxing_queue_size', '8192', '-f', 'mp4', '-movflags', '+frag_keyframe+empty_moov+default_base_moof')
-  args.push('-stats_period', '1', '-progress', 'pipe:1', o.outputPath)
+  args.push('-stats_period', '0.5', '-progress', 'pipe:1', o.outputPath)
   return args
 }
 
-export function buildRemuxArgs(input: string, output: string): string[] {
-  return ['-hide_banner', '-loglevel', 'error', '-y', '-i', input, '-map', '0', '-c', 'copy', '-movflags', '+faststart', output]
+/** Tries out a way of capturing (with the encoder, without sound): a few pictures, nothing is kept. */
+export function buildTryArgs(o: Omit<RecordArgsInput, 'outputPath'>): string[] {
+  const args = buildRecordArgs({ ...o, audio: [], clock: false, outputPath: '-' })
+  return [...args.slice(0, args.indexOf('-max_muxing_queue_size')), '-frames:v', '10', '-f', 'null', '-']
+}
+
+/** `seconds`: leave out what comes after that. */
+export function buildRemuxArgs(input: string, output: string, seconds?: number): string[] {
+  return ['-hide_banner', '-loglevel', 'error', '-y', '-i', input, ...(seconds ? ['-t', seconds.toFixed(3)] : []), '-map', '0', '-c', 'copy', '-movflags', '+faststart', output]
 }
 
 /**
@@ -287,9 +308,9 @@ export function buildConcatArgs(list: string, output: string): string[] {
 }
 
 /** Last resort if the straight join can't be played: decode every piece and encode the whole thing again, very high quality. */
-export function buildJoinReencodeArgs(inputs: string[], output: string, hasAudio: boolean, quality: Quality): string[] {
+export function buildJoinReencodeArgs(inputs: string[], output: string, hasAudio: boolean, quality: Quality, seconds: Array<number | undefined> = []): string[] {
   const args = ['-hide_banner', '-loglevel', 'error', '-y']
-  for (const i of inputs) args.push('-i', i)
+  inputs.forEach((f, i) => args.push(...(seconds[i] ? ['-t', seconds[i].toFixed(3)] : []), '-i', f))
   const legs = inputs.map((_, n) => `[${n}:v]${hasAudio ? `[${n}:a]` : ''}`).join('')
   args.push('-filter_complex', `${legs}concat=n=${inputs.length}:v=1:a=${hasAudio ? 1 : 0}[v]${hasAudio ? '[a]' : ''}`, '-map', '[v]')
   if (hasAudio) args.push('-map', '[a]')
@@ -300,9 +321,9 @@ export function buildJoinReencodeArgs(inputs: string[], output: string, hasAudio
   return args
 }
 
-/** The text of an FFmpeg concat list: one `file` line per piece, with quotes escaped. */
-export function concatList(files: string[]): string {
-  return files.map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n') + '\n'
+/** The text of an FFmpeg concat list: one `file` line per piece, with quotes escaped, and where to end it if that is before its end. */
+export function concatList(files: string[], seconds: Array<number | undefined> = []): string {
+  return files.map((f, i) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'${seconds[i] ? `\noutpoint ${seconds[i].toFixed(3)}` : ''}`).join('\n') + '\n'
 }
 
 /** Small H.264 4:2:0 copy for previewing recordings the built-in player can't decode (e.g. 4:4:4). */

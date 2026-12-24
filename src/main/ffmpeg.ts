@@ -14,7 +14,7 @@ export function ffmpegPath(): string {
 
 export function runFfmpeg(args: string[], timeoutMs = 20000): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(ffmpegPath(), args, { windowsHide: true, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(ffmpegPath(), args, { windowsHide: true, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
       resolve({ ok: !err, stdout: String(stdout), stderr: String(stderr) })
     })
   })
@@ -25,7 +25,7 @@ export function runFfmpegBinary(args: string[], timeoutMs = 15000): Promise<{ ok
   return new Promise((resolve) => {
     execFile(
       ffmpegPath(), args,
-      { windowsHide: true, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, encoding: 'buffer' },
+      { windowsHide: true, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024, encoding: 'buffer' },
       (err, stdout, stderr) => resolve({ ok: !err, stdout: stdout as Buffer, stderr: String(stderr) })
     )
   })

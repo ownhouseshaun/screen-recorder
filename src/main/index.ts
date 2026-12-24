@@ -5,7 +5,7 @@ import {
   app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, shell,
   systemPreferences, Tray, type Display
 } from 'electron'
-import { buildConcatArgs, buildRemuxArgs, concatList, type AudioInput, type RecordArgsInput } from './args.ts'
+import { buildConcatArgs, buildRemuxArgs, buildTryArgs, concatList, effectiveEncoder, type AudioInput, type RecordArgsInput } from './args.ts'
 import { registerAiIpc, stopAi } from './ai/index.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
@@ -669,6 +669,27 @@ function showSelfView(display: Display, device: string): void {
  * `onLeak`) the moment the bar is seen, and treats "couldn't tell" as a leak: hiding the bar unnecessarily
  * is harmless, showing it in a video isn't.
  */
+/** Ways of capturing that were tried out since the app was opened, and whether they gave a picture. */
+const captureWorks = new Map<string, boolean>()
+const captureKey = (a: Attempt): string => JSON.stringify([a.backend, a.dda, a.avf, a.x11Display, effectiveEncoder(a.encoder, a.quality), a.quality, a.fps])
+recorder.on('attempt-failed', (a: Attempt) => captureWorks.set(captureKey(a), false))
+
+/** The same ways of capturing, with those that give no picture on this computer put last. Each one is tried out once. */
+async function workingFirst(attempts: Attempt[]): Promise<Attempt[]> {
+  for (const a of attempts.length > 1 ? attempts : []) {
+    const key = captureKey(a)
+    if (!captureWorks.has(key)) {
+      const t0 = Date.now()
+      const r = await runFfmpeg(buildTryArgs(a), 4000)
+      captureWorks.set(key, r.ok)
+      recorder.addNote(`trying ${a.backend}/${a.encoder}: ${r.ok ? 'works' : `no picture (${lastLine(r.stderr) || 'no answer'})`} after ${Date.now() - t0} ms`)
+    }
+    if (captureWorks.get(key)) break
+  }
+  const bad = (a: Attempt): boolean => captureWorks.get(captureKey(a)) === false
+  return [...attempts.filter((a) => !bad(a)), ...attempts.filter(bad)]
+}
+
 async function barLeaksIntoCapture(
   win: BrowserWindow,
   attemptsFor: (dipRect: Rect) => Promise<Attempt[]>,
@@ -689,7 +710,7 @@ async function barLeaksIntoCapture(
       for (const attempt of attempts) {
         const { width, height } = attempt.rect
         const before = await win.webContents.capturePage()
-        const grab = await runFfmpegBinary(buildGrabArgs(attempt))
+        const grab = await runFfmpegBinary(buildGrabArgs(attempt), 4000)
         const after = await win.webContents.capturePage()
         if (!grab.ok || grab.stdout.length < width * height * 3) {
           note(`sample ${i} ${attempt.backend}: no frame (${grab.stderr.trim().split(/\r?\n/).pop() ?? ''})`)
@@ -926,19 +947,21 @@ async function startRecording(): Promise<void> {
     IS_MAC
       ? macAttempts(base, display, rect)
       : process.platform === 'linux'
-        ? [{ ...base, backend: 'x11grab' as const, x11Display: process.env.DISPLAY ?? ':0', rect: toPhysical(rect) }]
+        ? [process.env.SCREEN_SNAP_DEAD_SCREEN, process.env.DISPLAY ?? ':0'].flatMap((d) => (d ? [{ ...base, backend: 'x11grab' as const, x11Display: d, rect: toPhysical(rect) }] : [])) // (the first one: only in the tests)
         : windowsAttempts(base, s, display, toPhysical(rect), features.ddagrab, outputs)
-  const attempts = await attemptsFor(dipRect)
+  let attempts = await attemptsFor(dipRect)
 
   showBar(target)
   recorder.update({ state: 'countdown', countdown: undefined })
+  // Which way of capturing works on this computer is found out while the countdown runs, not when the recording should already be going.
+  const tried = workingFirst(attempts).then((order) => (attempts = order))
   const hideNote = `Stop with ${stopHint()}. The bar hides while recording so it can't appear in your video.`
   let barMovedAway = false
   // The timer sits on the screen being recorded. The check runs while the countdown plays; if the bar ever shows
   // up in the capture it moves to the other screen (or hides, with only one screen) so it can't be in the video.
   const check =
     bar && overlaps(bar.getBounds(), target.rect, 0)
-      ? barLeaksIntoCapture(bar, attemptsFor, () => {
+      ? barLeaksIntoCapture(bar, async (r) => (await tried, workingFirst(await attemptsFor(r))), () => {
           const away = bar ? awayPlacement(display, screen.getAllDisplays()) : null
           if (bar && away) {
             bar.setPosition(away.x, away.y)
@@ -952,6 +975,8 @@ async function startRecording(): Promise<void> {
       : Promise.resolve(false)
 
   const counted = await runCountdown(target, s.countdown)
+  recorder.update({ state: 'countdown', countdown: 0 }) // ("Starting…")
+  await tried
   const hideBar = await check
   if (startAborted || !counted || startAborted) {
     await audio.stop()
@@ -962,7 +987,7 @@ async function startRecording(): Promise<void> {
     return
   }
   if (hideBar && !barMovedAway) bar?.hide()
-  // Capture starts now; FFmpeg's start-up check takes a moment before the state flips to 'recording'.
+  // Capture starts now. The timer only starts when the first picture is really there (the state is 'recording' then).
   recorder.update({ state: 'countdown', countdown: 0 })
 
   try {
@@ -986,7 +1011,6 @@ async function startRecording(): Promise<void> {
     if (s.autoZoom || s.clickRings) {
       clickArea = toPhysical(dipRect)
       clicks.start(onOwnControls, (t) => recorder.addNote(t))
-      for (const a of attempts) a.clock = true
     }
     if (cameraReady && clockAtLaunch) {
       const connected = audio.nextConnect(20000)
@@ -1205,7 +1229,7 @@ function registerIpc(): void {
 recorder.on('status', (status) => {
   if (status.state === 'saving') {
     const seen = clicks.stop()
-    if (clickArea) recorder.addNote(`clicks noticed: ${seen.filter((k) => !k.up).length}; sound connected at ${new Date(audio.firstConnectAt).toISOString()}`)
+    if (clickArea) recorder.addNote(`clicks noticed: ${seen.filter((k) => !k.up).length}; sound connected at ${audio.firstConnectAt ? new Date(audio.connectAfter(recorder.firstSpawnAt)).toISOString() : '-'}`)
     closeSelfView()
   }
   if (status.state === 'saving' && cameraSession && !cameraSession.stopping) cameraSession.stopping = stopCameraAndConvert(cameraSession)
@@ -1233,7 +1257,7 @@ async function finishCameraFor(file: string, ok: boolean): Promise<void> {
     if (ok) recorder.update({ warning: 'The camera picture could not be saved, so the video has the screen only.' })
     return
   }
-  const screenStart = cam.clockAtLaunch ? audio.firstConnectAt || recorder.firstSpawnAt : recorder.firstFrameAt
+  const screenStart = cam.clockAtLaunch ? audio.connectAfter(recorder.firstSpawnAt) || recorder.firstSpawnAt : recorder.firstFrameAt
   const result = await alignCamera({
     raw: cam.rawPath, video: cam.videoPath, screen: file, cameraStart: cam.startedAt, screenStart, note: (t) => recorder.addNote(t)
   })

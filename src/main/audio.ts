@@ -31,7 +31,8 @@ let pipeSeq = 0
 
 /** A local named pipe (Windows) or Unix socket (macOS) that FFmpeg reads raw PCM from. */
 export class PcmPipe {
-  private sink: Socket | null = null
+  /** Usually one. Two for a moment, when a recording goes on in a new piece while FFmpeg still finishes the one before. */
+  private sinks = new Set<Socket>()
   /** Called each time FFmpeg connects: that moment is when the recording's clock starts for this sound. */
   onConnect: (() => void) | null = null
 
@@ -46,10 +47,10 @@ export class PcmPipe {
     let pipe: PcmPipe | null = null
     const server = createServer((socket) => {
       // Only audio captured after FFmpeg connects is sent, so it lines up with the first video frame.
-      pipe?.sink?.destroy()
-      if (pipe) pipe.sink = socket
+      pipe?.sinks.add(socket)
       pipe?.onConnect?.()
       socket.on('error', () => socket.destroy())
+      socket.on('close', () => pipe?.sinks.delete(socket))
     })
     pipe = new PcmPipe(path, server)
     await new Promise<void>((resolve, reject) => {
@@ -65,13 +66,12 @@ export class PcmPipe {
   }
 
   write(chunk: Buffer): void {
-    const sink = this.sink
-    if (sink && !sink.destroyed && sink.writable) sink.write(chunk)
+    for (const sink of this.sinks) if (!sink.destroyed && sink.writable) sink.write(chunk)
   }
 
   async close(): Promise<void> {
-    this.sink?.end()
-    this.sink = null
+    for (const sink of this.sinks) sink.end()
+    this.sinks.clear()
     await new Promise<void>((resolve) => this.server.close(() => resolve()))
     if (process.platform !== 'win32') rmSync(this.path, { force: true })
   }
@@ -106,6 +106,12 @@ export class AudioCapture extends EventEmitter {
   /** When FFmpeg last connected to a sound pipe (ms), and who is waiting for the next time. */
   lastConnectAt = 0
   firstConnectAt = 0
+  /** Every time it did (a capture method that gives no picture connects too, before the next one is tried). */
+  private connects: number[] = []
+  /** The first time FFmpeg connected after `t`. */
+  connectAfter(t: number): number {
+    return this.connects.find((c) => c >= t) ?? 0
+  }
   private connectWaiters: Array<() => void> = []
   private rendererRunning = false
   private seq = 0
@@ -210,6 +216,7 @@ export class AudioCapture extends EventEmitter {
     const now = Date.now()
     this.lastConnectAt = now
     if (!this.firstConnectAt) this.firstConnectAt = now
+    this.connects.push(now)
     const waiting = this.connectWaiters.splice(0)
     for (const w of waiting) w()
   }
@@ -238,6 +245,7 @@ export class AudioCapture extends EventEmitter {
   async start(cfg: AudioConfig, pipe: boolean): Promise<AudioStartResult> {
     await this.stop()
     this.firstConnectAt = 0
+    this.connects = []
     this.lastConnectAt = 0
     const started: string[] = []
     const errors: string[] = []

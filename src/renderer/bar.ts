@@ -17,24 +17,10 @@ function formatTime(seconds: number): string {
   return h ? `${h}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}` : `${pad(Math.floor(s / 60))}:${pad(s % 60)}`
 }
 
-// The moment the countdown ends capture is already starting (it takes a few seconds before the first picture arrives), and the
-// recording is timed from that moment. So the timer is shown straight away, counting from zero, instead of a word.
-let startedLocal = 0
-let startTimer: number | null = null
-let latest: RecordingStatus | null = null
-
+// The timer is a promise: from the moment it shows, everything is in the video. So it starts with the first picture, and until then it says
+// that it is starting. (It once started counting with the countdown over and nothing recorded yet, and what people did then was missing.)
 function render(s: RecordingStatus): void {
-  latest = s
-  const starting = s.state === 'countdown' && s.countdown === 0
-  if (starting && !startedLocal) {
-    startedLocal = Date.now()
-    startTimer = window.setInterval(() => latest && render(latest), 250)
-  } else if (!starting && startedLocal) {
-    startedLocal = 0
-    if (startTimer !== null) window.clearInterval(startTimer)
-    startTimer = null
-  }
-  bar.className = `bar ${starting ? 'recording' : s.state}`
+  bar.className = `bar ${s.state}`
   const live = s.state === 'recording' || s.state === 'paused'
   stop.hidden = !live
   pause.hidden = !live
@@ -50,7 +36,7 @@ function render(s: RecordingStatus): void {
         ? 'Getting ready…'
         : s.countdown
           ? `Starting in ${s.countdown}…`
-          : formatTime((Date.now() - startedLocal) / 1000)
+          : 'Starting…'
       : s.state === 'recording'
         ? formatTime(s.elapsed)
         : s.state === 'paused'

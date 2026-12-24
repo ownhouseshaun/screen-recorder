@@ -14,6 +14,7 @@ const { aiSettingsSuite } = require('./ai-settings-suite.cjs')
 const { aiVideoSuite } = require('./ai-video-suite.cjs')
 const { aiLookSuite, lookPage, stripes, SECRET } = require('./ai-look-suite.cjs')
 const { aiShotSuite } = require('./ai-shot-suite.cjs')
+const { wholeSuite } = require('./whole-suite.cjs')
 const { clicksSuite } = require('./clicks-suite.cjs')
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -320,7 +321,10 @@ async function record(app, main, label, { seconds, region, checkAffinity, pauses
     if (await bar.isVisible('#stop').catch(() => false)) { recording = true; break }
     await sleep(100)
   }
-  check(`${label}: the timer is shown the moment capture starts, with no "Recording…" word first`, !barTexts.some((t) => /Recording/i.test(t)) && barTexts.some((t) => /^\d\d:\d\d$/.test(t)), barTexts.join(' | '))
+  // the timer only shows once pictures are coming in, and starts near zero (whole-suite.cjs checks that everything from then on is in the video)
+  barTexts.push(await bar.textContent('#text').catch(() => ''))
+  const timer = barTexts.find((t) => /^\d\d:\d\d$/.test(t))
+  check(`${label}: the timer starts with the first picture, and not before`, !barTexts.some((t) => /Recording/i.test(t)) && /^00:0[0-3]$/.test(timer ?? ''), barTexts.join(' | '))
   if (!check(`${label}: recording started (first frame captured)`, recording, `${((Date.now() - t0) / 1000).toFixed(1)}s after pressing Record`)) {
     const st = await main.evaluate(() => window.api.getStatus()).catch(() => ({}))
     throw new Error(`recording never started: ${JSON.stringify(st)}`)
@@ -578,6 +582,11 @@ async function save(app, editor, name) {
   if (!isWin) {
     process.env.SCREEN_SNAP_MOUSE = path.join(__dirname, 'pretend-mouse.cjs')
     process.env.SCREEN_SNAP_MOUSE_FILE = path.join(userData, 'mouse.txt')
+    // …and a screen that never answers is the first one tried (as with a capture method that gives no picture)
+    const dead = require('node:net').createServer((c) => c.on('error', () => undefined))
+    await new Promise((r) => dead.listen(0, '127.0.0.1', r))
+    dead.unref()
+    if (ONLY.includes('whole') && process.env.E2E_DEAD !== '0') process.env.SCREEN_SNAP_DEAD_SCREEN = `127.0.0.1:${dead.address().port - 6000}`
   }
   // (COMPlus_…: the helper is a .NET program, which clears away what it no longer uses once there is a certain amount of it: 64 KB here. On these
   // test computers it would be hundreds of MB, and a mistake that only shows after that would never be seen.)
@@ -1118,6 +1127,8 @@ async function save(app, editor, name) {
     }
 
     // 2) The editor, used the way a person uses it: cut, comment, shapes, media, music, title card, brand, crop → save
+    if (only('whole')) await wholeSuite({ app, main, userData, isWin, check, log, sleep, setSettings, waitForWindow, waitGone, FFMPEG })
+
     if (only('clicks')) await clicksSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, finishSaved, waitForWindow, ff, FFMPEG })
 
     if (only('edit')) {

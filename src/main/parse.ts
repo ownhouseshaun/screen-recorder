@@ -54,7 +54,10 @@ export function parseMediaInfo(stderr: string): MediaInfo | null {
   const size = /\b(\d{2,5})x(\d{2,5})\b/.exec(video.slice(video.indexOf('Video:')))
   if (!size) return null
   const d = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(stderr)
-  const fps = /([\d.]+) fps/.exec(video)
+  // ("fps" is the average. A recording in which some pictures were left out is still one of 60 a second: that is what "tbr" says)
+  const average = /([\d.]+) fps/.exec(video)
+  const grid = /([\d.]+) tbr/.exec(video)
+  const fps = grid && average && Number(grid[1]) > Number(average[1]) && Number(grid[1]) <= 60.5 ? grid : average
   return {
     width: Number(size[1]),
     height: Number(size[2]),
