@@ -3,7 +3,7 @@ name: Installer check
 on:
   push:
     branches: [editor-v3]
-    paths: ['scripts/before-pack.cjs', 'scripts/installer-check.ps1', '.github/workflows/installer-check.yml']
+    paths: ['scripts/before-pack.cjs', 'scripts/installer-*.ps1', '.github/workflows/installer-check.yml']
 permissions:
   contents: read
 jobs:
@@ -31,6 +31,7 @@ jobs:
           ls -l old new
       - shell: pwsh
         run: |
-          ./scripts/installer-check.ps1 -Setup "$PWD\old\setup.exe" -Name old
-          ./scripts/installer-check.ps1 -Setup "$PWD\new\setup.exe" -Name new
+          ./scripts/installer-check.ps1 -Setup "$PWD\new\setup.exe" -Name new -Plain 40 -Guarded 1
+          ./scripts/installer-check.ps1 -Setup "$PWD\new\setup.exe" -Name update -Plain 25 -Guarded 0 -Over
+          ./scripts/installer-debug.ps1 -Setup "$PWD\new\setup.exe"
           exit 0

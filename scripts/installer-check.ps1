@@ -1,6 +1,6 @@
 # Installs an installer over and over as on a computer that never had the app, and counts crashes. The last rounds put a guard page after every
 # piece of memory ("page heap"), which turns any reading past the end into a certain crash.
-param([string]$Setup, [string]$Name, [int]$Plain = 10, [int]$Guarded = 3)
+param([string]$Setup, [string]$Name, [int]$Plain = 10, [int]$Guarded = 3, [switch]$Over)
 $dir = 'C:\SnapInstallCheck'
 $exe = Join-Path (Split-Path $Setup) "check-$Name.exe"
 Copy-Item $Setup $exe -Force
@@ -17,7 +17,8 @@ foreach ($kind in @('plain') * $Plain + @('guarded') * $Guarded) {
     New-ItemProperty $ifeo -Name GlobalFlag -Value 0x02000000 -PropertyType DWord | Out-Null
     New-ItemProperty $ifeo -Name PageHeapFlags -Value 3 -PropertyType DWord | Out-Null
   }
-  Forget
+  # -Over: every install after the first goes over the one that is there, like an update does
+  if (-not $Over) { Forget }
   $p = Start-Process $exe -ArgumentList '/S', '/currentuser', "/D=$dir" -PassThru
   $null = $p.Handle
   if (-not $p.WaitForExit(120000)) { $p.Kill(); $code = 'timeout' } else { $code = '0x{0:X8}' -f $p.ExitCode }
