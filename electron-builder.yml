@@ -12,6 +12,7 @@ files:
   - package.json
 asarUnpack:
   - node_modules/ffmpeg-static/**
+beforePack: scripts/before-pack.cjs
 afterPack: scripts/after-pack.cjs
 # The speech engine (whisper.cpp, built by the build workflow for each system) goes next to the app, not inside its archive.
 extraResources:

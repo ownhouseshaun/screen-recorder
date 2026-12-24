@@ -1,0 +1,32 @@
+name: Installer check
+# Compares the published installer with one built from this branch by installing each many times. Publishes nothing.
+on:
+  push:
+    branches: [editor-v3]
+    paths: ['scripts/before-pack.cjs', 'scripts/installer-check.ps1', '.github/workflows/installer-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx electron-builder --win nsis --publish never
+      - shell: pwsh
+        run: |
+          $feed = 'https://github.com/${{ github.repository }}/releases/download/updates'
+          $file = ((Invoke-WebRequest "$feed/latest.yml").Content | ForEach-Object { if ($_ -is [byte[]]) { [Text.Encoding]::UTF8.GetString($_) } else { $_ } }) -split "`n" | Where-Object { $_ -match '^path: (.+)$' } | ForEach-Object { $Matches[1].Trim() }
+          New-Item old, new -ItemType Directory -Force | Out-Null
+          Invoke-WebRequest "$feed/$file" -OutFile old\setup.exe
+          Copy-Item (Get-ChildItem dist\Screen-Snap-Setup-*.exe | Select-Object -First 1) new\setup.exe
+          ./scripts/installer-check.ps1 -Setup (Resolve-Path old\setup.exe) -Name old
+          ./scripts/installer-check.ps1 -Setup (Resolve-Path new\setup.exe) -Name new
+          exit 0
