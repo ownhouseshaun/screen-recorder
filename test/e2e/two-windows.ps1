@@ -9,7 +9,9 @@ function Win($title, $color, $x, $y, $w, $h) {
 }
 $back = Win 'Snap test, behind' 'Red' 60 60 640 460
 $front = Win 'Snap test, in front' 'Lime' 380 260 560 420
-$front.Activate(); [System.Windows.Forms.Application]::DoEvents()
+# above everything else that is open (a console, on the test computers), but not kept there: the app has to bring one to the front itself
+foreach ($w in $back, $front) { $w.TopMost = $true; $w.TopMost = $false }
+[System.Windows.Forms.Application]::DoEvents()
 [Console]::Out.WriteLine('ready'); [Console]::Out.Flush()
 # (not [Console]::In.ReadLineAsync(): that waits there and then, and the windows would hang)
 $end = [Console]::OpenStandardInput().ReadAsync((New-Object byte[] 8), 0, 8)
