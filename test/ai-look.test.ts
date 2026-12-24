@@ -151,6 +151,15 @@ test('a zoom widens for what is pointed at, and two zooms never run at the same 
   assert.ok(two[1].start >= two[0].end)
 })
 
+test('a zoom that was asked for takes the place of an automatic one, but not of one changed by hand', () => {
+  const auto = (id: string, start: number, end: number, kind: 'made' | 'changed'): ZoomOverlay => ({ id, kind: 'zoom', start, end, x: 0, y: 0, w: 0.5, h: 0.5, ease: 0.7, fade: false, auto: kind })
+  const ask = [{ op: 'zoom', picture: 3, at: 9, seconds: 4, x: 500, y: 200, w: 300, h: 150 }]
+  const left = (list: ZoomOverlay[]): string[] => planFor(ask, { ...project(), overlays: list }).run().overlays.map((o) => o.id)
+  const a = left([auto('far', 1, 4, 'made'), auto('near', 8, 11, 'made')])
+  assert.ok(a.includes('far') && !a.includes('near') && a.length === 2, a.join())
+  assert.ok(left([auto('mine', 8, 11, 'changed')]).includes('mine'))
+})
+
 test('asking to see the video, and knowing when it is needed', () => {
   assert.equal(readRawPlan('{"look":true}')?.look, true)
   assert.equal(readRawPlan('{"look":true,"steps":[{"op":"captions"}]}')?.look, undefined)

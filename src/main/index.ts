@@ -1013,12 +1013,16 @@ let clickArea: Rect | null = null
 
 /** The bar and the camera window aren't in the video, so a click on them isn't either. */
 function onOwnControls(x: number, y: number): boolean {
-  const p = process.platform === 'win32' ? screen.screenToDipPoint({ x, y }) : { x, y }
-  return [bar, selfView].some((w) => {
-    if (!w || w.isDestroyed() || !w.isVisible()) return false
-    const b = w.getBounds()
-    return p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height
-  })
+  try {
+    const p = process.platform === 'win32' ? screen.screenToDipPoint({ x, y }) : { x, y }
+    return [bar, selfView].some((w) => {
+      if (!w || w.isDestroyed() || !w.isVisible()) return false
+      const b = w.getBounds()
+      return p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height
+    })
+  } catch {
+    return false
+  }
 }
 
 /** Writes down where the person clicked, next to the recording. Without it the recording is just as good, so it never gets in the way. */

@@ -2613,7 +2613,7 @@ button.accent {
   flex: 0 0 calc(100% - 28px);
 }
 
-@container rail (max-height: 650px) {
+@container rail (max-height: 700px) {
   .rail-btn {
     padding: 4px 2px;
     gap: 1px;
@@ -2626,7 +2626,7 @@ button.accent {
   }
 }
 
-@container rail (max-height: 430px) {
+@container rail (max-height: 480px) {
   .rail-btn {
     padding: 0 2px;
     gap: 0;
@@ -2643,7 +2643,7 @@ button.accent {
   }
 }
 
-@container rail (max-height: 275px) {
+@container rail (max-height: 310px) {
   .rail-btn span {
     display: none;
   }
@@ -2668,7 +2668,7 @@ button.accent {
 }
 
 /* hardly any height (a small laptop screen): the tools stand in two columns, and the plan's foot is one line shorter */
-@container rail (max-height: 195px) {
+@container rail (max-height: 235px) {
   .rail-btn {
     flex-basis: calc(50% - 2px);
     min-height: 24px;

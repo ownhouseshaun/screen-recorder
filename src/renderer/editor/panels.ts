@@ -154,8 +154,7 @@ export class Panels {
         kids.push(
           h('h2', { class: 'drawer-sub', text: 'Where you clicked' }),
           h('p', { class: 'tip', id: 'auto-zoom-count', text: n === 0 ? 'No automatic zooms in the video.' : n === 1 ? 'One automatic zoom in the video.' : `${n} automatic zooms in the video.` }),
-          h('label', { class: 'field' }, h('span', { text: 'How close' }),
-            select([['gentle', 'A little'], ['normal', 'Closer'], ['close', 'Very close']], level, (v) => a.makeAutoZooms(v as ZoomLevel), 'auto-zoom-level')),
+          section('How close', select([['gentle', 'A little'], ['normal', 'Closer'], ['close', 'Very close']], level, (v) => a.makeAutoZooms(v as ZoomLevel), 'auto-zoom-level')),
           button(n ? '↻  Make them again' : '⌕  Zoom in where I clicked', () => a.makeAutoZooms(), 'ghost wide', { id: 'auto-zoom-make' })
         )
         if (n) kids.push(button('Remove them all', () => a.clearAutoZooms(), 'ghost wide', { id: 'auto-zoom-clear' }))
