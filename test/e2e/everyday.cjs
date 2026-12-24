@@ -99,6 +99,15 @@ const freshVersionOr = (other) => {
     return other
   }
 }
+/** Twelve recordings waiting for review, each a day newer than the one before (Windows gives a copy the time of the original). */
+const seed = (clip) => {
+  for (let i = 10; i < 22; i++) {
+    const f = path.join(PENDING, `Recording 2026-01-${i} 10-00-00.mp4`)
+    const at = new Date(2026, 0, i, 10)
+    fs.copyFileSync(clip, f)
+    fs.utimesSync(f, at, at)
+  }
+}
 const install = async () => {
   await kill()
   const r = spawnSync(SETUP, ['/S', '/currentuser', `/D=${DIR}`], { windowsHide: true, timeout: 300000 })
@@ -176,7 +185,7 @@ async function part(name, fn) {
   fs.mkdirSync(PENDING, { recursive: true })
   const clip = path.join(RESULTS, 'clip.mp4')
   spawnSync(FFMPEG, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=1280x720:r=30:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', clip], { windowsHide: true })
-  for (let i = 10; i < 22; i++) fs.copyFileSync(clip, path.join(PENDING, `Recording 2026-01-${i} 10-00-00.mp4`))
+  seed(clip)
 
   await part('Opening', async () => {
     let t = Date.now()
@@ -227,7 +236,7 @@ async function part(name, fn) {
     await sleep(3000)
     await kill()
     check('Recordings are never lost: all are still there after that', good() === 12, `${good()} of 12`)
-    for (let i = 10; i < 22; i++) fs.copyFileSync(clip, path.join(PENDING, `Recording 2026-01-${i} 10-00-00.mp4`))
+    seed(clip)
   })
 
   await part('Opening it again', async () => {
