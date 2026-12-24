@@ -111,11 +111,12 @@ async function clicksSuite(c) {
   for (let i = 1; i < levels.length; i++) if ((levels[i] > 128) !== (levels[i - 1] > 128)) flips.push(i / 60)
   // (the picture is made black again during the pause, so that can show as a change too: only the ones near a click count)
   const late = at.map((k) => Math.round(1000 * (flips.reduce((m, f) => (Math.abs(f - k.t) < Math.abs(m - k.t) ? f : m), 1e9) - k.t)))
-  // how long the window itself took to change (the press while paused is the third)
+  // how long the window itself took to change, at the most (the press while paused is the third): the video must show it after the press, and
+  // no later than a tenth of a second after that
   const own = isWin
     ? [pressed[0], pressed[1], pressed[3]].map((k) => (k ? k.shown - k.down : NaN))
     : [seen[0], seen[1], seen[3]].map((k) => Math.round((changes.find((w) => k && w >= k.down) ?? NaN) - (k?.down ?? NaN)))
-  check('Clicks: each at its moment in the video, also after a pause (within a tenth of a second)', late.length === 3 && late.every((ms, i) => ms - own[i] > -50 && ms - own[i] <= 100), `${late.join(', ')} ms after the click in the video, ${own.join(', ')} ms on the screen itself; flips at ${flips.map((f) => f.toFixed(2)).join(', ')}`)
+  check('Clicks: each at its moment in the video, also after a pause (within a tenth of a second)', late.length === 3 && late.every((ms, i) => ms > -50 && ms <= own[i] + 100), `${late.join(', ')} ms after the click in the video, ${own.join(', ')} ms on the screen itself; flips at ${flips.map((f) => f.toFixed(2)).join(', ')}`)
   const logs = fs.readdirSync(path.join(userData, 'logs')).filter((f) => /^recording/.test(f)).sort()
   log((fs.readFileSync(path.join(userData, 'logs', logs[logs.length - 1]), 'utf8').match(/> first picture.*/g) ?? ['no clock lines']).join(' | '))
 

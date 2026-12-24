@@ -359,7 +359,7 @@ test('hundreds of clicks and zooms in a long recording still make a video (Windo
   const built = buildProjectArgs({ project: s.project, media: s.media, pictures: s.pictures, recording: { width: W, height: H }, fps: 30, output: 'x.mp4', format: 'mp4', quality: 'maximum', encoder: 'libx264' })
   assert.ok(shortCommand(built.args, () => 'file').join(' ').length < 8000)
   assert.deepEqual(shortCommand(['-i', 'a', '-filter_complex', 'null', 'out'], () => 'file'), ['-i', 'a', '-filter_complex', 'null', 'out'])
-  const out = exportIt(dir, s)
+  const out = exportIt(dir, s, { fps: 5 }) // (few pictures a second: this is about the command, not the picture)
   assert.ok(Math.abs(seconds(out.file) - 240) < 0.3, `${seconds(out.file)}`)
 }))
 
