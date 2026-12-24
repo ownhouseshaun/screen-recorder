@@ -3,7 +3,7 @@ name: Probe
 on:
   push:
     branches: [editor-v3]
-    paths: ['.github/workflows/probe.yml']
+    paths: ['.github/workflows/probe.yml', 'test/e2e/clicks-suite.cjs', 'test/e2e/real-mouse.ps1']
 permissions:
   contents: read
 jobs:

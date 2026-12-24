@@ -61,7 +61,7 @@ async function clicksSuite(c) {
   const wander = async () => {
     if (!isWin) return
     const done = new Promise((r) => mouse.stdout.once('data', r))
-    mouse.stdin.write('move 20000\n')
+    mouse.stdin.write('move 6000\n')
     await done
   }
 

@@ -1,4 +1,4 @@
-# Moves the real mouse and clicks, one line of input ("x y") at a time, in physical pixels. "move 20000" moves it about that many times.
+# Moves the real mouse and clicks, one line of input ("x y") at a time, in physical pixels. "move 6000" moves it about for 6 seconds.
 # A small window of its own in the bottom left corner turns from black to white (and back) at the very moment of each click, so a video of
 # the screen shows when that was. It answers with "done <pressed> <shown>", in ms since 1970.
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -12,11 +12,13 @@ public static class M {
   [DllImport("gdi32.dll")] public static extern bool GdiFlush();
   [DllImport("dwmapi.dll")] public static extern int DwmFlush();
   [DllImport("kernel32.dll")] static extern void GetSystemTimePreciseAsFileTime(out long t);
+  // one at a time, a thousand a second, like a good mouse: a program that hears them has to wake up for each
   public static void Move(int n) {
+    var w = System.Diagnostics.Stopwatch.StartNew();
     for (int i = 0; i < n; i++) {
       uint s = (i / 25) % 2 == 0 ? 3u : unchecked((uint)-3);
       mouse_event(1, s, s, 0, System.UIntPtr.Zero);
-      if (i % 100 == 0) System.Threading.Thread.Sleep(1);
+      while (w.ElapsedMilliseconds <= i) System.Threading.Thread.SpinWait(50);
     }
   }
   public static void B(uint f) { mouse_event(f, 0, 0, 0, System.UIntPtr.Zero); }

@@ -574,15 +574,14 @@ async function save(app, editor, name) {
     ? { executablePath: path.resolve(target), args: flags }
     : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...flags] }
   log('launching', target ? path.resolve(target) : 'Electron from source', '| platform', process.platform)
-  // The helper is a .NET program, which clears away what it no longer uses once there is a certain amount of it: 256 KB here, as on an ordinary
-  // computer. On these test computers it would be hundreds of MB, and mistakes that only show after that would never be seen.
-  if (isWin) process.env.COMPlus_GCgen0size = '40000'
   // elsewhere than on Windows a file stands in for the mouse (see clicks-suite.cjs)
   if (!isWin) {
     process.env.SCREEN_SNAP_MOUSE = path.join(__dirname, 'pretend-mouse.cjs')
     process.env.SCREEN_SNAP_MOUSE_FILE = path.join(userData, 'mouse.txt')
   }
-  const app = await electron.launch({ ...launch, timeout: 120000, env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1', ...(isWin ? { SCREEN_SNAP_UPDATE_FEED: feedUrl, SCREEN_SNAP_UPDATE_STALE_MS: '4000' } : {}), ...speechEnv } })
+  // (COMPlus_…: the helper is a .NET program, which clears away what it no longer uses once there is a certain amount of it: 64 KB here. On these
+  // test computers it would be hundreds of MB, and a mistake that only shows after that would never be seen.)
+  const app = await electron.launch({ ...launch, timeout: 120000, env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1', ...(isWin ? { COMPlus_GCgen0size: '10000', SCREEN_SNAP_UPDATE_FEED: feedUrl, SCREEN_SNAP_UPDATE_STALE_MS: '4000' } : {}), ...speechEnv } })
   const errors = []
   app.process().stderr.on('data', (d) => {
     const s = String(d)

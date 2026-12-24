@@ -355,8 +355,10 @@ async function part(name, fn) {
     await main.click('#update-action', { noWaitAfter: true }).catch(() => {})
     // the moment in which the old version is gone and the new one not there yet
     const standIn = await until(() => fs.statSync(EXE).size < 5000000 && !fs.existsSync(path.join(DIR, 'resources', 'app.asar')), 60000, 20)
-    spawnSync('taskkill', ['/F', '/IM', 'snap-helper.exe'], { windowsHide: true })
-    for (const p of spawnSync('tasklist', ['/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true }).stdout.match(/"[^"]*Setup[^"]*\.exe"/gi) || []) spawnSync('taskkill', ['/F', '/IM', p.replace(/"/g, '')], { windowsHide: true })
+    // Everything stops at the same moment, as when the power goes: with one command, and the installer first. (With the helper stopped a while
+    // before it, the installer went on by itself and took away what only the helper would have put back.)
+    const busy = [...new Set(spawnSync('tasklist', ['/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true }).stdout.match(/"[^"]*(?:Setup|uninstaller|Un_)[^"]*\.exe"/gi) || [])].map((n) => n.replace(/"/g, ''))
+    spawnSync('taskkill', ['/F', ...[...busy, 'snap-helper.exe'].flatMap((n) => ['/IM', n])], { windowsHide: true })
     await sleep(1500)
     check('Cut off in the middle: that is a moment without the program', standIn && fs.statSync(EXE).size < 5000000, fs.readdirSync(DIR).join(', '))
     const t = Date.now()
