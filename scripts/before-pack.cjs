@@ -16,11 +16,61 @@ function withoutFaultyLookup(script) {
   return script
 }
 
-module.exports = async (context) => {
-  if (context?.electronPlatformName === 'win32') require('./build-helper.cjs')()
-  const file = path.join(path.dirname(require.resolve('app-builder-lib/package.json')), 'templates', 'nsis', 'multiUser.nsh')
+// The installer copies the new version in one go, the program itself before the files it needs. Someone who clicks the shortcut in that second
+// would start a program that is not whole ("Error"). During an update (see native/win/SnapHelper.cs) the program is therefore put in last,
+// under another name until everything else is there; until then the shortcut opens the helper's stand-in.
+const COPY = '    CopyFiles /SILENT "$PLUGINSDIR\\7z-out\\*" $OUTDIR\n'
+const DONE = '  DoneExtract7za:\n'
+const LAST = `!macro programLater
+  Push $R2
+  ReadEnvStr $R2 "SCREEN_SNAP_UPDATING"
+  \${if} $R2 == "1"
+  \${andIf} \${FileExists} "$PLUGINSDIR\\7z-out\\\${APP_EXECUTABLE_FILENAME}"
+    Rename "$PLUGINSDIR\\7z-out\\\${APP_EXECUTABLE_FILENAME}" "$PLUGINSDIR\\7z-out\\program.new"
+  \${endIf}
+  Pop $R2
+  ClearErrors
+!macroend
+
+!macro programLast
+  Push $R2
+  \${if} \${FileExists} "$OUTDIR\\program.new"
+    StrCpy $R2 0
+    \${do}
+      ClearErrors
+      Delete "$OUTDIR\\\${APP_EXECUTABLE_FILENAME}"
+      Rename "$OUTDIR\\program.new" "$OUTDIR\\\${APP_EXECUTABLE_FILENAME}"
+      \${ifNot} \${Errors}
+        \${exitDo}
+      \${endIf}
+      Sleep 50
+      IntOp $R2 $R2 + 1
+    \${loopUntil} $R2 > 200
+  \${endIf}
+  Pop $R2
+!macroend
+
+`
+
+/** The installer script that puts the program in last. Throws when it is not the script we know. */
+function programLast(script) {
+  if (script.startsWith(LAST)) return script
+  const s = script.replace(/\r\n/g, '\n')
+  if (s.split(COPY).length !== 2 || s.split(DONE).length !== 2) throw new Error('The installer script of electron-builder has changed: look at scripts/before-pack.cjs')
+  return LAST + s.replace(COPY, () => `    !insertmacro programLater\n${COPY}`).replace(DONE, () => `${DONE}    !insertmacro programLast\n`)
+}
+
+function patch(name, change) {
+  const file = path.join(path.dirname(require.resolve('app-builder-lib/package.json')), 'templates', 'nsis', name)
   const was = fs.readFileSync(file, 'utf8')
-  const now = withoutFaultyLookup(was)
+  const now = change(was)
   if (now !== was) fs.writeFileSync(file, now)
 }
+
+module.exports = async (context) => {
+  if (context?.electronPlatformName === 'win32') require('./build-helper.cjs')()
+  patch('multiUser.nsh', withoutFaultyLookup)
+  patch(path.join('include', 'extractAppPackage.nsh'), programLast)
+}
 module.exports.withoutFaultyLookup = withoutFaultyLookup
+module.exports.programLast = programLast

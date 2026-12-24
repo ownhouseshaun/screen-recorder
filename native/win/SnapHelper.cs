@@ -267,7 +267,7 @@ class Update {
       string p = Environment.GetFolderPath(f);
       if (p != "" && dir.StartsWith(p + "\\", StringComparison.OrdinalIgnoreCase)) everyone = true;
     }
-    return (everyone ? " /allusers" : " /currentuser") + " /D=" + dir; // (/D has to come last, and has no quotes)
+    return (everyone ? " /allusers" : " /currentuser") + " \"/D=" + dir + "\""; // (quotes around all of it: the installer reads it up to the first space otherwise)
   }
 
   /** The app was told to close; if it hasn't after a while it is closed for it (everything is saved before it asks for the update). */
