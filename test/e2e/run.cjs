@@ -27,7 +27,7 @@ const isWin = process.platform === 'win32'
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-e2e-'))
 const outDir = path.join(userData, 'saved')
 
-const ONLY = (process.env.E2E_ONLY || '').split(',').filter(Boolean)
+const ONLY = (process.env.E2E_ONLY || '').split(',').filter((x) => x && x !== 'all')
 /** E2E_ONLY=edit,pause runs just those parts (for quick local checks); unset runs everything. */
 const only = (name) => !ONLY.length || ONLY.includes(name)
 const results = []
