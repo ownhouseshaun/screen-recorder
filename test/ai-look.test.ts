@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { findChanges, findEdge, takePicture } from '../src/main/look.ts'
+import { buildProjectArgs } from '../src/main/project-export.ts'
 import { applyVideoPlan, groupVideo, readRawPlan, resolveVideoPlan, type ApplyContext } from '../src/shared/ai.ts'
 import { chooseLooks, compareSamples, edgeOf, edgesOf, hiddenAt, LOOK_H, LOOK_W, mainPieces, tighten, type Look, type Sample } from '../src/shared/ai-look.ts'
 import { lookCaption, needsEyes, videoSystem } from '../src/shared/ai-prompt.ts'
@@ -50,10 +51,15 @@ test('looking: the moment of a change is found to the frame, and boxes start and
   const [e] = edgesOf(looks)
   assert.deepEqual([e.index, e.from, e.to], [1, 3.5, 4])
   tighten(looks, 1, { first: 3.7, last: 3.8 })
-  near(looks[1].from, 3.65)
-  near(looks[0].to, 3.85)
-  tighten(looks, 1, { first: 1, last: 9 })
-  near(looks[1].from, 3.65)
+  near(looks[1].from, 3.6)
+  near(looks[0].to, 3.9)
+  // the change is right at the edge of the time that was looked at: the time to spare comes on top
+  const [x, y] = [structuredClone(chooseLooks(project(), { recording: samples(20, { 4: 3 }) }, 40).looks), structuredClone(chooseLooks(project(), { recording: samples(20, { 4: 3 }) }, 40).looks)]
+  tighten(x, 1, { first: 3.5, last: 3.52 })
+  near(x[1].from, 3.4)
+  tighten(y, 1, { first: 1, last: 9 }) // nonsense stays near that time
+  near(y[1].from, 3.4)
+  near(y[0].to, 4.1)
 })
 
 test('looking: times follow the edit: cuts and speed count', () => {
@@ -187,6 +193,41 @@ test('a real video: the moment a small address appears is found, and what was hi
     const px = execFileSync(ffmpeg, ['-v', 'error', '-i', '-', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { input: jpeg })
     assert.equal(px.length, 1001 * 563)
     assert.ok(px[100 * 1001 + 100] < 20 && px[100 * 1001 + 900] > 235)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('hiding: whatever frame a private thing appears and goes on, not one frame of the saved video shows it', { timeout: 240000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hide-'))
+  const signal = new AbortController().signal
+  try {
+    const shown: string[] = []
+    for (const fps of [60, 30]) for (let k = 0; k < 7; k++) {
+      // black, with something white in the middle from a frame just after the look at 1 s until one just after the look at 2 s
+      // (with sound, and made in two steps, like a real recording: its picture then starts a little after its sound, which the saved video leaves out)
+      const [raw, file] = [join(dir, 'raw.mp4'), join(dir, `${fps}-${k}.mp4`)]
+      const [a, b] = [fps + k, 2 * fps + k]
+      execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `color=black:s=640x360:r=${fps}:d=3`, '-f', 'lavfi', '-i', 'sine=440:d=3:sample_rate=48000', '-vf', `drawbox=x=280:y=160:w=80:h=40:color=white:t=fill:enable='between(n,${a},${b - 1})'`,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '10', '-g', String(fps * 2), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', raw, '-y'])
+      execFileSync(ffmpeg, ['-v', 'error', '-i', raw, '-map', '0', '-c', 'copy', '-movflags', '+faststart', file])
+      let p = newProject({ duration: 3, width: 640, height: 360, hasAudio: true })
+      const { looks } = chooseLooks(p, { recording: (await findChanges(ffmpeg, file, null, 3, signal))! }, 40)
+      for (const e of edgesOf(looks)) tighten(looks, e.index, (await findEdge(ffmpeg, file, null, e.from, e.to, signal)) ?? { first: e.from, last: e.to })
+      const at = looks.find((l) => l.from < a / fps + 0.2 && l.to > b / fps - 0.2)!
+      p = { ...p, overlays: [{ id: 'b', kind: 'blur', start: at.from, end: at.to, fade: false, x: 0.4, y: 0.4, w: 0.2, h: 0.2, mode: 'pixelate', strength: 8, strong: true }] as Overlay[] }
+      const out = join(dir, 'out.mp4')
+      const { args } = buildProjectArgs({
+        project: p, media: { recording: { path: file, kind: 'video', hasAudio: true, duration: 3, width: 640, height: 360 } }, pictures: {}, recording: { width: 640, height: 360 },
+        fps, output: out, format: 'mp4', quality: 'maximum', encoder: 'libx264'
+      })
+      execFileSync(ffmpeg, args, { stdio: 'pipe' })
+      // hidden, the white is spread over the whole box: it is only fully white where it can be seen
+      const px = execFileSync(ffmpeg, ['-v', 'error', '-i', out, '-vf', 'crop=8:8:316:176,scale=1:1:flags=area,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 24 })
+      const seen = [...px].flatMap((v, i) => (v > 200 ? [i] : []))
+      if (seen.length) shown.push(`${fps} fps, frame ${k}: ${seen.join(',')}`)
+    }
+    assert.deepEqual(shown, [])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

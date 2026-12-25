@@ -39,12 +39,18 @@ const LAST = `!macro programLater
   \${if} \${FileExists} "$OUTDIR\\program.new"
     StrCpy $R2 0
     \${do}
+      # A program that is running can't be opened for writing. Someone may just have clicked the shortcut: the stand-in that is starting up then
+      # has to find itself where it was, or Windows says that it could not be started. It is gone again in a moment.
       ClearErrors
-      # 1 = replace the one that is there
-      System::Call 'kernel32::MoveFileEx(t "$OUTDIR\\program.new", t "$OUTDIR\\\${APP_EXECUTABLE_FILENAME}", i 1) i .R3'
-      \${if} $R3 != 0
-      \${andIf} $R3 != "error"
-        \${exitDo}
+      FileOpen $R3 "$OUTDIR\\\${APP_EXECUTABLE_FILENAME}" a
+      \${ifNot} \${Errors}
+        FileClose $R3
+        # 1 = replace the one that is there
+        System::Call 'kernel32::MoveFileEx(t "$OUTDIR\\program.new", t "$OUTDIR\\\${APP_EXECUTABLE_FILENAME}", i 1) i .R3'
+        \${if} $R3 != 0
+        \${andIf} $R3 != "error"
+          \${exitDo}
+        \${endIf}
       \${endIf}
       # not for five seconds: then in two steps
       \${if} $R2 > 100

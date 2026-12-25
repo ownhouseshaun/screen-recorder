@@ -151,7 +151,7 @@ export class AskAi {
         const { index, clip, from, to } = edges[edge++]
         const recording = clip.kind === 'recording'
         const found = await api.lookEdge({ media: recording ? 'recording' : clip.media, crop: recording ? project.crop : null, from, to })
-        if (found) tighten(looks, index, found)
+        tighten(looks, index, found ?? { first: from, last: to })
       }
     }
     await Promise.all([measure(), measure(), measure()])

@@ -113,15 +113,23 @@ export const edgesOf = (looks: Look[]): Array<{ index: number; clip: Clip; from:
     return [{ index: i, clip: l.clip, from: source(l.from), to: source(before.to) }]
   })
 
-/** Makes the times of two neighbours exact, so a box doesn't sit there before the thing it covers (or after it). Never makes them longer. */
+/**
+ * A box is there this much earlier and later than what it covers (seconds). The picture of a recording starts up to two frames after its sound,
+ * and the saved video leaves that out: everything in it comes that much earlier than in the file that was looked at.
+ */
+const SPARE = 0.1
+
+/** Makes the times of two neighbours exact, so a box doesn't sit there long before the thing it covers (or long after it), and never too short. */
 export function tighten(looks: Look[], index: number, edge: { first: number; last: number }): void {
   const [a, b] = [looks[index - 1], looks[index]]
   const { clip } = b
   const time = (source: number): number => clip.start + (source - clip.in) / clip.speed
   const [from, to] = [b.from, a.to]
-  // a few frames to spare on both sides
-  b.from = Math.min(to, Math.max(from, time(edge.first) - 0.05))
-  a.to = Math.max(b.from, Math.min(to, time(edge.last) + 0.05))
+  // The time to spare comes on top, also when the change is right at the beginning or the end of the time that was looked at. (It once was kept
+  // inside that time, and then a private thing could be seen for a frame.)
+  const inside = (t: number): number => Math.min(to, Math.max(from, t))
+  b.from = Math.max(a.from, inside(time(edge.first)) - SPARE)
+  a.to = Math.min(b.to, inside(time(edge.last)) + SPARE)
 }
 
 interface Piece {
