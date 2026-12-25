@@ -415,6 +415,17 @@ class Update {
   /** Puts `from` in the place of `to` in one step: `to` is there all the time, first the old one and then the new one. */
   static bool Swap(string from, string to) { return MoveFileEx(from, to, 1); }
 
+  /** Closes the app if it was just started, and remembers that it is wanted. Says whether there was one. */
+  bool Clear() {
+    bool any = false;
+    foreach (Process p in Running()) {
+      any = true;
+      try { p.Kill(); p.WaitForExit(2000); } catch { }
+    }
+    if (any) try { File.WriteAllText(OpenAfter, ""); } catch { }
+    return any;
+  }
+
   bool Hold() {
     string dir = Path.GetDirectoryName(app), spare = Path.Combine(dir, "stand-in.tmp");
     try {
@@ -423,9 +434,11 @@ class Update {
       // The program gets a second name, and the stand-in takes its first one, in one step: there is no moment in which the shortcut has nothing
       // to open. (Taking one away and then putting the other there leaves a few milliseconds, and a click in them gives an error message.)
       if (CreateHardLink(Held, app, IntPtr.Zero)) {
-        for (int i = 0; i < 20; i++) {
-          if (Swap(spare, app)) { Note("the stand-in is in place"); return true; }
-          Thread.Sleep(50); // (somebody, a virus scanner perhaps, is just looking at it)
+        for (int i = 0; i < 40; i++) {
+          if (Swap(spare, app)) { Note("the stand-in is in place" + (i > 0 ? " (try " + (i + 1) + ")" : "")); return true; }
+          // A program that runs can't be replaced. Someone clicked the shortcut, and the app is starting: it would see the update, leave word that
+          // it is wanted and close again. That takes it a second, and with another click there is another one. So this is done for it, at once.
+          if (i < 2 || !Clear()) Thread.Sleep(50); // (or somebody, a virus scanner perhaps, is just looking at the file)
         }
         File.Delete(Held);
       }
