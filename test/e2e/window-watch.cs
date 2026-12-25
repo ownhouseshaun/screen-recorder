@@ -74,7 +74,7 @@ static class WindowWatch {
         string now;
         try { now = !f.Exists ? "missing" : f.Length < 5000000 ? "stand-in" : "there"; } catch { now = "missing"; }
         if (now != was) { w.WriteLine(Now() + "\t" + now); w.Flush(); was = now; }
-        Thread.Sleep(2);
+        Thread.Sleep(0); // (as often as it can: a gap is only a few ms)
       }
       return 0;
     }

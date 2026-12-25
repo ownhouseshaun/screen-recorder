@@ -410,11 +410,26 @@ class Update {
    * Takes the program itself out of the way and puts the stand-in in its place, before the installer begins. From then on a click can't start
    * the old version in the middle of it all, and if the installer fails the program is put back.
    */
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateHardLink(string link, string file, IntPtr none);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool MoveFileEx(string from, string to, int how);
+  /** Puts `from` in the place of `to` in one step: `to` is there all the time, first the old one and then the new one. */
+  static bool Swap(string from, string to) { return MoveFileEx(from, to, 1); }
+
   bool Hold() {
     string dir = Path.GetDirectoryName(app), spare = Path.Combine(dir, "stand-in.tmp");
     try {
       File.Copy(Process.GetCurrentProcess().MainModule.FileName, spare, true);
       File.Delete(Held);
+      // The program gets a second name, and the stand-in takes its first one, in one step: there is no moment in which the shortcut has nothing
+      // to open. (Taking one away and then putting the other there leaves a few milliseconds, and a click in them gives an error message.)
+      if (CreateHardLink(Held, app, IntPtr.Zero)) {
+        for (int i = 0; i < 20; i++) {
+          if (Swap(spare, app)) { Note("the stand-in is in place"); return true; }
+          Thread.Sleep(50); // (somebody, a virus scanner perhaps, is just looking at it)
+        }
+        File.Delete(Held);
+      }
+      Note("not in one step: " + Marshal.GetLastWin32Error());
       File.Move(app, Held);
     } catch (Exception e) { // (a folder this program may not write in: the installer asks for permission itself)
       Note("the app stays where it is: " + e.Message);
@@ -432,8 +447,10 @@ class Update {
     if (!File.Exists(Path.Combine(dir, "resources", "app.asar"))) { Note("the old version is not whole any more"); return; }
     for (int i = 0; i < 30; i++) {
       try {
-        if (StandIn.Is(app)) File.Delete(app);
-        if (!File.Exists(app)) File.Move(Held, app);
+        if (!Swap(Held, app)) {
+          if (StandIn.Is(app)) File.Delete(app);
+          if (!File.Exists(app)) File.Move(Held, app);
+        }
         Note("the old version is back");
         return;
       } catch (Exception e) { if (i == 29) Note("could not put the old version back: " + e.Message); Thread.Sleep(200); }
@@ -523,6 +540,7 @@ class Update {
       ProcessStartInfo info = new ProcessStartInfo(installer, args);
       info.UseShellExecute = false;
       info.EnvironmentVariables["SCREEN_SNAP_UPDATING"] = "1"; // see installer.nsh
+      if (StandIn.Is(app)) info.EnvironmentVariables["SCREEN_SNAP_HELD"] = "1"; // see before-pack.cjs: the stand-in stays where it is
       info.CreateNoWindow = true; // the installer has no console, but whatever is run here: never a terminal
       using (Process p = Process.Start(info)) {
         if (p.WaitForExit(seconds * 1000)) return p.ExitCode;

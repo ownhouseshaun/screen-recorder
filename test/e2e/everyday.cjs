@@ -142,7 +142,7 @@ async function restarted(since, tag, { window = true } = {}) {
     const gone = await until(() => updatingWindows(since).length && updatingWindows(since).every(hidden), 30000, 300)
     check(`${tag}: a small window says that it is updating, and closes`, w.length === 1 && gone, w.map((x) => `${((x.at - since) / 1000).toFixed(1)}–${hidden(x) ? ((hidden(x).at - since) / 1000).toFixed(1) : 'still there'} s`).join(', ') || 'no such window')
   }
-  check(`${tag}: no error message on the way`, !dialogs(since).length, dialogs(since).map((d) => `${d.exe}: ${d.title}`).join(', '))
+  check(`${tag}: no error message on the way`, !dialogs(since).length, dialogs(since).map((d) => `${d.exe}: ${d.title} (${((d.at - since) / 1000).toFixed(2)} s after the click)`).join(', '))
 }
 
 process.on('unhandledRejection', (e) => log('a promise failed on the side:', String(e && e.message).slice(0, 200)))
@@ -342,7 +342,9 @@ async function part(name, fn) {
     const states = fs.readFileSync(gapLog, 'utf8').trim().split(/\r?\n/).map((l) => l.split('\t'))
     const gaps = states.map(([at, what], i) => ({ what, ms: (states[i + 1] ? +states[i + 1][0] : Date.now()) - at })).filter((g) => g.what !== 'there')
     log(`clicked ${clicks} times; the program: ${gaps.map((g) => `${g.what} ${g.ms} ms`).join(', ')}`)
-    check('The shortcut: always has something to open (never more than a quarter of a second without)', !gaps.some((g) => g.what === 'missing' && g.ms > 250), gaps.map((g) => `${g.what} ${g.ms} ms`).join(', '))
+    // (a version from before this was made has a few short gaps, when it is the one that is updated)
+    const allowed = process.env.EVERYDAY_OLD_HELPER === '1' ? 250 : -1
+    check('The shortcut: has something to open all the time, without a gap', !gaps.some((g) => g.what === 'missing' && g.ms > allowed), gaps.map((g) => `${g.what} ${g.ms} ms`).join(', '))
     check('The shortcut: is still there afterwards', fs.existsSync(SHORTCUT))
     const up = shown(t + 500, 'Screen Snap').filter((e) => !hidden(e))
     check('The shortcut: the app is open once', up.length === 1, `${up.length} windows`)

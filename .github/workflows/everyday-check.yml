@@ -35,6 +35,8 @@ jobs:
         run: npx electron-builder --win nsis --publish never -c.extraMetadata.version=2.0.0 -c.directories.output=dist-newer -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
       - name: The published version
         if: matrix.which == 'published'
+        env:
+          EVERYDAY_OLD_HELPER: '1'
         run: |
           feed=https://github.com/ownhouseshaun/screen-recorder/releases/download/updates
           v=$(curl -sSfL $feed/latest.yml | sed -n 's/^version: *//p' | tr -d '\r')
