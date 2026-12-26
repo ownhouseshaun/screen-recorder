@@ -19,6 +19,7 @@ const { pretendDrive } = require('./pretend-drive.cjs')
 const { wordsSuite } = require('./words-suite.cjs')
 const { playSuite } = require('./play-suite.cjs')
 const { switchSuite } = require('./switch-suite.cjs')
+const { noiseSuite } = require('./noise-suite.cjs')
 const { uprightSuite } = require('./upright-suite.cjs')
 const { guideSuite } = require('./guide-suite.cjs')
 const { windowSuite, WINDOWS } = require('./window-suite.cjs')
@@ -1415,6 +1416,7 @@ async function save(app, editor, name) {
     }
 
     if (only('play')) await playSuite({ app, main, outDir, check, log, sleep, shot, record, setSettings, answerPicker, waitGone, FFMPEG })
+    if (only('noise')) await noiseSuite({ app, main, userData, outDir, check, log, sleep, shot, record, save, setSettings, answerPicker, FFMPEG, ROOT })
     if (only('switch')) await switchSuite({ app, main, userData, outDir, check, log, sleep, shot, record, setSettings, waitGone, FFMPEG })
     if (only('words')) await wordsSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, save, setSettings, answerPicker, FFMPEG, ROOT })
 

@@ -3220,3 +3220,14 @@ button.accent {
   font-size: 16px;
   overflow-wrap: anywhere;
 }
+
+.noise-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.noise-row select {
+  flex: 1;
+  min-width: 0;
+}

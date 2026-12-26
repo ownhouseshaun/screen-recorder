@@ -2,7 +2,7 @@ import type { SharedLink, ShareProgress, ShareResult, ShareService, ShareStatus 
 import type { RawPlan } from './ai.ts'
 import type { Sample } from './ai-look.ts'
 import type { AiProvider, AiTier } from './ai-providers.ts'
-import type { Project } from './project.ts'
+import type { CleanSound, Project } from './project.ts'
 import type { Segment } from './transcript.ts'
 import type { UpdateStatus } from './updates.ts'
 import type {
@@ -183,6 +183,11 @@ export interface EditorApi {
   onFlush(cb: () => Promise<void>): void
   /** Is speech recognition part of this build, and is its model on this computer? */
   transcribeStatus(): Promise<{ engine: boolean; model: boolean; former: boolean; modelBytes: number; modelName: string } | null>
+  /** Makes a copy of a sound without the noise behind the voice (or finds the one that was made before). The sound itself stays as it is. */
+  cleanSound(req: { media: string; how: CleanSound; /** Soft voices are only left out when it looks like a TV. */ auto?: boolean; words?: Array<[number, number]> }): Promise<{ ok: true; info: MediaInfo; how: CleanSound; /** Seconds of soft voices that were left out. */ others: number } | { ok: false; error: string }>
+  /** 0–100. */
+  onCleanProgress(cb: (percent: number) => void): () => void
+  cancelClean(): Promise<void>
   /** Writes down the speech in one sound file ('recording', 'recording-mic', 'camera', or an added file); downloads the model first when needed. */
   transcribe(spec: { media: string; language: string }): Promise<{ ok: true; language: string; segments: Segment[]; by?: string } | { ok: false; error: string }>
   cancelTranscribe(): Promise<void>

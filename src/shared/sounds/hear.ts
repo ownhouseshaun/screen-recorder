@@ -245,3 +245,8 @@ export async function hearSounds(pcm: Int16Array, pause: () => Promise<void> = a
   for (let t = 0; t < n; t++) for (let j = 0; j < N; j++) out[t * N + j] -= 0.7 * WEIGHTS.usual[j]
   return out
 }
+
+/** From what hearSounds says: how likely it is that somebody speaks, at every hundredth of a second (0–1). */
+export function speechChance(fits: Float32Array): Float32Array {
+  return Float32Array.from({ length: fits.length / N }, (_, t) => 1 - Math.exp(fits[t * N] + 0.7 * WEIGHTS.usual[0]))
+}

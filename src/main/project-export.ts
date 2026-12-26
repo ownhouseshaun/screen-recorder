@@ -1,6 +1,6 @@
 import type { Quality, Rect, VideoFormat } from '../shared/types.ts'
 import {
-  pixelGrid, cleanLook, clipEnd, clipLength, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, FADE_SECONDS, isFloating, isFullBox, isNeutralLook, paintOrder, soundEnd, soundOn, wraps,
+  pixelGrid, cleanLook, clipEnd, clipLength, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, FADE_SECONDS, isFloating, isFullBox, isNeutralLook, paintOrder, soundEnd, soundMedia, soundOn, wraps,
   totalDuration, WARMTH_LEVELS, zoomState, zoomTarget, type BlurOverlay, type Click, type Clip, type EnvPoint, type Fade, type Look, type Overlay, type Project, type ZoomOverlay
 } from '../shared/project.ts'
 import { BACKDROP_PICTURE, backdropLayout } from '../shared/backdrop.ts'
@@ -215,7 +215,8 @@ class Graph {
  * blur, zoom, picture-in-picture and the editor's drawn pictures go on top, and the music is mixed in.
  */
 export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
-  const { project: p } = o
+  // (a sound the noise was taken out of is played from its cleaned copy)
+  const p: Project = o.project.clean ? { ...o.project, sounds: o.project.sounds.map((x) => ({ ...x, media: soundMedia(o.project, x.media) })) } : o.project
   const fps = Math.max(1, Math.round(o.fps))
   const frames = (s: number): number => Math.max(1, Math.round(s * fps))
   const sec = (f: number): number => f / fps
@@ -652,7 +653,8 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
       const idx = g.file(['-ss', num(v.from), '-t', num((run.length === 1 ? len * v.speed : last.from + last.length * last.speed - v.from) + 0.1)], mediaOf(v.media).path)
       const label = g.label('tp')
       const sound = soundOf(`${idx}:a`, run.length === 1 ? [{ ...v, length: len }] : run, pre, 'volume')
-      g.add(`${sound},adelay=${ms(v.start)}|${ms(v.start)}[${label}]`)
+      const [fi, fo] = [Math.min(v.fadeIn ?? 0, len / 2), Math.min(last.fadeOut ?? 0, len / 2)]
+      g.add(sound + (fi > 0.02 ? `,afade=t=in:st=0:d=${num(fi)}` : '') + (fo > 0.02 ? `,afade=t=out:st=${num(len - fo)}:d=${num(fo)}` : '') + `,adelay=${ms(v.start)}|${ms(v.start)}[${label}]`)
       voiceParts.push(label)
     }
     let voice = g.label('vx')

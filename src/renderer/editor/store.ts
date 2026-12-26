@@ -20,6 +20,8 @@ export class Store {
   project: Project
   selection: Selection = null
   playhead = 0
+  /** The sound is played as it was recorded for a moment, to hear what taking the noise out does. */
+  bare = false
   playing = false
   /** Timeline zoom: pixels per second. */
   pxPerSec = 48

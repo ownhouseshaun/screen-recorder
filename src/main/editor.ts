@@ -10,9 +10,10 @@ import { ProgressParser, parseMediaInfo } from './parse.ts'
 import { cameraFileFor, cameraInfoFor, clicksFileFor, isKept, keysFileFor, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, resolvePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
 import { buildProjectArgs, shortCommand, cropPixels, type ExportMedia, type ExportPicture } from './project-export.ts'
 import { findChanges, findEdge, takePicture } from './look.ts'
+import { cleanFileIn, cleanFileThere, SoundCleaner } from './clean-sound.ts'
 import { Transcriber } from './transcribe.ts'
 import { probeMedia } from './verify.ts'
-import { isPlain, totalDuration, type Click, type Project } from '../shared/project.ts'
+import { cleanId, isPlain, totalDuration, type CleanSound, type Click, type Project } from '../shared/project.ts'
 import { cleanClicks } from '../shared/auto-zoom.ts'
 import { MOST_STEPS } from '../shared/guide.ts'
 import { guideDocx, guideHtml } from './guide-doc.ts'
@@ -65,6 +66,7 @@ export class EditorController {
   private multiTrack = false
   /** Something has been saved from this recording; the recording itself stays until the person finishes. */
   private savedOnce = false
+  private readonly cleaner = new SoundCleaner()
   /** The recording a video is being made of right now. The editor can go on to a new recording in the meantime. */
   private saving: string | null = null
   private readonly savedPaths = new Set<string>()
@@ -171,6 +173,10 @@ export class EditorController {
     ipcMain.handle('editor:pick-font', (e) => (this.owns(e.sender) ? this.pickFont() : null))
     ipcMain.handle('editor:font-data', (e, file: string) => (this.owns(e.sender) ? this.fontData(file) : new Uint8Array()))
     ipcMain.handle('editor:load', (e) => (this.owns(e.sender) ? this.source() : { error: 'Not available.' }))
+    ipcMain.handle('editor:clean-sound', (e, req: { media: string; how: CleanSound; auto?: boolean; words?: Array<[number, number]> }) => (this.owns(e.sender) ? this.cleanSound(req) : { ok: false, error: 'Not available.' }))
+    ipcMain.handle('editor:clean-cancel', (e) => {
+      if (this.owns(e.sender)) this.cleaner.cancel()
+    })
     ipcMain.handle('editor:reveal', (e) => {
       if (this.owns(e.sender) && this.file && existsSync(this.file)) shell.showItemInFolder(this.file)
     })
@@ -210,6 +216,7 @@ export class EditorController {
   working(): string | null {
     if (this.exportProc) return 'A video is being saved. Restart when it is done.'
     if (this.transcriber.running) return 'A transcript is being made. Restart when it is done.'
+    if (this.cleaner.busy) return 'The noise is being taken out of a sound. Restart when that is done.'
     return null
   }
 
@@ -287,6 +294,7 @@ export class EditorController {
     this.win.on('closed', () => {
       clearInterval(watchTimer)
       this.transcriber.cancel()
+      this.cleaner.cancel()
     })
     this.win.on('closed', () => {
       this.win = null
@@ -671,6 +679,36 @@ export class EditorController {
 
   // ---------- projects: the edit is saved as the person works, so a recording can be opened again later ----------
 
+  /** The cleaned copy of a sound, known to the editor under its own name. */
+  private addClean(file: string, media: string, how: CleanSound): MediaInfo {
+    const id = cleanId(media, how)
+    const of = this.added.get(media)?.info
+    const info: MediaInfo = { id, name: of?.name ?? 'Recording', kind: 'audio', duration: of?.duration ?? 1e9, width: 0, height: 0, hasAudio: true, url: addedMediaUrl(id) }
+    this.added.set(id, { info, path: cleanFileIn(mediaDirFor(file), id) })
+    return info
+  }
+
+  private async cleanSound(req: { media: string; how: CleanSound; auto?: boolean; words?: Array<[number, number]> }): Promise<{ ok: true; info: MediaInfo; how: CleanSound; others: number } | { ok: false; error: string }> {
+    const file = this.file
+    const input = typeof req?.media === 'string' ? this.pathOf(req.media) : null
+    if (!file || !input || !existsSync(input)) return { ok: false, error: 'That sound is no longer available.' }
+    const dir = mediaDirFor(file)
+    const want: CleanSound = { level: req.how?.level === 'strong' ? 'strong' : 'normal', others: req.how?.others !== false }
+    try {
+      // (made before: that is what is played again)
+      const there = [want, ...(req.auto ? [{ ...want, others: false }] : [])].find((how) => cleanFileThere(dir, cleanId(req.media, how)))
+      const words = (Array.isArray(req.words) ? req.words : []).filter((w) => Array.isArray(w) && w.every(Number.isFinite))
+      const made = there ? { how: there, others: 0 } : await this.cleaner.run({ input, output: (how) => cleanFileIn(dir, cleanId(req.media, how)), how: want, auto: req.auto === true, words }, (percent) => {
+        if (this.file === file && this.win && !this.win.isDestroyed()) this.win.webContents.send('editor:clean-progress', percent)
+      })
+      // (the editor can have gone on to another recording in the meantime)
+      if (this.file !== file) return { ok: false, error: 'Stopped.' }
+      return { ok: true, info: this.addClean(file, req.media, made.how), ...made }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+  }
+
   /** Writes the speech in one sound file down (the model is downloaded first when this is the first time). */
   private async transcribe(spec: { media: string; language: string }): Promise<{ ok: true; language: string; segments: Segment[]; by?: string } | { ok: false; error: string }> {
     const path = typeof spec?.media === 'string' ? this.pathOf(spec.media) : null
@@ -815,7 +853,15 @@ export class EditorController {
         this.counter = Math.max(this.counter, Number(info.id.slice(1)))
         media.push(info)
       }
-      return { project: j.project, media, fileName: typeof j.fileName === 'string' ? j.fileName : '' }
+      // the copies without noise; when one is gone, the sound is played as it was recorded
+      const clean: Record<string, CleanSound> = {}
+      for (const [id, how] of Object.entries(j.project.clean ?? {})) {
+        if (!cleanFileThere(mediaDirFor(file), cleanId(id, how))) continue
+        clean[id] = how
+        media.push(this.addClean(file, id, how))
+      }
+      const { clean: _, ...project } = j.project
+      return { project: Object.keys(clean).length ? { ...project, clean } : project, media, fileName: typeof j.fileName === 'string' ? j.fileName : '' }
     } catch {
       return null
     }

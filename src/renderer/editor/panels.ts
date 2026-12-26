@@ -1,4 +1,4 @@
-import { cleanLook, clipLength, DISSOLVE, MAX_FREEZE, MIN_FREEZE, isFloating, isFullBox, isNeutralLook, LOOK_PRESETS, LOOK_RANGE, lookPresetId, MAX_SPEED, MIN_SPEED, moveClip, windowCorner, type Fade, type Clip, type ClipShape, type Corner, type Look, type Overlay, type Sound, type TextOverlay, type TitleCard } from '../../shared/project.ts'
+import { cleanLook, clipLength, DISSOLVE, MAX_FREEZE, MIN_FREEZE, isFloating, isFullBox, isNeutralLook, LOOK_PRESETS, LOOK_RANGE, lookPresetId, MAX_SPEED, MIN_SPEED, moveClip, RECORDING_PC, voiceMedia, windowCorner, type CleanSound, type Fade, type Clip, type ClipShape, type Corner, type Look, type Overlay, type Sound, type TextOverlay, type TitleCard } from '../../shared/project.ts'
 import { BACKDROPS, PAD_RANGE, RADIUS_RANGE } from '../../shared/backdrop.ts'
 import { hasKeys } from '../../shared/key-labels.ts'
 import { autoCount, type ZoomLevel } from '../../shared/auto-zoom.ts'
@@ -84,6 +84,7 @@ export class Panels {
       }
     })
     actions.onJob = () => this.paintJob()
+    actions.onCleaning = () => this.paintNoise()
     this.renderRail()
     this.renderDrawer()
     this.renderProps(true)
@@ -246,6 +247,7 @@ export class Panels {
       case 'music':
         kids.push(
           heading('Audio'),
+          ...this.noiseSection('noise', voiceMedia(s.project)),
           button('+ Add audio files', () => void a.addMusic(), 'primary wide', { id: 'add-music' }),
           tip('Choose one or many songs, voice-overs or sounds you have the right to use. Each one sits on its own bar under the video: drag it to move it, drag its ends to trim it, and use Split and Duplicate like on any other piece.'),
           ...(s.project.sounds.length
@@ -284,6 +286,49 @@ export class Panels {
         break
     }
     d.replaceChildren(...kids)
+  }
+
+  // ---------- background noise ----------
+
+  /** Taking the noise out from behind a voice: one switch, and once it is on what more there is to choose. */
+  private noiseSection(id: string, media: string[]): HTMLElement[] {
+    if (!media.length) return []
+    const s = this.store
+    const a = this.actions
+    const clean = s.project.clean ?? {}
+    const busy = !!a.cleaning && media.includes(a.cleaning.media)
+    const on = media.every((m) => clean[m])
+    const how = media.map((m) => clean[m]).find(Boolean) ?? a.cleanHow
+    const lever = toggle('Remove background noise', on || busy, (v) => void a.setClean(media, v ? a.cleanHow : null, true), `${id}-on`)
+    lever.querySelector('input')!.disabled = !!a.cleaning
+    const out: HTMLElement[] = [lever]
+    if (busy) {
+      out.push(h('div', { class: 'tr-job' },
+        h('div', { class: 'tr-job-row' }, h('span', { class: 'noise-label', text: this.noiseText() }), button('Stop', () => a.stopCleaning(), 'ghost small', { id: `${id}-stop` })),
+        h('div', { class: 'tr-progress' }, h('i', { class: 'noise-bar', style: `width:${a.cleaning!.percent}%` }))))
+    } else if (on) {
+      const others = toggle('Also a TV or people further away', how.others, (v) => void a.setClean(media, { ...how, others: v }), `${id}-others`)
+      out.push(
+        h('div', { class: 'noise-row' }, h('span', { class: 'muted', text: 'How much' }), select([['normal', 'Normal'], ['strong', 'Strong']], how.level, (v) => void a.setClean(media, { ...how, level: v as CleanSound['level'] }), `${id}-level`)),
+        others,
+        button(s.bare ? 'Now without: hear it cleaned' : 'Hear it without', () => {
+          s.bare = !s.bare
+          s.emit('media')
+        }, `ghost wide small${s.bare ? ' on' : ''}`, { id: `${id}-compare`, title: 'Switches between the cleaned sound and the sound as it was recorded, also while it plays' })
+      )
+    }
+    out.push(h('p', { class: 'tip', text: on ? 'Your recording itself has not changed. Switch this off and the sound is as it was.' : 'Takes away what is behind your voice: a fan, hum, typing, a TV. Your recording itself is not changed.' }))
+    return [h('div', { class: 'psec noise', id: `${id}-section` }, ...out)]
+  }
+
+  private noiseText(): string {
+    return `Cleaning the sound… ${this.actions.cleaning?.percent ?? 0}%`
+  }
+
+  /** Moves the bar (and its words) without drawing the panels again. */
+  private paintNoise(): void {
+    for (const e of document.querySelectorAll<HTMLElement>('.noise-bar')) e.style.width = `${this.actions.cleaning?.percent ?? 100}%`
+    for (const e of document.querySelectorAll<HTMLElement>('.noise-label')) e.textContent = this.noiseText()
   }
 
   // ---------- transcript ----------
@@ -695,6 +740,7 @@ export class Panels {
           : 'The computer’s sound (a video you played) and your microphone were recorded as separate tracks, so you can keep just one — or use “Separate the sound” to work with it on its own.' }))
       }
     }
+    if (c.kind !== 'image' && c.hasAudio) out.push(...this.noiseSection('prop-noise', voiceMedia({ ...s.project, clips: [c], sounds: [] })))
     // fade from / to a colour at the start and end of the piece
     out.push(
       this.fadeRow('Fade in from', () => s.project.clips.find((x) => x.id === c.id)!.fadeIn, (f) => patch({ fadeIn: f }, `fi:${c.id}`), 'prop-fade-in'),
@@ -816,6 +862,7 @@ export class Panels {
         set: (env, merge) => s.patchSound(m.id, { volEnv: env }, merge),
         tip: 'Drop the music while someone speaks, then bring it back: click “＋ Dip here” where the voice starts, or click the graph to place points yourself. Or turn on “Record while playing” and move the Level slider as the video plays.'
       }),
+      ...this.noiseSection('prop-noise', m.media === RECORDING_PC ? [] : [m.media]),
       section('Fade in', range(m.fadeIn, 0, 8, 0.5, (v) => patch({ fadeIn: v }), sec, 'prop-music-fadein')),
       section('Fade out', range(m.fadeOut, 0, 8, 0.5, (v) => patch({ fadeOut: v }), sec, 'prop-music-fadeout')),
       toggleSection(toggle('Repeat to fill its length', m.loop, (on) => patch({ loop: on }), 'prop-music-loop')),
