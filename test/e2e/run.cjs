@@ -624,8 +624,9 @@ async function save(app, editor, name) {
   let failed = false
   try {
     const main = await waitForWindow(app, 'index.html')
-    await main.waitForFunction(() => !document.getElementById('footer').textContent.includes('Detecting'), null, { timeout: 60000 })
-    log('panel ready:', await main.textContent('#footer'))
+    await main.waitForFunction(() => document.documentElement.dataset.ready === '1' || /FFmpeg/.test(document.getElementById('footer')?.textContent ?? ''), null, { timeout: 60000 })
+    log('panel ready:', JSON.stringify(await main.evaluate(() => window.api.getCapabilities().then((c) => [c.ffmpegVersion, ...c.encoders.map((e) => e.id)]))))
+    check('The main window has no technical line at the bottom', (await main.locator('#footer').count()) === 0 && !/FFmpeg|gyan|encoder\(s\)/i.test(await main.evaluate(() => document.body.innerText)))
     await sleep(1500)
     {
       log('--- recovery of interrupted recordings ---')

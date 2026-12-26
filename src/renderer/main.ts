@@ -72,7 +72,6 @@ const el = {
   noise: $<HTMLInputElement>('noise'),
   testAudio: $<HTMLButtonElement>('test-audio'),
   audioHint: $('audio-hint'),
-  footer: $('footer'),
   tabs: $('tabs'),
   tabRecord: $<HTMLButtonElement>('tab-record'),
   tabShot: $<HTMLButtonElement>('tab-shot'),
@@ -604,10 +603,9 @@ function renderStatus(s: RecordingStatus): void {
   }
 }
 
-function renderFooter(): void {
+function renderCaps(): void {
   if (!caps) return
-  const gpus = caps.encoders.filter((e) => e.id !== 'libx264').length
-  el.footer.textContent = `FFmpeg ${caps.ffmpegVersion} · ${gpus} hardware encoder(s)`
+  document.documentElement.dataset.ready = '1' // (screens and encoders are known; the tests wait for this)
   renderHotkeys()
   if (!caps.platformSupported) {
     el.bannerWrap.hidden = false
@@ -627,7 +625,7 @@ async function runAudioTest(on: boolean): Promise<void> {
 async function loadCapabilities(refresh: boolean): Promise<void> {
   caps = await api.getCapabilities(refresh)
   renderSettings()
-  renderFooter()
+  renderCaps()
   if (status) renderStatus(status)
 }
 
@@ -822,7 +820,6 @@ async function init(): Promise<void> {
   void loadProjects()
   renderStatus(await api.getStatus())
 
-  el.footer.textContent = 'Detecting screens and encoders…'
   await loadCapabilities(false)
 }
 

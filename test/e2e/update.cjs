@@ -112,7 +112,7 @@ async function waitFor(fn, ms, every = 1000) {
       env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: feedUrl }, timeout: 120000 })
     const panel = async (a) => {
       const w = await waitFor(() => a.windows().find((p) => p.url().includes('index.html')), 60000, 200)
-      await w.waitForFunction(() => !document.getElementById('footer').textContent.includes('Detecting'), null, { timeout: 60000 })
+      await w.waitForFunction(() => document.documentElement.dataset.ready === '1' || /FFmpeg/.test(document.getElementById('footer')?.textContent ?? ''), null, { timeout: 60000 })
       return w
     }
     app = await launch()
