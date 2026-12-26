@@ -1,4 +1,4 @@
-import { addCameraClip, isDrawn, isPlain, newProject, pruneMissing, SPEEDS, type Clip, type Overlay } from '../shared/project.ts'
+import { addCameraClip, isDrawn, isPlain, newProject, pruneMissing, SPEEDS, type Clip, type Project, type Overlay } from '../shared/project.ts'
 import { BACKDROP_PICTURE, backdropLayout } from '../shared/backdrop.ts'
 import { autoCount, clipClicks, remakeAutoZooms, RING_COLOR, RING_PICTURE } from '../shared/auto-zoom.ts'
 import { cleanGuide } from '../shared/guide.ts'
@@ -8,8 +8,10 @@ import type { DrawnPicture, EditorSource, VideoFormat } from '../shared/types.ts
 import { Actions, usualBackdrop, zoomLevel } from './editor/actions.ts'
 import { AskAi } from './editor/ask-ai.ts'
 import { loadBrandFonts } from './editor/brand.ts'
-import { drawBackdrop, frameFor, renderBackdropPicture, renderCardPicture, renderOverlayPicture, renderRingStrip } from './editor/draw.ts'
+import { drawBackdrop, frameFor, renderBackdropPicture, renderCardPicture, renderUprightCard, renderOverlayPicture, renderRingStrip } from './editor/draw.ts'
 import { GuideView } from './editor/guide-view.ts'
+import { UprightView } from './editor/upright-view.ts'
+import { onWindow, UPRIGHT } from '../shared/upright.ts'
 import { initLayout } from './editor/layout.ts'
 import { Panels } from './editor/panels.ts'
 import { Player } from './editor/player.ts'
@@ -147,26 +149,28 @@ function renderFormat(): void {
 }
 
 /** The pictures FFmpeg needs: every comment, arrow and so on, and every title card, drawn at the size of the finished video. */
-async function drawPictures(): Promise<DrawnPicture[]> {
+async function drawPictures(p: Project = store.project, upright = false): Promise<DrawnPicture[]> {
   const { width, height } = store.outputSize
   const f = frameFor(width / height)
+  const tall = frameFor(UPRIGHT.width / UPRIGHT.height)
   const fonts = new Set<string>()
-  for (const o of store.project.overlays) if ('font' in o && o.font) fonts.add(o.font)
-  for (const c of store.project.clips) if (c.card) fonts.add(c.card.font)
+  for (const o of p.overlays) if ('font' in o && o.font) fonts.add(o.font)
+  for (const c of p.clips) if (c.card) fonts.add(c.card.font)
   for (const name of fonts) if (name !== 'sans') await document.fonts.load(`16px "${name}"`).catch(() => undefined)
   const out: DrawnPicture[] = []
-  for (const o of store.project.overlays.filter(isDrawn)) {
-    const p = await renderOverlayPicture(o as Overlay, f, height)
-    out.push({ key: o.id, ...p })
+  for (const o of p.overlays.filter(isDrawn)) {
+    out.push({ key: o.id, ...(await (upright && onWindow(o) ? renderOverlayPicture(o as Overlay, tall, UPRIGHT.height) : renderOverlayPicture(o as Overlay, f, height))) })
   }
-  for (const c of store.project.clips as Clip[]) {
+  for (const c of p.clips as Clip[]) {
     if (!c.card) continue
-    out.push({ key: `card:${c.id}`, x: 0, y: 0, width, height, png: await renderCardPicture(c.card, f, width, height) })
+    out.push({ key: `card:${c.id}`, x: 0, y: 0, width, height, png: await (upright ? renderUprightCard(c.card, width, height, UPRIGHT.width / UPRIGHT.height) : renderCardPicture(c.card, f, width, height)) })
   }
-  const clicks = store.project.clicks
-  if (clicks && store.project.clips.some((c) => clipClicks(store.project, c).length)) out.push({ key: RING_PICTURE, ...(await renderRingStrip(height, clicks.color)) })
-  const { backdrop } = store.project
-  if (backdrop) out.push({ key: BACKDROP_PICTURE, ...(await renderBackdropPicture(backdropLayout(width, height, backdrop), backdrop)) })
+  const { clicks, backdrop } = p
+  if (clicks && p.clips.some((c) => clipClicks(p, c).length)) out.push({ key: RING_PICTURE, ...(await renderRingStrip(height, clicks.color)) })
+  if (backdrop) {
+    const size = upright ? UPRIGHT : { width, height }
+    out.push({ key: BACKDROP_PICTURE, ...(await renderBackdropPicture(backdropLayout(size.width, size.height, backdrop), backdrop)) })
+  }
   return out
 }
 
@@ -280,7 +284,7 @@ function typing(e: Event): boolean {
 
 function bindKeys(panels: { refresh: () => void }): void {
   window.addEventListener('keydown', (e) => {
-    if (saving || !store || !$('guide').hidden) return // (the guide lies over the editor and has keys of its own)
+    if (saving || !store || !$('guide').hidden || !$('upright').hidden) return // (these lie over the editor and have keys of their own)
     const mod = e.ctrlKey || e.metaKey
     if (mod && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) {
       if (typing(e)) return
@@ -473,6 +477,27 @@ async function init(): Promise<void> {
   bindKeys({ refresh: () => store.emit('selection') })
   const guide = new GuideView(store, $('guide'), document.querySelector<HTMLElement>('.editor')!, () => nameInput.value)
   $('make-guide').addEventListener('click', () => guide.open())
+  const upright = new UprightView(store, $('upright'), document.querySelector<HTMLElement>('.editor')!, {
+    draw: (p) => drawPictures(p, true),
+    name: () => nameInput.value,
+    busy: async (title, detail, job) => {
+      if (saving) return null
+      saving = true
+      document.querySelector<HTMLElement>('.editor')!.inert = false // (the busy card is part of it)
+      showBusy(title, detail, true)
+      try {
+        await persistNow()
+        return await job()
+      } catch (err) {
+        return { ok: false, error: (err as Error).message } as Awaited<ReturnType<typeof job>>
+      } finally {
+        saving = false
+        busy.hidden = true
+        document.querySelector<HTMLElement>('.editor')!.inert = upright.isOpen
+      }
+    }
+  })
+  $('make-upright').addEventListener('click', () => upright.open())
   void panels
 
   store.on((what) => {

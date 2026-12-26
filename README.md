@@ -22,6 +22,8 @@ Windows' built-in Snipping Tool recorder encodes at a low bitrate, which blurs t
 - **Automatic zoom** (Windows): the video zooms in on every click, with a ring at it; every zoom can be moved, changed or removed
 - **Shortcuts in the video** (Windows, off by default): shows Ctrl + C and the like as you press them, never what you type
 - **Backgrounds**: a colour or gradient round the video with round corners and a shadow, once or for every new recording
+- **Make a guide**: turns a recording into a step-by-step guide (a picture for each click with the spot marked, and a line of text made from the name of what was clicked), to change and save as PDF, Word or a web page; with Ask AI set up, it can write the words
+- **Upright version**: a tall copy (1080 × 1920) for TikTok, Reels and Shorts in which the picture follows the clicks, with captions if there is a transcript
 - 3-2-1 countdown (Off / 3 / 5 / 10 s) centred on the area being recorded
 - The app stays out of your recordings: the panel hides while you record, and the floating timer/Stop bar, the countdown and the review window are all excluded from capture
 - Native, 1080p, 1440p or 4K output at 30 or 60 fps
@@ -176,6 +178,8 @@ npm run dist       # build the Windows installer into dist/
 | `src/shared/auto-zoom.ts` | Turns the clicks made while recording into zooms on the timeline, and says when a ring shows |
 | `src/main/clicks.ts`, `click-times.ts` | Notices the clicks, and shortcuts when that is switched on (Windows: the helper listens; only shortcuts ever leave it, never typing), and gives each its time and place in the video |
 | `src/shared/key-labels.ts` | Turns the shortcuts into pieces of text on the timeline |
+| `src/shared/guide.ts`, `src/main/guide-doc.ts`, `src/renderer/editor/guide-view.ts` | The written guide: clicks into steps, the web page / Word files (the PDF is printed from the web page), and its window |
+| `src/shared/upright.ts`, `src/renderer/editor/upright-view.ts` | The upright version: where its window is all through the video, captions made for it, and its window |
 | `src/shared/backdrop.ts` | The sizes of the coloured background, for the preview and the saved video alike |
 | `src/main/windows.ts`, `window-list.ts` | The open windows, for recording one of them (Windows) |
 | `src/main/project-export.ts` | Turns an edited project (clips, fades, comments, blur, zoom, picture-in-picture, music) into one FFmpeg command, for every save format |

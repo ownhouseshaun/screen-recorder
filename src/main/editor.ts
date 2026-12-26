@@ -16,6 +16,7 @@ import { isPlain, totalDuration, type Click, type Project } from '../shared/proj
 import { cleanClicks } from '../shared/auto-zoom.ts'
 import { MOST_STEPS } from '../shared/guide.ts'
 import { guideDocx, guideHtml } from './guide-doc.ts'
+import { cleanPath, type Glide } from '../shared/upright.ts'
 import { cleanKeys, type KeyPress } from '../shared/key-labels.ts'
 import type { AssetSave, GuideSave, EditorLoad, LookSpec } from '../shared/api.ts'
 import type { Segment } from '../shared/transcript.ts'
@@ -477,14 +478,15 @@ export class EditorController {
     const keepsFile = format === 'mp4' || format === 'mkv' || format === 'mov'
     let scratch: string | null = null
     try {
-      if (keepsFile && isPlain(project, meta.duration) && !convert) {
+      const upright = cleanPath(req.upright)
+      if (!upright && keepsFile && isPlain(project, meta.duration) && !convert) {
         // Untouched recording: no re-encode, zero quality loss -- moved as-is (MP4) or re-wrapped (MKV/MOV).
         // A recording with separate sound tracks is re-wrapped (no re-encode) so the saved file has just the mix, one track.
         if (format === 'mp4' && !this.multiTrack) copyFileSync(file, target)
         else await this.run(buildCopyArgs(file, target, container), meta.duration)
       } else {
         scratch = mkdtempSync(join(app.getPath('userData'), 'export-'))
-        const built = await this.buildExport(project, req.pictures ?? [], scratch, file, meta, target, format, convert)
+        const built = await this.buildExport(project, req.pictures ?? [], scratch, file, meta, target, format, convert, false, upright)
         await this.run(built.args, built.seconds)
       }
     } catch (err) {
@@ -495,7 +497,8 @@ export class EditorController {
     }
 
     // The editor stays open: the recording is kept until the person chooses Finish, so a mistake can still be put right.
-    this.savedOnce = true
+    // (An upright copy shows only a part of the picture: with nothing but that saved, the recording is not to be cleared away.)
+    if (!req.upright) this.savedOnce = true
     this.savedPaths.add(target)
     this.deps.onSaved(target)
     return { ok: true, path: target }
@@ -521,7 +524,7 @@ export class EditorController {
     const output = join(this.previewDir(), `preview-${n}.mp4`)
     const scratch = mkdtempSync(join(app.getPath('userData'), 'export-'))
     try {
-      const built = await this.buildExport(project, req.pictures ?? [], scratch, file, meta, output, 'mp4', false, true)
+      const built = await this.buildExport(project, req.pictures ?? [], scratch, file, meta, output, 'mp4', false, true, cleanPath(req.upright))
       await this.run(built.args, built.seconds)
       const id = `preview${n}`
       const info: MediaInfo = { id, name: 'Preview', kind: 'video', duration: built.seconds, width: 0, height: 0, hasAudio: true, url: addedMediaUrl(id) }
@@ -552,7 +555,7 @@ export class EditorController {
   /** Writes the editor's pictures to disk and builds the FFmpeg command for the whole project. */
   private async buildExport(
     project: Project, drawn: DrawnPicture[], scratch: string, file: string, meta: RecordingMeta, target: string, format: VideoFormat,
-    convert: boolean, preview = false
+    convert: boolean, preview = false, upright?: Glide[]
   ): Promise<{ args: string[]; seconds: number }> {
     const pictures: Record<string, ExportPicture> = {}
     drawn.forEach((d, i) => {
@@ -574,7 +577,7 @@ export class EditorController {
     const encoder = chooseEncoder(encoders, s.encoder, quality)
     const built = buildProjectArgs({
       project, media, pictures, recording: { width: meta.width, height: meta.height }, fps: meta.fps, output: target, format, quality, encoder,
-      basicTuning: needsBasicTuning(encoders, encoder), preview
+      basicTuning: needsBasicTuning(encoders, encoder), preview, ...(upright ? { upright } : {})
     })
     const args = shortCommand(built.args, (text) => {
       const path = join(scratch, 'filters.txt')

@@ -1,5 +1,6 @@
 import type { AiProvider, AiTier } from './ai-providers.ts'
 import type { Click, Project } from './project.ts'
+import type { Glide } from './upright.ts'
 export type Quality = 'high' | 'veryhigh' | 'maximum' | 'studio' | 'lossless'
 export type CaptureMode = 'fullscreen' | 'region' | 'window'
 export type Backend = 'auto' | 'ddagrab' | 'gdigrab'
@@ -247,12 +248,15 @@ export interface SaveRequest {
   /** For 4:4:4 recordings: convert to 4:2:0 so Windows' player, phones and the web can play it. */
   compatible: boolean
   format: VideoFormat
+  /** Save the upright version: where its window is all through the video (the project is one made for it, see shared/upright.ts). */
+  upright?: Glide[]
 }
 
 /** What the editor sends to make a quick preview of the finished video. */
 export interface PreviewRequest {
   project: Project
   pictures: DrawnPicture[]
+  upright?: Glide[]
 }
 
 export interface ShotSource {

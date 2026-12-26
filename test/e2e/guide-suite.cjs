@@ -47,14 +47,27 @@ async function guideSuite({ app, main, userData, outDir, isWin, check, log, slee
 
   const g = () => editor.evaluate(() => window.__editor.store.project.guide)
   const ready = (n) => editor.waitForFunction((k) => document.querySelectorAll('.guide-step[data-ready="1"]').length === k, n, { timeout: 60000 }).then(() => true, () => false)
-  /** Pixels of a step's picture: average colour of a part, and how much of the ring's colour there is round the middle. */
+  /** The ring in a step's picture: the biggest shape of its colour that hangs together (icons on the desktop can have that colour too), and the colour of a corner. */
   const pic = (i) => editor.evaluate((k) => {
     const c = document.querySelectorAll('.guide-step canvas')[k]
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+    const W = c.width, n = W * c.height, todo = new Uint8Array(n)
+    for (let i = 0; i < n; i++) if (Math.abs(d[i * 4] - 251) < 22 && Math.abs(d[i * 4 + 1] - 191) < 22 && Math.abs(d[i * 4 + 2] - 36) < 40) todo[i] = 1
     let ring = 0, x = 0, y = 0
-    for (let p = 0; p < d.length; p += 4) if (Math.abs(d[p] - 251) < 22 && Math.abs(d[p + 1] - 191) < 22 && Math.abs(d[p + 2] - 36) < 40) { ring++; x += (p / 4) % c.width; y += Math.floor(p / 4 / c.width) }
+    for (let i = 0; i < n; i++) {
+      if (!todo[i]) continue
+      const stack = [i]
+      let [count, l, r, t, b] = [0, W, 0, c.height, 0]
+      todo[i] = 0
+      while (stack.length) {
+        const q = stack.pop(), qx = q % W, qy = (q - qx) / W
+        count++; l = Math.min(l, qx); r = Math.max(r, qx); t = Math.min(t, qy); b = Math.max(b, qy)
+        for (const m of [q - 1, q + 1, q - W, q + W, q - W - 1, q - W + 1, q + W - 1, q + W + 1]) if (m >= 0 && m < n && todo[m]) { todo[m] = 0; stack.push(m) }
+      }
+      if (count > ring) [ring, x, y] = [count, (l + r + 1) / 2, (t + b + 1) / 2]
+    }
     const at = (fx, fy) => { const p = (Math.floor(fy * c.height) * c.width + Math.floor(fx * c.width)) * 4; return [d[p], d[p + 1], d[p + 2]] }
-    return { w: c.width, h: c.height, ring, x: x / ring / c.width, y: y / ring / c.height, corner: at(0.97, 0.97) }
+    return { w: c.width, h: c.height, ring, x: x / c.width, y: y / c.height, corner: at(0.97, 0.97) }
   }, i)
 
   const plain = await editor.evaluate(() => { const s = window.__editor.store; return { overlays: s.project.overlays.length, clips: JSON.stringify(s.project.clips) } })

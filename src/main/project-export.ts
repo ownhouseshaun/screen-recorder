@@ -4,6 +4,7 @@ import {
   totalDuration, WARMTH_LEVELS, zoomState, zoomTarget, type BlurOverlay, type Click, type Clip, type EnvPoint, type Fade, type Look, type Overlay, type Project, type ZoomOverlay
 } from '../shared/project.ts'
 import { BACKDROP_PICTURE, backdropLayout } from '../shared/backdrop.ts'
+import { onWindow, UPRIGHT, uprightBox, windowShare, type Glide } from '../shared/upright.ts'
 import { clipClicks, RING_FRAMES, RING_PICTURE, RING_SECONDS } from '../shared/auto-zoom.ts'
 import {
   audioEncodeArgs, AUDIO_RATE, COLOR_TAGS, effectiveEncoder, encoderArgs, even, GIF_MAX_FPS, GIF_MAX_WIDTH, is444, pixelFormatFor, SWS_FLAGS
@@ -44,6 +45,8 @@ export interface ProjectExportInput {
   basicTuning?: boolean
   /** A small, quick version to watch before saving: 540 p, light encode, always MP4. */
   preview?: boolean
+  /** The upright version (9:16): the picture is seen through a window that goes along this path. The project is one made by `uprightProject`. */
+  upright?: Glide[]
 }
 
 /**
@@ -384,36 +387,63 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
     video = nv
   }
 
-  // ---- zoom: glides in on an area, holds, glides back out ----
-  const zoom = zoomFilter(p.overlays.filter((x): x is ZoomOverlay => x.kind === 'zoom'), fps, totalFrames, o.preview ? 'linear' : 'cubic')
-  if (zoom) {
-    const nv = g.label('z')
-    g.add(`[${video}]${zoom}[${nv}]`)
-    video = nv
-  }
-
   // ---- the editor's drawn pictures (comments, arrows, spotlights…), in the order they were added ----
   const fade = (a: Overlay, len: number): string => {
     if (!a.fade) return ''
     const d = Math.min(FADE_SECONDS, len / 2)
     return d > 0.02 ? `,fade=t=in:st=0:d=${num(d)}:alpha=1,fade=t=out:st=${num(len - d)}:d=${num(d)}:alpha=1` : ''
   }
-  for (const a of p.overlays) {
-    const start = clamp(a.start, 0, T)
-    const end = clamp(a.end, start, T)
-    if (end - start < 0.05) continue
-    const pic = o.pictures[a.id]
-    if (!pic) continue
-    const len = end - start
-    const idx = g.file(['-loop', '1', '-framerate', String(fps), '-t', num(len)], pic.path)
-    const label = g.label('pc')
-    g.add(
-      `[${idx}:v]format=rgba${fade(a, len)},scale=out_color_matrix=bt709:out_range=tv:flags=bicubic,format=${alphaFormat},setpts=PTS+${num(start)}/TB[${label}]`
-    )
-    const nv = g.label('vo')
-    g.add(`[${video}][${label}]overlay=${pic.x}:${pic.y}:eof_action=pass:format=${overlayFormat}:${window(a)}[${nv}]`)
+  const drawn = (list: Overlay[]): void => {
+    for (const a of list) {
+      const start = clamp(a.start, 0, T)
+      const end = clamp(a.end, start, T)
+      if (end - start < 0.05) continue
+      const pic = o.pictures[a.id]
+      if (!pic) continue
+      const len = end - start
+      const idx = g.file(['-loop', '1', '-framerate', String(fps), '-t', num(len)], pic.path)
+      const label = g.label('pc')
+      g.add(
+        `[${idx}:v]format=rgba${fade(a, len)},scale=out_color_matrix=bt709:out_range=tv:flags=bicubic,format=${alphaFormat},setpts=PTS+${num(start)}/TB[${label}]`
+      )
+      const nv = g.label('vo')
+      g.add(`[${video}][${label}]overlay=${pic.x}:${pic.y}:eof_action=pass:format=${overlayFormat}:${window(a)}[${nv}]`)
+      video = nv
+    }
+  }
+
+  // ---- upright: the picture as high as the video, seen through a window that glides to where things happen ----
+  /** The size of the picture that what comes next is put on. */
+  let [FW, FH] = [W, H]
+  if (o.upright) {
+    drawn(p.overlays.filter((x) => !onWindow(x)))
+    ;[FW, FH] = [UPRIGHT.width, UPRIGHT.height]
+    const nv = g.label('up')
+    const flags = o.preview ? 'flags=bilinear' : SWS_FLAGS
+    if (windowShare(W, H) >= 1) g.add(`[${video}]scale=${FW}:${evenPx((FW * H) / W)}:${flags},pad=${FW}:${FH}:0:(oh-ih)/2:color=black,setsar=1[${nv}]`)
+    else {
+      // made big first, so the window glides over fine pixels
+      const wide = evenPx((FH * W) / H)
+      const path = o.upright.map((x) => ({ ...x, n: Math.round(x.from * fps), to: Math.round(x.to * fps) })).filter((x) => x.to > x.n)
+      const px = (c: number): number => clamp(2 * Math.round((c * wide - FW / 2) / 2), 0, wide - FW)
+      const value = path.map((x) => {
+        const [a, b] = [px(x.a), px(x.b)]
+        return a === b ? String(a) : `${a}+(${b - a})*(st(0,clip((n-${x.n})/${x.to - x.n},0,1));ld(0)*ld(0)*(3-2*ld(0)))`
+      })
+      g.add(`[${video}]scale=${wide}:${FH}:${flags},crop=${FW}:${FH}:'${pickExpr('n', path.map((x) => x.n), value)}':0,setsar=1[${nv}]`)
+    }
     video = nv
   }
+
+  // ---- zoom: glides in on an area, holds, glides back out ----
+  const zoom = o.upright ? null : zoomFilter(p.overlays.filter((x): x is ZoomOverlay => x.kind === 'zoom'), fps, totalFrames, o.preview ? 'linear' : 'cubic')
+  if (zoom) {
+    const nv = g.label('z')
+    g.add(`[${video}]${zoom}[${nv}]`)
+    video = nv
+  }
+
+  drawn(o.upright ? p.overlays.filter(onWindow) : p.overlays)
 
   // ---- round / rounded / square windows (the face camera): on top of everything else, front-most track last ----
   for (const tr of paintOrder(p)) {
@@ -422,11 +452,12 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
       if (c.start >= T - 0.02) continue
       const len = clipLength(c)
       const m = c.kind === 'image' ? null : mediaOf(c.media)
-      const D = evenPx(c.box.w * W)
+      const box = o.upright ? uprightBox(c.box, W / H) : c.box
+      const D = evenPx(box.w * FW)
       const bw = c.border ? Math.max(2, Math.round(D * 0.03)) : 0
       const full = D + bw * 2
-      const x = clamp(Math.round(c.box.x * W), 0, Math.max(0, W - full))
-      const y = clamp(Math.round(c.box.y * H), 0, Math.max(0, H - full))
+      const x = clamp(Math.round(box.x * FW), 0, Math.max(0, FW - full))
+      const y = clamp(Math.round(box.y * FH), 0, Math.max(0, FH - full))
       // distance from the shape's edge in units of half the window (negative inside), the same for every colour plane
       const hx = 'abs((X+0.5)/W-0.5)*2'
       const hy = 'abs((Y+0.5)/H-0.5)*2'
@@ -464,21 +495,21 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
   }
 
   // ---- the coloured background: the finished picture gets room round it, and one drawn picture with a hole for it goes on top ----
-  let [outW, outH] = [W, H]
+  let [outW, outH] = [FW, FH]
   const backdrop = p.backdrop && o.pictures[BACKDROP_PICTURE]
   if (p.backdrop && backdrop) {
-    const l = backdropLayout(W, H, p.backdrop)
-    ;[outW, outH] = [l.width, l.height]
+    const l = backdropLayout(FW, FH, p.backdrop)
+    if (!o.upright) [outW, outH] = [l.width, l.height]
     const room = g.label('bk')
     const pic = g.label('bk')
     const nv = g.label('bk')
-    g.add(`[${video}]${l.w === W && l.h === H ? '' : `scale=${l.w}:${l.h}:${SWS_FLAGS},`}pad=${l.width}:${l.height}:${l.x}:${l.y}:color=black[${room}]`)
+    g.add(`[${video}]${l.w === FW && l.h === FH ? '' : `scale=${l.w}:${l.h}:${SWS_FLAGS},`}pad=${l.width}:${l.height}:${l.x}:${l.y}:color=black[${room}]`)
     // (read once and repeated, so it costs next to nothing)
     g.add(
       `[${g.file([], backdrop.path)}:v]format=rgba,scale=out_color_matrix=bt709:out_range=tv:flags=bicubic,format=${alphaFormat},` +
         `loop=loop=-1:size=1:start=0,setpts=N/(${fps}*TB),trim=end_frame=${totalFrames}[${pic}]`
     )
-    g.add(`[${room}][${pic}]overlay=0:0:eof_action=pass:format=${overlayFormat}[${nv}]`)
+    g.add(`[${room}][${pic}]overlay=0:0:eof_action=pass:format=${overlayFormat}${o.upright ? `,scale=${FW}:${FH}:${SWS_FLAGS},setsar=1` : ''}[${nv}]`) // (upright: always the same size)
     video = nv
   }
 
@@ -602,7 +633,7 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
   } else {
     finalVideo = g.label('vf')
     const fmt = !o.preview && (o.format === 'mp4' || o.format === 'mkv' || o.format === 'mov') ? pixelFormatFor(encoder, o.quality) : 'yuv420p'
-    g.add(`[${video}]${o.preview ? `scale=-2:'min(540,ih)':flags=bilinear,` : ''}format=${fmt}[${finalVideo}]`)
+    g.add(`[${video}]${o.preview ? `scale=-2:'min(${o.upright ? 960 : 540},ih)':flags=bilinear,` : ''}format=${fmt}[${finalVideo}]`)
   }
   args.push('-filter_complex', g.lines.join(';'), '-map', `[${finalVideo}]`)
   if (audio) args.push('-map', `[${audio}]`)

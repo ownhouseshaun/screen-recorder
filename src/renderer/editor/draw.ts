@@ -301,7 +301,8 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, o: Overlay, f: Frame,
 }
 
 /** A title card: a coloured (or gradient) page with a title and a line underneath. */
-export function drawCard(ctx: CanvasRenderingContext2D, card: TitleCard, f: Frame): void {
+/** `k`: how big the words are (1 = as on a wide picture). */
+export function drawCard(ctx: CanvasRenderingContext2D, card: TitleCard, f: Frame, k = 1): void {
   const g = ctx.createLinearGradient(0, 0, 0, f.H)
   g.addColorStop(0, card.bg[0])
   g.addColorStop(1, card.bg[1])
@@ -309,8 +310,8 @@ export function drawCard(ctx: CanvasRenderingContext2D, card: TitleCard, f: Fram
   ctx.fillRect(0, 0, f.W, f.H)
   const family = fontFamily(card.font)
   const maxWidth = f.W * 0.8
-  const titleSize = 104
-  const subSize = 48
+  const titleSize = 104 * k
+  const subSize = 48 * k
   ctx.fillStyle = card.color
   ctx.textBaseline = 'alphabetic'
   ctx.font = `700 ${titleSize}px ${family}`
@@ -457,6 +458,26 @@ export async function renderCardPicture(card: TitleCard, f: Frame, outW: number,
   const ctx = canvas.getContext('2d')!
   ctx.scale(outW / f.W, outH / f.H)
   drawCard(ctx, card, f)
+  return canvasPng(canvas)
+}
+
+/** A title for the upright version: as big as the whole picture, with its words in the part that the upright window shows (the middle), and small enough for it. */
+export async function renderUprightCard(card: TitleCard, outW: number, outH: number, aspect: number): Promise<Uint8Array> {
+  const f = frameFor(Math.min(aspect, outW / outH))
+  const canvas = document.createElement('canvas')
+  canvas.width = outW
+  canvas.height = outH
+  const ctx = canvas.getContext('2d')!
+  ctx.scale(outH / f.H, outH / f.H)
+  const wide = (outW / outH) * f.H
+  const family = fontFamily(card.font)
+  // the longest word has to fit on a line
+  ctx.font = `700 100px ${family}`
+  const longest = Math.max(1, ...(card.title || ' ').split(/\s+/).map((w) => ctx.measureText(w).width))
+  const k = Math.min(0.66, (f.W * 0.8 * 100) / longest / 104)
+  drawCard(ctx, { ...card, title: '', subtitle: '' }, { ...f, W: wide })
+  ctx.translate((wide - f.W) / 2, 0)
+  drawCard(ctx, card, f, k)
   return canvasPng(canvas)
 }
 

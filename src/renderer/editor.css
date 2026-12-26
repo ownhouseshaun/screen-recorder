@@ -2909,3 +2909,116 @@ button.accent {
   flex-wrap: wrap;
   gap: 10px;
 }
+
+/* ---------- the upright version, over the editor ---------- */
+.upright {
+  position: fixed;
+  inset: 0 0 var(--below, 0px) 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+
+.upright[hidden] {
+  display: none;
+}
+
+.up-box {
+  display: flex;
+  gap: 26px;
+  height: min(860px, 94%);
+  padding: 0 18px;
+}
+
+.up-screen {
+  height: 100%;
+  aspect-ratio: 9 / 16;
+  flex: none;
+  background: #000;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.up-screen video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.up-screen [hidden] {
+  display: none;
+}
+
+.up-blank {
+  color: var(--muted);
+  text-align: center;
+  padding: 0 30px;
+}
+
+.up-side {
+  width: 290px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.up-title {
+  font-size: 20px;
+}
+
+.up-side p {
+  margin: 0;
+}
+
+.up-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.up-choices .small-note {
+  font-size: 12.5px;
+}
+
+.up-status {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.up-status.bad {
+  color: #fca5a5;
+}
+
+.up-status .link {
+  background: none;
+  border: 0;
+  padding: 0 4px;
+  color: #7db0ff;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.up-side button.accent,
+.guide-ai button.accent {
+  border: 1px solid #3b6fe0;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.up-side button.accent:hover,
+.guide-ai button.accent:hover:enabled {
+  background: #4c7ee8;
+}
+
+.guide-ai button.accent:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
