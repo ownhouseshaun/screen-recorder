@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cutOf, heardWords, isUm, loudness, respell, timeWords, written, type Word } from '../src/shared/words.ts'
+import { cutOf, heardWords, isUm, loudness, respell, takenOut, timeWords, written, type Word } from '../src/shared/words.ts'
 import { languageHeard, parseWhisper } from '../src/shared/whisper.ts'
 
 const bytes = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s))
@@ -82,4 +82,16 @@ test('what the engine wrote is read with its words, and which language it heard'
   assert.equal(parseWhisper(j).segments[0].words, undefined)
   assert.equal(languageHeard('x\nwhisper_full_with_state: auto-detected language: af (p = 0.83)\n'), 'af')
   assert.equal(languageHeard('nothing'), null)
+})
+
+test('taken out or only written another way?', () => {
+  const w = W([['I', 0, 1], ['um', 1, 2], ['really', 2, 3], ['love', 3, 4], ['peppers', 4, 6], ['a', 6, 7], ['lot', 7, 8]])
+  assert.deepEqual(takenOut(w, 'I really love peppers a lot'), [])
+  assert.deepEqual(takenOut(w, 'I really love papyrus a lot!'), [])
+  assert.deepEqual(takenOut(w, 'I love peppers a lot'), [2])
+  assert.deepEqual(takenOut(w, 'I love papyrus'), [2, 5, 6])
+  assert.deepEqual(takenOut(w, 'I really do love peppers a lot'), [])
+  assert.deepEqual(takenOut(w, ''), [0, 2, 3, 4, 5, 6])
+  assert.deepEqual(takenOut(W([['after', 0, 1], ['noon', 1, 2], ['tea', 2, 3]]), 'afternoon tea'), [])
+  assert.deepEqual(takenOut(W([['its', 0, 1], ['Tuesday', 1, 2], ['Tuesday', 2, 3]]), "it's Thursday"), [2])
 })

@@ -73,6 +73,8 @@ export function loudness(pcm: Int16Array): Float32Array {
 const BELOW = 30
 /** A quiet stretch this long (hundredths of a second) is a pause; a shorter one is part of speaking (before a t or k, say). */
 const PAUSE = 9
+/** This much quieter than on both sides (dB): there one sound ends and another begins. */
+const DIP = 8
 /** An "um" reaches no further than this from its moment (seconds); a quiet of this many hundredths of a second ends it. */
 const UM_REACH = 1.8
 const BREATH = 14
@@ -134,6 +136,18 @@ export function timeWords(given: Heard[], db: Float32Array): Word[] {
     }
     i = j
   }
+  const soft = (i: number): number => ((db[i - 1] ?? db[i]) + 2 * db[i] + (db[i + 1] ?? db[i])) / 4
+  /** A clear dip in the sound in [lo, hi]: louder again on both sides. Null when it goes on evenly. */
+  const dip = (lo: number, hi: number): number | null => {
+    let best = lo
+    for (let i = lo; i <= hi; i++) if (soft(i) < soft(best)) best = i
+    const top = (a: number, b: number): number => {
+      let most = -Infinity
+      for (let i = Math.max(1, a); i <= Math.min(db.length - 2, b); i++) most = Math.max(most, soft(i))
+      return most
+    }
+    return top(lo - 6, best) - soft(best) >= DIP && top(best, hi + 8) - soft(best) >= DIP ? (best + 0.5) / 100 : null
+  }
   const out: Word[] = heard.map(({ w }) => ({ w, a: 0, b: 0, ...(isUm(w) ? { um: true as const } : {}) }))
   heard.forEach((h, i) => {
     const next = heard[i + 1]
@@ -150,9 +164,11 @@ export function timeWords(given: Heard[], db: Float32Array): Word[] {
     const left = h.last + 0.05
     const right = next.first - 0.055 - 0.03 * Math.min(8, next.lead)
     // (the moment of an "um" is where it is recognised, near its beginning, and it can go on for a second or more: until the next word begins)
-    const want = out[i].um && !out[i + 1].um ? Math.max(left, right) : left * 0.65 + right * 0.35
+    // (a word that glides into an "um": rather a little early, or a bit of the "um" stays stuck to it)
+    const want = out[i].um && !out[i + 1].um ? Math.max(left, right) : out[i + 1].um && !out[i].um ? h.last + 0.04 : left * 0.65 + right * 0.35
     const round = out[i].um ? ROUND * 3 : ROUND // (how long the first part of the next word takes is all there is to go by there)
-    out[i].b = p ? p[0] : lowest(f(want - round), f(want + round), f(want))
+    const glide = !p && out[i + 1].um && !out[i].um ? dip(f(h.last), f(Math.min(h.last + 0.32, Math.max(left, right) + 0.03))) : null
+    out[i].b = p ? p[0] : (glide ?? lowest(f(want - round), f(want + round), f(want)))
     out[i + 1].a = p ? p[1] : out[i].b
   })
   // An "um" is all of the sound round its moment that isn't part of the words next to it: drawn out, or in two goes with hardly a pause between.
@@ -199,32 +215,81 @@ export function written(words: Array<Pick<Word, 'w' | 'um'>>): string {
   return out.join(NO_SPACES.test(out[0] ?? '') ? '' : ' ').trim()
 }
 
+/** How two texts go together, word by word: stretches that are the same (`same`), and stretches in between, of which either side can be empty. */
+function compare(old: string[], next: string[]): Array<{ same: boolean; i: [number, number]; j: [number, number] }> {
+  const [n, m] = [old.length, next.length]
+  const [a, b] = [old.map(bare), next.map(bare)]
+  // the longest common part, from the back
+  const best = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1))
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) best[i][j] = a[i] === b[j] ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1])
+  const meet = (i: number, j: number): boolean => i < n && j < m && a[i] === b[j] && best[i][j] === best[i + 1][j + 1] + 1
+  const out: ReturnType<typeof compare> = []
+  let [i, j] = [0, 0]
+  while (i < n || j < m) {
+    const [i0, j0] = [i, j]
+    const same = meet(i, j)
+    while ((i < n || j < m) && meet(i, j) === same) {
+      if (same) [i, j] = [i + 1, j + 1]
+      else if (j >= m || (i < n && best[i + 1][j] >= best[i][j + 1])) i++
+      else j++
+    }
+    out.push({ same, i: [i0, i], j: [j0, j] })
+  }
+  return out
+}
+
+/** How alike two words are: 1 = the same, 0 = nothing in common. */
+function alike(a: string, b: string): number {
+  if (!a.length || !b.length) return 0
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    row = next
+  }
+  return 1 - row[b.length] / Math.max(a.length, b.length)
+}
+
+/**
+ * Which words (by number) the person took out of a line, and not only wrote another way: "peppers a lot" → "papyrus" loses "a lot", but "after noon" →
+ * "afternoon" loses nothing. "Ums" aren't in the text to begin with, so they don't count.
+ */
+export function takenOut(words: Word[], text: string): number[] {
+  const at = words.flatMap((w, i) => (w.um ? [] : [i]))
+  const old = at.map((i) => words[i].w)
+  const next = text.split(/\s+/).filter(Boolean)
+  const out: number[] = []
+  for (const { same, i, j } of compare(old, next)) {
+    const [before, after] = [old.slice(...i).map(bare), next.slice(...j).map(bare)]
+    if (same || after.length >= before.length || (after.length && alike(before.join(''), after.join('')) >= 0.6)) continue
+    // every word that is there now stands for the old one it is most like, in order; the others are gone
+    const [n, m] = [before.length, after.length]
+    const best = Array.from({ length: n + 1 }, () => Array.from({ length: m + 1 }, () => -Infinity))
+    for (let x = 0; x <= n; x++) best[x][m] = 0
+    for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--) best[x][y] = Math.max(best[x + 1][y], alike(before[x], after[y]) + best[x + 1][y + 1])
+    for (let x = 0, y = 0; x < n; x++) {
+      if (y < m && alike(before[x], after[y]) + best[x + 1][y + 1] >= best[x + 1][y]) y++
+      else out.push(at[i[0] + x])
+    }
+  }
+  return out
+}
+
 /** The words after the person corrected how they are written: a word that is still there keeps its time, new ones share the time of what they replace. */
 export function respell(words: Word[], text: string): Word[] {
   const next = text.split(/\s+/).filter(Boolean)
   const old = words.filter((x) => !x.um)
-  const n = old.length
-  const m = next.length
-  const same = (i: number, j: number): boolean => bare(old[i].w) === bare(next[j])
-  // the longest common part, from the back
-  const best = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1))
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) best[i][j] = same(i, j) ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1])
   const out: Word[] = []
-  let [i, j] = [0, 0]
-  while (i < n || j < m) {
-    if (i < n && j < m && same(i, j)) {
-      out.push({ ...old[i++], w: next[j++] })
+  for (const { same, i, j } of compare(old.map((x) => x.w), next)) {
+    const fresh = next.slice(...j)
+    if (same) {
+      out.push(...fresh.map((w, k) => ({ ...old[i[0] + k], w })))
       continue
     }
-    const [i0, j0] = [i, j]
-    while ((i < n || j < m) && !(i < n && j < m && same(i, j) && best[i][j] === best[i + 1][j + 1] + 1)) {
-      if (j >= m || (i < n && best[i + 1][j] >= best[i][j + 1])) i++
-      else j++
-    }
-    const fresh = next.slice(j0, j)
     if (!fresh.length) continue
-    const a = i > i0 ? old[i0].a : (out[out.length - 1]?.b ?? old[i]?.a ?? 0)
-    const b = i > i0 ? old[i - 1].b : Math.max(a, old[i]?.a ?? a)
+    const some = i[1] > i[0]
+    const a = some ? old[i[0]].a : (out[out.length - 1]?.b ?? old[i[1]]?.a ?? 0)
+    const b = some ? old[i[1] - 1].b : Math.max(a, old[i[1]]?.a ?? a)
     const total = fresh.reduce((s, w) => s + w.length, 0)
     let at = a
     for (const w of fresh) {

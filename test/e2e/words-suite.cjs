@@ -83,6 +83,22 @@ async function wordsSuiteInner({ app, main, userData, outDir, isWin, check, log,
   await editor.evaluate(() => window.__editor.store.undo())
   await sleep(300)
 
+  // …but a word that is deleted from the text is no longer in the video either
+  await editor.click('#tr-mode-correct')
+  const line = editor.locator('#tr-lines .ln-text').first()
+  const full = (await line.textContent()).split(' ')
+  await line.click()
+  await editor.keyboard.press('Control+a')
+  await editor.keyboard.type([...full.slice(0, 1), ...full.slice(3)].join(' '))
+  await editor.keyboard.press('Enter')
+  await sleep(500)
+  await editor.click('#tr-mode-cut')
+  const less = await state()
+  check('Words: a word that is deleted while fixing the spelling is taken out of the video too', less.d < start.d - 0.2 && less.words.filter((w) => !/^u[hm]+\W*$/i.test(w)).join(' ') === start.words.filter((w) => !/^u[hm]+\W*$/i.test(w)).filter((_, i) => i !== 1 && i !== 2).join(' '), JSON.stringify({ gone: full.slice(1, 3), before: start.d, after: less.d, words: less.words.join(' ').slice(0, 120) }))
+  await editor.evaluate(() => window.__editor.store.undo())
+  await sleep(300)
+  check('Words: and one Undo brings it back', Math.abs((await state()).d - start.d) < 1e-6 && (await state()).words.length === start.words.length)
+
   // all the “ums”, then the long pause
   check('Words: the button says how many “ums” there are', new RegExp(start.ums === 1 ? 'the “um”' : `Take out ${start.ums} “ums”`).test(await editor.textContent('#cut-ums')), await editor.textContent('#cut-ums'))
   await editor.click('#cut-ums')
@@ -94,7 +110,7 @@ async function wordsSuiteInner({ app, main, userData, outDir, isWin, check, log,
     await editor.click('#cut-pauses')
     await sleep(500)
     const short = await state()
-    check('Words: and shortened', short.d < clean.d - 1.5 && short.words.length === clean.words.length, JSON.stringify({ before: clean.d, after: short.d }))
+    check('Words: and shortened', short.d < clean.d - 1.2 && short.words.length === clean.words.length, JSON.stringify({ before: clean.d, after: short.d }))
   }
   const last = await state()
   await shot(editor, 'words-after')

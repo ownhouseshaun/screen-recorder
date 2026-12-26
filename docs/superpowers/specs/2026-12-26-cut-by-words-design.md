@@ -3,7 +3,8 @@
 Fourth step of the list the owner agreed to; "lets finish adding the last of the features" on 26 December.
 
 - The Transcript tool shows the words as heard. Mark words with the mouse, press Delete (or the button): that part of the video is gone. Undo brings it back.
-  *Correct words* is the other way to use the same list: it changes what is written, not the video.
+  *Fix spelling* is the other way to use the same list: it changes what is written. The owner's rule for both (26 December): a word that is removed from the
+  transcript is removed from the audio too. A word that is only written another way stays.
 - **Take out the "ums"**: one button for all of them. The speech engine leaves them out of what it writes unless it is given a hint (measured on 96 real ones:
   1 heard without, 87 with, 3 made up; the other words get slightly better). The hint is English and is only given for English.
   They are shown in the list, but never in captions, subtitles or text files.

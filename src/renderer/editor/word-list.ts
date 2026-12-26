@@ -1,5 +1,6 @@
 import { clock, correctWords, setSegmentText, transcriptLines, type Line, type LineWord } from '../../shared/transcript.ts'
 import { lengthOf, pauseCuts, removeSpans, spansOf, umsIn, type Span } from '../../shared/word-cuts.ts'
+import { takenOut } from '../../shared/words.ts'
 import { button, h } from './dom.ts'
 import type { Store } from './store.ts'
 
@@ -9,7 +10,7 @@ const seconds = (n: number): string => (n >= 60 ? clock(n) : `${n.toFixed(1)} s`
 
 /**
  * The words of the video in the Transcript tool. In "Cut words" they are marked with the mouse and deleted, and that part of the video goes with
- * them; in "Correct words" what is written is changed, and the video stays as it is.
+ * them; in "Fix spelling" what is written is changed. The rule in both: a word that is no longer in the transcript is no longer in the video.
  */
 export class WordList {
   mode: Mode = 'cut'
@@ -146,13 +147,36 @@ export class WordList {
     text.addEventListener('blur', () => {
       const now = (text.textContent ?? '').replace(/\s+/g, ' ').trim()
       if (now === l.text) return
+      // a word that is taken out of the text is taken out of the video too; one that is only written another way is not
+      const gone = l.words ? takenOut(l.words, now) : []
+      if (gone.length) return this.takeOut(l, now, gone)
       this.store.edit((p) => (l.words ? correctWords(p, l.media, l.segment, l.words.map((w) => w.i), now) : setSegmentText(p, l.media, l.segment, now)), { merge: `tx:${l.segment}` })
     })
     return text
   }
 
+  /** Words were deleted from the text of a line: the rest is corrected, and they go from the video, all as one step. */
+  private takeOut(l: Line, now: string, gone: number[]): void {
+    const s = this.store
+    const words = l.words!
+    const spans = spansOf(s.project, gone.map((i) => ({ line: l, word: words[i] })))
+    if (lengthOf(spans) > s.duration - 0.3) {
+      this.note('That is the whole video. Leave something in it.')
+      return this.redraw()
+    }
+    s.setPlaying(false)
+    const some = new Set(gone)
+    const kept = words.filter((_, i) => !some.has(i))
+    s.edit((p) => removeSpans(kept.length ? correctWords(p, l.media, l.segment, kept.map((w) => w.i), now) : p, spans, this.media()))
+    s.seek(Math.min(spans[0][0], s.duration))
+    this.note(`${gone.length} word${gone.length === 1 ? '' : 's'} taken out of the video too. Undo brings ${gone.length === 1 ? 'it' : 'them'} back.`)
+  }
+
+  private redraw: () => void = () => undefined
+
   /** Draws the list and what goes with it. */
   render(redraw: () => void): HTMLElement[] {
+    this.redraw = redraw
     const s = this.store
     const p = s.project
     const top = this.list?.scrollTop ?? 0
@@ -187,12 +211,12 @@ export class WordList {
       }, `seg${this.mode === mode ? ' on' : ''}`, { id: `tr-mode-${mode}`, title, 'aria-pressed': String(this.mode === mode) })
     const out: HTMLElement[] = []
     if (timed) {
-      out.push(h('div', { class: 'segs' }, tab('cut', 'Cut words', 'Mark words and delete them: that part of the video goes too'), tab('correct', 'Fix spelling', 'Change how the words are written; the video stays as it is')))
+      out.push(h('div', { class: 'segs' }, tab('cut', 'Cut words', 'Mark words and delete them: that part of the video goes too'), tab('correct', 'Fix spelling', 'Change how the words are written. A word you delete is taken out of the video too')))
       if (cutting && this.media().some((m) => !p.transcripts?.[m]?.by)) out.push(h('p', { class: 'tip warn', id: 'tr-redo', text: 'This transcript was made by an earlier version, which often had the words at the wrong moment. Press Redo above before you cut.' }))
       if (cutting) out.push(this.tidying())
     } else out.push(h('p', { class: 'tip', id: 'tr-old', text: 'This transcript was made before words could be cut. Press Redo above to cut the video by its words.' }))
     out.push(list, this.bar)
-    out.push(h('p', { class: 'tip', text: cutting ? 'Click a word, or drag over several, and press Delete. That part of the video goes with them; Undo brings it back.' : 'Click a time to jump there. Click the words to correct them (Enter to keep, Esc to undo).' }))
+    out.push(h('p', { class: 'tip', text: cutting ? 'Click a word, or drag over several, and press Delete. That part of the video goes with them; Undo brings it back.' : timed ? 'Click the words to change how they are written (Enter to keep, Esc to undo). A word you delete here is taken out of the video too.' : 'Click a time to jump there. Click the words to correct them (Enter to keep, Esc to undo).' }))
     return out
   }
 
