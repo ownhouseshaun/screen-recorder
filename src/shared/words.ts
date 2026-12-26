@@ -97,37 +97,32 @@ const speechLevel = (db: Float32Array): number[] => {
 
 /** In what was taken for silence, sound that is this much louder than the silence is not silence (dB). */
 const ABOVE = 6
-/** Sound right after a word belongs to it for as long as this (hundredths of a second), and right before one for as long as that; to an "um" all of it. */
-const AFTER = 12
-const AHEAD = 12
 
 /**
- * The last touch for words that were laid over the sounds: sound that goes on right after a word (the end of a long "ummm", the breath of a "k"), or comes
- * right before one (a soft "b"), is part of the word and not of the silence next to it. Then all in order, and none without any length.
+ * The last touch for words that were laid over the sounds: sound that goes on right after an "um" (the soft end of a long "ummm"), or comes right before one,
+ * is part of it and not of the silence next to it. (Ordinary words are better left as they are: a breath next to one is not the word.)
  */
 function settle(out: Word[], db: Float32Array): Word[] {
   const loud = speechLevel(db)
   const f = (t: number): number => Math.max(0, Math.min(db.length, Math.round(t * 100)))
+  // (how loud the silence is there: of the second next to the word, as a long one can have anything in it)
+  const level = (a: number, b: number): number => {
+    const v = db.slice(a, b).sort()
+    return Math.max((v[Math.floor(v.length * 0.3)] ?? 0) + ABOVE, (loud[Math.floor(a / 500)] ?? 0) - BELOW)
+  }
   for (let i = -1; i < out.length; i++) {
     const [lo, hi] = [i < 0 ? 0 : f(out[i].b), i + 1 < out.length ? f(out[i + 1].a) : db.length]
     if (hi - lo < 4) continue
-    // (how loud the silence is there: of the second next to the word, as a long one can have anything in it)
-    const level = (a: number, b: number): number => {
-      const v = db.slice(a, b).sort()
-      return Math.max((v[Math.floor(v.length * 0.3)] ?? 0) + ABOVE, (loud[Math.floor(a / 500)] ?? 0) - BELOW)
-    }
     let k = lo
-    if (i >= 0) {
+    if (out[i]?.um) {
       const most = level(lo, Math.min(hi, lo + 100))
-      const end = Math.min(hi, lo + (out[i].um ? 1000 : AFTER))
-      while (k < end && db[k] > most) k++
+      while (k < hi && db[k] > most) k++
       out[i].b = Math.max(out[i].b, k / 100)
     }
-    if (i + 1 < out.length) {
+    if (out[i + 1]?.um) {
       const most = level(Math.max(lo, hi - 100), hi)
-      const end = Math.max(k, hi - (out[i + 1].um ? 1000 : AHEAD))
       let j = hi
-      while (j > end && db[j - 1] > most) j--
+      while (j > k && db[j - 1] > most) j--
       out[i + 1].a = Math.min(out[i + 1].a, j / 100)
     }
   }
@@ -152,8 +147,11 @@ function inOrder(out: Word[]): Word[] {
  */
 export function timeWords(given: Heard[], db: Float32Array, laid?: Array<{ a: number; b: number } | null>): Word[] {
   const len = db.length / 100
-  // (when all the words could be laid over the sounds, that is far more exact than anything that follows here)
-  if (laid?.length === given.length && laid.every(Boolean)) return settle(given.map(({ w }, i) => ({ w, a: laid[i]!.a, b: laid[i]!.b, ...(isUm(w) ? { um: true as const } : {}) })), db)
+  if (laid?.length === given.length && laid.some(Boolean)) {
+    // Laid over the sounds they are far more exact than by anything that follows here; that is only for words that could not be placed.
+    const rest = laid.every(Boolean) ? [] : timeWords(given, db)
+    return settle(given.map(({ w }, i) => ({ w, a: (laid[i] ?? rest[i]).a, b: (laid[i] ?? rest[i]).b, ...(isUm(w) ? { um: true as const } : {}) })), db)
+  }
   const f = (t: number): number => Math.min(db.length - 1, Math.max(0, Math.round(t * 100)))
   const loud = speechLevel(db)
   const quiet = (i: number): boolean => db[i] < (loud[Math.floor(i / 500)] ?? 0) - BELOW

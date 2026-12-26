@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { app, net } from 'electron'
 import { runFfmpeg } from './ffmpeg.ts'
 import { Sayings } from '../shared/sounds/say.ts'
+import { BY_SOUNDS } from '../shared/transcript.ts'
 import { busiest, byLoudness, bySounds, explainExit, languageHeard, parseWhisper, pickLanguage, UM_HINT, type TranscribeResult } from '../shared/whisper.ts'
 
 /**
@@ -63,6 +64,9 @@ export function whisperPath(): string {
 
 export const modelDir = (): string => join(app.getPath('userData'), 'models')
 export const modelPath = (): string => join(modelDir(), MODEL.file)
+
+/** How far the bar is when the engine is done; the rest is finding where exactly every word is. */
+const HEARD = 92
 
 /** How English words are said, for finding exactly where they begin and end. Null when the list can't be read (then it goes by the engine's moments). */
 let said: Sayings | null = null
@@ -182,16 +186,21 @@ export class Transcriber {
       const prefix = join(work, 'out')
       // -ojf, -dtw: when every word is said, as exactly as the engine knows (that needs its plain way of paying attention, -nfa)
       const args = [...common, '-l', lang, '-ojf', '-of', prefix, '-pp', '-nfa', '-dtw', MODEL.id, ...(lang === 'en' ? ['--prompt', UM_HINT, '--carry-initial-prompt'] : [])]
-      const code = await this.listen(bin, args, (percent) => progress({ phase: 'speech', percent }))
+      const code = await this.listen(bin, args, (percent) => progress({ phase: 'speech', percent: Math.round((percent * HEARD) / 100) }))
       if (code.code !== 0) throw new Error(explainExit(code.code, code.signal, code.tail))
       const json = `${prefix}.json`
       if (!existsSync(json)) throw new Error('The speech engine finished without writing anything.')
-      progress({ phase: 'speech', percent: 100 })
       if (this.stopped) throw new Error('Stopped.')
       const words = lang === 'en' ? sayings() : null
-      // (the app goes on in between: this takes a few seconds for a long recording)
-      const time = words ? bySounds(sound, words, () => new Promise((r) => setImmediate(r))) : byLoudness(sound)
-      return { ...(await parseWhisper(readFileSync(json, 'latin1'), time)), by: MODEL.id }
+      // (listening for the sounds takes a few seconds for a long recording: the app goes on in between, and so does the bar)
+      const steps = Math.ceil(sound.length / 480000) + Math.ceil(sound.length / 240000)
+      let done = 0
+      const pause = async (): Promise<void> => {
+        progress({ phase: 'speech', percent: Math.min(100, HEARD + Math.round((++done / steps) * (100 - HEARD))) })
+        await new Promise((r) => setImmediate(r))
+        if (this.stopped) throw new Error('Stopped.')
+      }
+      return { ...(await parseWhisper(readFileSync(json, 'latin1'), words ? bySounds(sound, words, pause) : byLoudness(sound))), by: words ? BY_SOUNDS : MODEL.id }
     } finally {
       this.busy = false
       this.child = null

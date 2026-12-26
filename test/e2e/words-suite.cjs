@@ -39,6 +39,18 @@ async function wordsSuiteInner({ app, main, userData, outDir, isWin, check, log,
   const least = real ? 4 : 1
   check('Words: every word is in the list, and the “ums” are marked', start.words.length > 12 && start.ums >= least && start.ums <= 7, JSON.stringify({ n: start.words.length, ums: start.ums, words: start.words.join(' ') }))
 
+  if (real) {
+    // every word where it is really said (found with the Montreal Forced Aligner)
+    const true_ = [['so', 0.49, 0.78], ['real', 2.29, 2.56], ['easy', 2.56, 2.9], ['access', 2.9, 3.36], ['south', 4.02, 4.51], ['baltimore', 4.93, 5.59], ['airport', 7.7, 8.22], ['or', 8.34, 8.54], ['more', 8.54, 8.8], ['importantly', 8.8, 9.48], ['orioles', 10.08, 10.91], ['washington', 11.6, 12.18], ['this', 15.66, 16.15], ['year', 16.15, 16.44], ['been', 16.81, 17.34], ['hot', 17.65, 18.05], ['sunny', 20.14, 20.55], ['really', 21.62, 22.32], ['amazing', 24.13, 24.65]]
+    const got = await editor.evaluate((m) => window.__editor.store.project.transcripts[m].segments.flatMap((s) => s.words ?? []).map((w) => [w.w.toLowerCase().replace(/[^a-z]/g, ''), w.a, w.b]), media)
+    const off = true_.flatMap(([w, a, b]) => {
+      const near = got.filter((g) => g[0] === w).sort((x, y) => Math.abs(x[1] - a) - Math.abs(y[1] - a))[0]
+      return near ? [Math.abs(near[1] - a), Math.abs(near[2] - b)] : [9, 9]
+    })
+    const close = off.filter((x) => x <= 0.06).length / off.length
+    check('Words: every word is where it is said, to a few hundredths of a second', close >= 0.8 && off.filter((x) => x <= 0.15).length / off.length >= 0.92, `${Math.round(close * 100)}% within 0.06 s; the worst ${[...off].sort((x, y) => y - x).slice(0, 4).map((x) => x.toFixed(2)).join(' ')}`)
+  }
+
   // mark words with the mouse, look, change one's mind
   const word = (i) => editor.locator('#tr-lines .w').nth(i)
   await word(3).click()

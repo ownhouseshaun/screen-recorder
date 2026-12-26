@@ -5,6 +5,11 @@ import {
 
 import { isWritten, respell, written, type Word } from './words.ts'
 
+/** How a transcript was made whose words are laid exactly over the sounds. */
+export const BY_SOUNDS = 'small+sounds'
+/** Should it be made again before one cuts by its words? The first ones often had a word at the wrong moment, and English ones can be much more exact now. */
+export const isOutdated = (t: { by?: string; language: string } | undefined): boolean => !t?.by || (t.language === 'en' && t.by !== BY_SOUNDS)
+
 /**
  * Words in the video, written down. A transcript belongs to one *sound file* (the recording's microphone, the face camera's voice,
  * a song or video the person added) and its times are the file's own, in seconds. Where the words appear in the finished video is

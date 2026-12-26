@@ -1,4 +1,4 @@
-import sys,glob,json,os,numpy as np; S=sys.argv[1]; sys.path.insert(0,S); from fe import *; from multiprocessing import Pool
+import sys,glob,json,os,numpy as np; S=sys.argv[1]; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from features import *; from multiprocessing import Pool
 T=S+'/train'; COP=int(sys.argv[2])
 UM={'um','uh','hmm','mm','er','erm'}
 files=sorted(glob.glob(T+'/corpus/*/*.wav')); talks=[f for f in files if '/lib_' in f or '/dis_' in f]

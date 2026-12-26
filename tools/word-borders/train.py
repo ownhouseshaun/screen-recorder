@@ -1,5 +1,5 @@
 import sys,time,numpy as np,torch,torch.nn as nn,torch.nn.functional as FN; S=sys.argv[1]; T=S+'/train'; MIN=float(sys.argv[2]); H=int(sys.argv[3]) if len(sys.argv)>3 else 64; torch.set_num_threads(4); torch.manual_seed(1); rng=np.random.default_rng(1)
-F=np.load(T+'/F.npy'); P=np.load(T+'/P.npy').astype(np.int64); Z=np.load(T+'/W.npz'); L=Z['len']; off=np.r_[0,np.cumsum(L)]; half=len(L)//4
+F=np.load(T+'/F.npy'); P=np.load(T+'/P.npy').astype(np.int64); Z=np.load(T+'/W.npz'); L=Z['len']; off=np.r_[0,np.cumsum(L)]; half=len(L)//3
 class Net(nn.Module):
     def __init__(s,h=H):
         super().__init__(); s.i=nn.Conv1d(40,h,3,padding=1); s.d=nn.ModuleList([nn.Conv1d(h,h,7,padding=3*d,dilation=d,groups=h) for d in (1,1,2,3)]); s.p=nn.ModuleList([nn.Conv1d(h,h,1) for _ in range(4)]); s.o=nn.Conv1d(h,40,1)

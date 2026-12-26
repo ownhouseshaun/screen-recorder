@@ -1,4 +1,4 @@
-import { clock, correctWords, hideWords, setSegmentText, transcriptLines, type Line, type LineWord } from '../../shared/transcript.ts'
+import { clock, correctWords, hideWords, isOutdated, setSegmentText, transcriptLines, type Line, type LineWord } from '../../shared/transcript.ts'
 import { lengthOf, pauseCuts, removeSpans, spansOf, umsIn, type Span } from '../../shared/word-cuts.ts'
 import type { Project } from '../../shared/project.ts'
 import { takenOut } from '../../shared/words.ts'
@@ -274,8 +274,8 @@ export class WordList {
     const out: HTMLElement[] = []
     if (timed) {
       out.push(h('div', { class: 'segs' }, tab('cut', 'Cut words', 'Mark words and delete them'), tab('correct', 'Fix spelling', 'Change how the words are written')))
-      const old = cutting ? this.media().find((m) => !p.transcripts?.[m]?.by) : undefined
-      if (old) out.push(...this.outdated('tr-redo', 'This transcript was made by an earlier version, which often had the words at the wrong moment: cuts can then be off.', old))
+      const old = cutting ? this.media().find((m) => isOutdated(p.transcripts?.[m])) : undefined
+      if (old) out.push(...this.outdated('tr-redo', 'This transcript was made by an earlier version. Transcribe it again before you cut words: the cuts are much more exact now.', old))
       if (cutting) out.push(this.tidying())
     } else out.push(...this.outdated('tr-old', 'This transcript was made before words could be cut.', this.lines[0].media))
     out.push(list, this.bar)

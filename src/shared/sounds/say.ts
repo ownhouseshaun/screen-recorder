@@ -8,6 +8,8 @@ const nr = (s: string): number[] => s.split(' ').map((x) => NR.get(x)!)
 /** An "um" can be all of these. */
 const UMS = ['AH', 'AH M', 'ER', 'M', 'AA M', 'AA', 'EH'].map(nr)
 const LETTERS = Object.fromEntries('abcdefghijklmnopqrstuvwxyz'.split('').map((c, i) => [c, nr('AE B K D EH F G HH IH JH K L M N AA P K R S T AH V W K Y Z'.split(' ')[i])[0]]))
+const R = nr('R')[0]
+const VOWELS = new Set(nr('AA AE AH AO AW AY EH ER EY IH IY OW OY UH UW'))
 /** Letters that are said together. */
 const PAIRS: Array<[string, string]> = [['tch', 'CH'], ['sch', 'S K'], ['ch', 'CH'], ['sh', 'SH'], ['th', 'TH'], ['ph', 'F'], ['ck', 'K'], ['ng', 'NG'], ['qu', 'K W'], ['oo', 'UW'], ['ee', 'IY'], ['ea', 'IY'], ['ou', 'AW'], ['ow', 'OW'], ['ai', 'EY'], ['ay', 'EY'], ['oa', 'OW'], ['oi', 'OY'], ['oy', 'OY'], ['au', 'AO'], ['aw', 'AO'], ['er', 'ER'], ['ir', 'ER'], ['ur', 'ER'], ['wh', 'W'], ['kn', 'N'], ['wr', 'R']]
 const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ')
@@ -51,7 +53,13 @@ export class Sayings {
       const next = this.part(p)
       if (next.length) ways = ways.flatMap((a) => next.map((b) => [...a, ...b])).slice(0, 6)
     }
-    return ways.some((x) => x.length) ? ways.filter((x) => x.length) : [[LETTERS.a]]
+    ways = ways.filter((x) => x.length)
+    // (many people don't say the r in "hard" or "for")
+    const soft = ways.flatMap((x) => {
+      const y = x.filter((v, i) => !(v === R && i > 0 && VOWELS.has(x[i - 1]) && !VOWELS.has(x[i + 1])))
+      return y.length < x.length && y.length ? [y] : []
+    })
+    return ways.length ? [...ways, ...soft].slice(0, 8) : [[LETTERS.a]]
   }
 
   private part(p: string): number[][] {
