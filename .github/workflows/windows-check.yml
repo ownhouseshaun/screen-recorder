@@ -15,7 +15,7 @@ jobs:
       matrix:
         # split over several computers, so the answer is there sooner ([windows] [clicks] = only the part about clicks).
         # "all" = everything in one go, the way the live build does it: parts can get in each other's way
-        parts: ${{ fromJSON(contains(github.event.head_commit.message, '[clicks]') && '["clicks,whole"]' || contains(github.event.head_commit.message, '[new]') && '["window","backdrop,keys,window"]' || '["all","clicks,whole","backdrop,keys,window","studio,region,cancel,updates,maximum,transcript,discard","pause,camera,quality,long,speed","formats,screenshots,aishot,ai,panel","ailook,aivideo,edit,saveas,projects"]') }}
+        parts: ${{ fromJSON(contains(github.event.head_commit.message, '[clicks]') && '["clicks,whole"]' || contains(github.event.head_commit.message, '[new]') && '["guide","guide,keys"]' || '["all","clicks,whole","backdrop,keys,window,guide","studio,region,cancel,updates,maximum,transcript,discard","pause,camera,quality,long,speed","formats,screenshots,aishot,ai,panel","ailook,aivideo,edit,saveas,projects"]') }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:

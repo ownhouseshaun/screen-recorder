@@ -17,6 +17,11 @@
 //       zoom in there. It asks Windows for the mouse only, in a way that can't slow the mouse down or change anything. It ends when its
 //       input is closed, which also happens when the app is gone.
 //
+//   snap-helper mouse names
+//       Also says what was clicked: "what <ms> <kind> <name>" ("what 1766570000123 button Save"), for the written guide. It asks Windows for the
+//       name and the kind of the thing under the mouse, the way a screen reader does: never for what is in a box, and nothing about a password
+//       box but that it is one.
+//
 //   snap-helper mouse keys
 //       Only when the person switched on "Show the shortcuts I press": the keyboard too. It prints a key only while Ctrl, Alt or Win is held
 //       with it, and F1 to F24 ("key <ms since 1970> <key number> <modifiers>"). Everything else that is typed is dropped right here, in
@@ -42,6 +47,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Windows.Automation;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Screen Snap")]
@@ -55,7 +61,7 @@ static class Program {
       if (args.Length > 0 && args[0] == "displays") { Console.Out.Write(Displays.List()); return 0; }
       if (args.Length > 0 && args[0] == "windows") return Windows.List(args.Length > 1 ? uint.Parse(args[1]) : 0);
       if (args.Length > 1 && args[0] == "front") return Windows.Front(new IntPtr(long.Parse(args[1])));
-      if (args.Length > 0 && args[0] == "mouse") return Mouse.Listen(args.Length > 1 && args[1] == "keys");
+      if (args.Length > 0 && args[0] == "mouse") return Mouse.Listen(Array.IndexOf(args, "keys") > 0, Array.IndexOf(args, "names") > 0);
       if (args.Length > 0 && args[0] == "update") return new Update(args).Run();
       string self = Process.GetCurrentProcess().MainModule.FileName;
       if (!string.Equals(Path.GetFileName(self), "snap-helper.exe", StringComparison.OrdinalIgnoreCase)) return StandIn.Clicked();
@@ -157,7 +163,11 @@ static class Mouse {
       GetSystemTimePreciseAsFileTime(out time);
       if (!GetCursorPos(out p)) return;
       long ms = time / 10000 - 11644473600000L;
-      if ((buttons & DOWN) != 0) Say("down", ms, p);
+      if ((buttons & DOWN) != 0) {
+        // (r: the right button)
+        Print("down " + ms + " " + p.X + " " + p.Y + ((buttons & 0x04) != 0 ? " r" : ""));
+        if (names != null) names.Ask(ms, p.X, p.Y);
+      }
       if ((buttons & UP) != 0) Say("up", ms, p);
     }
 
@@ -186,10 +196,11 @@ static class Mouse {
 
     static void Say(string what, long ms, Point p) { Print(what + " " + ms + " " + p.X + " " + p.Y); }
 
-    static void Print(string line) {
-      try {
-        Console.Out.Write(line + "\n");
-        Console.Out.Flush();
+    internal static void Print(string line) {
+      try { lock (typeof(Listener)) {
+        byte[] text = new UTF8Encoding(false).GetBytes(line + "\n");
+        output.Write(text, 0, text.Length);
+        output.Flush(); }
       } catch { Environment.Exit(0); }
     }
   }
@@ -197,8 +208,13 @@ static class Mouse {
   // Held on to for as long as the program runs. As a local variable it was thrown away as rubbish while the mouse was being moved about
   // (nothing in the code uses it after the start), and from then on no click was noticed any more.
   static Listener window;
+  static readonly Stream output = Console.OpenStandardOutput();
+  static Names names;
 
-  public static int Listen(bool keys) {
+  internal static void Tell(string line) { Listener.Print(line); }
+
+  public static int Listen(bool keys, bool what) {
+    if (what) try { names = new Names(); } catch { }
     window = new Listener();
     // a window that only gets messages: it is never on the screen
     CreateParams make = new CreateParams();
@@ -218,10 +234,75 @@ static class Mouse {
     });
     end.IsBackground = true;
     end.Start();
-    Console.Out.Write("ready\n");
-    Console.Out.Flush();
+    Listener.Print("ready");
     Application.Run();
     return 0;
+  }
+}
+
+// ---------- names ----------
+
+/** Finds out what is under the mouse when it is clicked. On a thread of its own: a program can take long to answer, and clicks must not wait. */
+class Names {
+  struct Click { public long Time; public double X, Y; }
+  readonly Queue<Click> asked = new Queue<Click>();
+  readonly AutoResetEvent more = new AutoResetEvent(false);
+
+  public Names() {
+    Thread t = new Thread(() => { try { Work(); } catch { } }); // (also when this Windows lacks what it takes)
+    t.SetApartmentState(ApartmentState.MTA);
+    t.IsBackground = true;
+    t.Start();
+  }
+
+  public void Ask(long time, int x, int y) {
+    lock (asked) asked.Enqueue(new Click { Time = time, X = x, Y = y });
+    more.Set();
+  }
+
+  void Work() {
+    // the first question takes the longest: get that over with before there is a click
+    try { AutomationElement.RootElement.Current.Name.ToString(); } catch { }
+    while (true) {
+      more.WaitOne();
+      while (true) {
+        Click c;
+        lock (asked) { if (asked.Count == 0) break; c = asked.Dequeue(); }
+        // what is there now is no longer what was clicked
+        if ((DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds - c.Time > 1500) continue;
+        try {
+          string what = Of(AutomationElement.FromPoint(new System.Windows.Point(c.X, c.Y)));
+          if (what != null) Mouse.Tell("what " + c.Time + " " + what);
+        } catch { }
+      }
+    }
+  }
+
+  // things that are clicked for what they are; the words and the picture on a button are parts of it
+  static readonly HashSet<string> Whole = new HashSet<string> { "button", "splitbutton", "hyperlink", "menuitem", "tabitem", "checkbox", "radiobutton", "combobox", "listitem", "treeitem", "dataitem", "edit" };
+  static readonly HashSet<string> Part = new HashSet<string> { "text", "image", "headeritem" };
+
+  static string Kind(AutomationElement e) { return e.Current.ControlType.ProgrammaticName.Replace("ControlType.", "").ToLowerInvariant(); }
+
+  static string Of(AutomationElement e) {
+    string part = null;
+    for (int up = 0; e != null && up < 4; up++) {
+      string kind = Kind(e);
+      if (kind == "edit" && e.Current.IsPassword) return "password";
+      string name = Clean(e.Current.Name);
+      if (Whole.Contains(kind)) return kind + (name != "" ? " " + name : part != null && kind != "edit" ? " " + part : "");
+      if (part == null && Part.Contains(kind) && name != "") part = name;
+      if (!Part.Contains(kind) && up > 0) break;
+      e = TreeWalker.ControlViewWalker.GetParent(e);
+    }
+    return part != null ? "text " + part : null;
+  }
+
+  /** One line, and not a whole paragraph. */
+  static string Clean(string s) {
+    if (s == null) return "";
+    s = System.Text.RegularExpressions.Regex.Replace(s, "[\\s\\p{C}]+", " ").Trim();
+    return s.Length > 80 ? "" : s;
   }
 }
 

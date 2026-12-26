@@ -22,6 +22,7 @@ module.exports = function buildHelper(out = OUT) {
   try {
     // winexe: a program without a console
     execFileSync(csc, ['/nologo', '/target:winexe', '/optimize+', '/codepage:65001', `/win32icon:${icon}`, `/win32manifest:${path.join(src, 'snap-helper.manifest')}`, '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
+      `/lib:${path.join(path.dirname(csc), 'WPF')}`, '/r:UIAutomationClient.dll', '/r:UIAutomationTypes.dll', '/r:WindowsBase.dll',
       `/out:${out}`, path.join(src, 'SnapHelper.cs')], { windowsHide: true, encoding: 'utf8' })
   } catch (e) {
     throw new Error(`The Windows helper did not compile:\n${e.stdout || e.message}`)

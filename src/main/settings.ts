@@ -33,6 +33,7 @@ function defaults(): Settings {
     autoZoom: true,
     clickRings: true,
     showKeys: false,
+    clickNames: true,
     backend: 'auto',
     outputDir: join(app.getPath('videos'), 'Screen Snap'),
     systemAudio: true,
@@ -85,6 +86,7 @@ function sanitize(s: Settings): Settings {
     autoZoom: typeof s.autoZoom === 'boolean' ? s.autoZoom : d.autoZoom,
     clickRings: typeof s.clickRings === 'boolean' ? s.clickRings : d.clickRings,
     showKeys: s.showKeys === true,
+    clickNames: s.clickNames !== false,
     // (a single window can only be picked on Windows, for now)
     mode: s.mode === 'fullscreen' || s.mode === 'region' || (s.mode === 'window' && process.platform !== 'darwin') ? s.mode : d.mode,
     camera: typeof s.camera === 'boolean' ? s.camera : d.camera,

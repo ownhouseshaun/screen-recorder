@@ -14,8 +14,10 @@ import { Transcriber } from './transcribe.ts'
 import { probeMedia } from './verify.ts'
 import { isPlain, totalDuration, type Click, type Project } from '../shared/project.ts'
 import { cleanClicks } from '../shared/auto-zoom.ts'
+import { MOST_STEPS } from '../shared/guide.ts'
+import { guideDocx, guideHtml } from './guide-doc.ts'
 import { cleanKeys, type KeyPress } from '../shared/key-labels.ts'
-import type { AssetSave, EditorLoad, LookSpec } from '../shared/api.ts'
+import type { AssetSave, GuideSave, EditorLoad, LookSpec } from '../shared/api.ts'
 import type { Segment } from '../shared/transcript.ts'
 import { videoFormat } from '../shared/formats.ts'
 import type { Brand, BrandFont, DrawnPicture, EncoderInfo, MediaInfo, PreviewRequest, RecordingMeta, Rect, SaveRequest, Settings, VideoFormat } from '../shared/types.ts'
@@ -158,6 +160,7 @@ export class EditorController {
       this.looking?.abort()
       this.looking = null
     })
+    ipcMain.handle('editor:save-guide', (e, req: GuideSave) => (this.owns(e.sender) ? this.saveGuide(req) : {}))
     ipcMain.handle('editor:grab-frame', (e, spec: { media: string; time: number; crop: Rect | null }) => (this.owns(e.sender) ? this.grabFrame(spec) : { error: 'Not available.' }))
     ipcMain.handle('editor:waveform', (e, id: string, buckets: number) => (this.owns(e.sender) ? this.waveform(id, buckets) : []))
     ipcMain.handle('editor:strip', (e, id: string, count: number) => (this.owns(e.sender) ? this.strip(id, count) : ''))
@@ -673,6 +676,52 @@ export class EditorController {
     mkdirSync(dirname(target), { recursive: true })
     writeFileSync(target, spec.content, 'utf8')
     return { path: target }
+  }
+
+  /** Writes a guide where the person wants it. The PDF is printed by the app itself, from the web page. */
+  private async saveGuide(req: GuideSave): Promise<{ path?: string; error?: string }> {
+    const win = this.win
+    const kinds = { pdf: 'PDF', docx: 'Word document', html: 'Web page' } as const
+    const text = (v: unknown, most: number): v is string => typeof v === 'string' && v.length <= most
+    const fine =
+      !!req && Object.hasOwn(kinds, req.format) && text(req.title, 200) && text(req.intro, 2000) && Array.isArray(req.steps) && req.steps.length > 0 && req.steps.length <= MOST_STEPS &&
+      req.steps.every((s) => text(s?.text, 2000) && s.jpeg instanceof Uint8Array && s.width > 0 && s.height > 0)
+    if (!win || !fine) return { error: 'There is nothing to save yet.' }
+    const res = await dialog.showSaveDialog(win, {
+      title: 'Save the guide',
+      defaultPath: join(this.deps.settings().outputDir, sanitizeFileName(req.title, 'Guide', req.format)),
+      filters: [{ name: kinds[req.format], extensions: [req.format] }]
+    })
+    if (res.canceled || !res.filePath) return {}
+    const target = new RegExp(`\\.${req.format}$`, 'i').test(res.filePath) ? res.filePath : `${res.filePath}.${req.format}`
+    let scratch: string | null = null
+    let page: BrowserWindow | null = null
+    try {
+      let data: Buffer
+      if (req.format === 'docx') data = guideDocx(req)
+      else if (req.format === 'html') data = Buffer.from(guideHtml(req), 'utf8')
+      else {
+        scratch = mkdtempSync(join(app.getPath('userData'), 'export-'))
+        const file = join(scratch, 'guide.html')
+        writeFileSync(file, guideHtml(req), 'utf8')
+        page = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { javascript: false, sandbox: true } })
+        await page.loadFile(file)
+        data = await page.webContents.printToPDF({
+          printBackground: true, preferCSSPageSize: true, displayHeaderFooter: true, headerTemplate: '<span></span>',
+          footerTemplate: '<div style="width:100%;text-align:center;font:8px sans-serif;color:#8a92a0"><span class="pageNumber"></span> / <span class="totalPages"></span></div>'
+        })
+      }
+      mkdirSync(dirname(target), { recursive: true })
+      writeFileSync(target, data)
+      this.savedPaths.add(target)
+      return { path: target }
+    } catch (e) {
+      const { code } = e as NodeJS.ErrnoException
+      return { error: code === 'EBUSY' || code === 'EPERM' || code === 'EACCES' ? 'The file could not be written. Is it still open in another program?' : 'The guide could not be saved.' }
+    } finally {
+      page?.destroy()
+      if (scratch) rmSync(scratch, { recursive: true, force: true })
+    }
   }
 
   /** A file that came from the person (an added video, picture or sound, or a freeze-frame picture), by its id. */

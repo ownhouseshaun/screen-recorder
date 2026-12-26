@@ -19,6 +19,8 @@ const editor: EditorApi = {
   lookChanges: (spec) => ipcRenderer.invoke('editor:look-changes', spec),
   lookEdge: (spec) => ipcRenderer.invoke('editor:look-edge', spec),
   lookPicture: (spec) => ipcRenderer.invoke('editor:look-picture', spec),
+  aiGuide: (req) => ipcRenderer.invoke('ai:ask-guide', req),
+  saveGuide: (req) => ipcRenderer.invoke('editor:save-guide', req),
   aiOpenSettings: () => ipcRenderer.invoke('ai:open-settings'),
   onAiChanged: (cb) => {
     const listener = (): void => cb()

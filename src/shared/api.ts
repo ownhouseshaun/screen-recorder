@@ -59,6 +59,21 @@ export interface AiVideoAsk {
   pictures?: Array<{ jpeg: Uint8Array; caption: string }>
 }
 
+/** The steps of a written guide, for the AI helper to put into words. */
+export interface AiGuideAsk {
+  title: string
+  steps: Array<{ n: number; text: string }>
+  pictures: Array<{ jpeg: Uint8Array; caption: string }>
+}
+
+/** A written guide to save: the pictures are finished (marked, and without what is private). */
+export interface GuideSave {
+  format: 'pdf' | 'docx' | 'html'
+  title: string
+  intro: string
+  steps: Array<{ text: string; jpeg: Uint8Array; width: number; height: number }>
+}
+
 /** One still picture of a video, made small for the AI helper. */
 export interface LookSpec {
   media: string
@@ -180,6 +195,10 @@ export interface EditorApi {
   lookEdge(spec: { media: string; crop: Rect | null; from: number; to: number }): Promise<{ first: number; last: number } | null>
   /** One small still picture as JPEG (nothing is sent by this). */
   lookPicture(spec: LookSpec): Promise<Uint8Array | null>
+  /** Asks the AI helper to write the title and the lines of a guide. */
+  aiGuide(req: AiGuideAsk): Promise<AiAnswer>
+  /** Saves a written guide, asking where. Nothing comes back when the person changed their mind. */
+  saveGuide(req: GuideSave): Promise<{ path?: string; error?: string }>
   /** Brings up the main window with Settings open at the AI helper. */
   aiOpenSettings(): Promise<void>
   /** The AI helper was turned on or off, or set up differently. */

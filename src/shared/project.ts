@@ -2,6 +2,7 @@ import type { Transcript } from './transcript.ts'
 import type { Rect } from './types.ts'
 import { squareSize } from './hide.ts'
 import type { Backdrop } from './backdrop.ts'
+import type { Guide } from './guide.ts'
 
 /**
  * Everything the editor knows about a video being made: the pieces on its video and audio tracks, the things laid over it
@@ -420,6 +421,10 @@ export interface Click {
   y: number
   /** The button was let go here, after dragging. */
   up?: true
+  /** The right button. */
+  right?: true
+  /** What was clicked, as Windows calls it (only when that is noticed): the kind of thing, and its name ('' when it has none). */
+  what?: { kind: string; name: string }
 }
 
 export type Overlay = TextOverlay | ArrowOverlay | BoxOverlay | StepOverlay | SpotlightOverlay | BlurOverlay | ZoomOverlay
@@ -487,6 +492,8 @@ export interface Project {
   clicks?: { at: Click[]; ring: boolean; color: string }
   /** The shortcuts that were pressed while recording. */
   keys?: { at: Array<{ t: number; text: string }> }
+  /** The written guide made from this recording (see shared/guide.ts). It changes nothing in the video. */
+  guide?: Guide
   /** A coloured background round the finished picture (see shared/backdrop.ts). */
   backdrop?: Backdrop
 }

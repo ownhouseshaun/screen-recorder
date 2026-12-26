@@ -2735,3 +2735,177 @@ button.accent {
     display: none;
   }
 }
+
+/* ---------- the written guide, over the editor ---------- */
+.guide {
+  position: fixed;
+  inset: 0 0 var(--below, 0px) 0;
+  z-index: 900;
+  background: var(--bg);
+}
+
+.guide-box {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.guide-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.guide-head b {
+  font-size: 16px;
+}
+
+.guide-status {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.guide-status.bad {
+  color: #fca5a5;
+}
+
+.guide-status .link {
+  background: none;
+  border: 0;
+  padding: 0 4px;
+  color: #7db0ff;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.guide-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px max(18px, calc(50vw - 430px)) 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.guide-page > * {
+  flex: none;
+}
+
+.guide-title,
+.guide-text {
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+  padding: 6px 9px;
+}
+
+.guide-title {
+  font-size: 25px;
+  font-weight: 700;
+}
+
+.guide-text {
+  resize: none;
+  overflow: hidden;
+  line-height: 1.45;
+  font-size: 15.5px;
+}
+
+.guide-title:hover,
+.guide-text:hover {
+  border-color: var(--border);
+}
+
+.guide-title:focus,
+.guide-text:focus {
+  border-color: #5b8def;
+  background: var(--surface);
+  outline: none;
+}
+
+.guide-ai {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 13px;
+}
+
+.guide-ai[hidden] {
+  display: none;
+}
+
+.guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.guide-step {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+
+.guide-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.guide-row .guide-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.guide-n {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin-top: 3px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.guide-tools {
+  display: flex;
+  flex: none;
+  gap: 5px;
+}
+
+.guide-pic-box {
+  min-height: 90px;
+}
+
+.guide-pic {
+  display: block;
+  max-width: 100%;
+  max-height: 62vh;
+  margin: 0 auto;
+  border-radius: 8px;
+  cursor: crosshair;
+}
+
+.guide-none {
+  margin: 8px 0;
+  color: var(--muted);
+}
+
+.guide-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}

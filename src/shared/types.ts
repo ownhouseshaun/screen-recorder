@@ -23,6 +23,8 @@ export interface Settings {
   clickRings: boolean
   /** Show shortcuts like Ctrl+C in the video. Off unless the person switches it on: only then is the keyboard listened to at all. */
   showKeys: boolean
+  /** Note the names of the buttons that are clicked, for a written guide. */
+  clickNames: boolean
   backend: Backend
   outputDir: string
   systemAudio: boolean

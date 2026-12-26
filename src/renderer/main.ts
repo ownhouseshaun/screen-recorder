@@ -58,6 +58,7 @@ const el = {
   autoZoom: $<HTMLInputElement>('auto-zoom'),
   clickRings: $<HTMLInputElement>('click-rings'),
   showKeys: $<HTMLInputElement>('show-keys'),
+  clickNames: $<HTMLInputElement>('click-names'),
   outdir: $('outdir'),
   systemSource: $('system-source'),
   systemState: $('system-state'),
@@ -416,6 +417,7 @@ function renderSettings(): void {
   if (IS_MAC) for (const x of document.querySelectorAll<HTMLElement>('.clicks-only')) x.hidden = true
   el.clickRings.checked = settings.clickRings
   el.showKeys.checked = settings.showKeys
+  el.clickNames.checked = settings.clickNames
   el.outdir.textContent = settings.outputDir
   el.outdir.title = settings.outputDir
   el.shotdir.textContent = settings.shotDir
@@ -665,6 +667,7 @@ function bind(): void {
   el.autoZoom.addEventListener('change', () => void save({ autoZoom: el.autoZoom.checked }))
   el.clickRings.addEventListener('change', () => void save({ clickRings: el.clickRings.checked }))
   el.showKeys.addEventListener('change', () => void save({ showKeys: el.showKeys.checked }))
+  el.clickNames.addEventListener('change', () => void save({ clickNames: el.clickNames.checked }))
   el.systemVolume.addEventListener('input', () => (el.systemVolumeLabel.textContent = `${el.systemVolume.value}%`))
   el.systemVolume.addEventListener('change', () => void save({ systemVolume: Number(el.systemVolume.value) / 100 }))
   el.micVolume.addEventListener('input', () => (el.micVolumeLabel.textContent = `${el.micVolume.value}%`))

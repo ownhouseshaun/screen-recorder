@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { app } from 'electron'
-import { parseClick, parseKey, type RawClick, type RawKey } from './click-times.ts'
+import { parseClick, parseKey, parseWhat, type RawClick, type RawKey } from './click-times.ts'
 import { helperPath } from './helper.ts'
 
 /**
@@ -14,7 +14,7 @@ export class ClickWatcher {
   private pressed: RawKey[] = []
 
   /** `skip`: is this place on one of the app's own controls (the bar with Stop)? */
-  start(skip: (x: number, y: number) => boolean, note: (text: string) => void, keys: boolean): void {
+  start(skip: (x: number, y: number) => boolean, note: (text: string) => void, { keys, names }: { keys: boolean; names: boolean }): void {
     this.stop()
     this.seen = []
     this.pressed = []
@@ -25,7 +25,7 @@ export class ClickWatcher {
     try {
       const proc = pretend
         ? spawn(process.execPath, [pretend], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
-        : spawn(helper!, keys ? ['mouse', 'keys'] : ['mouse'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+        : spawn(helper!, ['mouse', ...(keys ? ['keys'] : []), ...(names ? ['names'] : [])], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
       this.proc = proc
       let rest = ''
       let skipped = false
@@ -40,6 +40,9 @@ export class ClickWatcher {
         for (const line of lines) {
           const key = keys ? parseKey(line) : null
           if (key) this.pressed.push(key)
+          const about = names ? parseWhat(line) : null
+          const its = about && [...this.seen.slice(-40)].reverse().find((s) => !s.up && s.at === about.at)
+          if (its) its.what = about.what
           const k = parseClick(line)
           if (!k) continue
           if (!k.up) skipped = skip(k.x, k.y)

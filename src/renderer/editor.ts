@@ -1,6 +1,7 @@
 import { addCameraClip, isDrawn, isPlain, newProject, pruneMissing, SPEEDS, type Clip, type Overlay } from '../shared/project.ts'
 import { BACKDROP_PICTURE, backdropLayout } from '../shared/backdrop.ts'
 import { autoCount, clipClicks, remakeAutoZooms, RING_COLOR, RING_PICTURE } from '../shared/auto-zoom.ts'
+import { cleanGuide } from '../shared/guide.ts'
 import { withKeys } from '../shared/key-labels.ts'
 import { videoFormat, VIDEO_FORMATS } from '../shared/formats.ts'
 import type { DrawnPicture, EditorSource, VideoFormat } from '../shared/types.ts'
@@ -8,6 +9,7 @@ import { Actions, usualBackdrop, zoomLevel } from './editor/actions.ts'
 import { AskAi } from './editor/ask-ai.ts'
 import { loadBrandFonts } from './editor/brand.ts'
 import { drawBackdrop, frameFor, renderBackdropPicture, renderCardPicture, renderOverlayPicture, renderRingStrip } from './editor/draw.ts'
+import { GuideView } from './editor/guide-view.ts'
 import { initLayout } from './editor/layout.ts'
 import { Panels } from './editor/panels.ts'
 import { Player } from './editor/player.ts'
@@ -278,7 +280,7 @@ function typing(e: Event): boolean {
 
 function bindKeys(panels: { refresh: () => void }): void {
   window.addEventListener('keydown', (e) => {
-    if (saving || !store) return
+    if (saving || !store || !$('guide').hidden) return // (the guide lies over the editor and has keys of its own)
     const mod = e.ctrlKey || e.metaKey
     if (mod && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) {
       if (typing(e)) return
@@ -391,6 +393,7 @@ async function init(): Promise<void> {
   const have = new Set<string>([...(src.saved?.media ?? []).map((x) => x.id), ...(src.camera ? [src.camera.info.id] : []), ...src.trackFiles.map((x) => x.id)])
   const reopened = src.saved ? pruneMissing(src.saved.project, have) : null
   if (reopened && reopened.clips.length) initial = reopened
+  if (reopened?.guide) reopened.guide = cleanGuide(reopened.guide) ?? undefined
   // the camera recording is a piece of its own, on its own track in front of the screen
   else if (src.camera) {
     const c = src.camera.info
@@ -468,6 +471,8 @@ async function init(): Promise<void> {
     if (what === 'tool' && store.cropMode && !store.project.crop) stg.fitAspect()
   })
   bindKeys({ refresh: () => store.emit('selection') })
+  const guide = new GuideView(store, $('guide'), document.querySelector<HTMLElement>('.editor')!, () => nameInput.value)
+  $('make-guide').addEventListener('click', () => guide.open())
   void panels
 
   store.on((what) => {

@@ -14,6 +14,7 @@ const { aiSettingsSuite } = require('./ai-settings-suite.cjs')
 const { aiVideoSuite } = require('./ai-video-suite.cjs')
 const { aiLookSuite, lookPage, stripes, SECRET } = require('./ai-look-suite.cjs')
 const { aiShotSuite } = require('./ai-shot-suite.cjs')
+const { guideSuite } = require('./guide-suite.cjs')
 const { windowSuite, WINDOWS } = require('./window-suite.cjs')
 const { keysSuite } = require('./keys-suite.cjs')
 const { backdropSuite } = require('./backdrop-suite.cjs')
@@ -1145,6 +1146,8 @@ async function save(app, editor, name) {
     if (only('whole')) await wholeSuite({ app, main, userData, isWin, check, log, sleep, setSettings, waitForWindow, waitGone, FFMPEG })
 
     if (only('clicks')) await clicksSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, finishSaved, waitForWindow, ff, FFMPEG })
+
+    if (only('guide')) await guideSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings })
 
     if (only('window')) await windowSuite({ app, main, userData, isWin, check, log, sleep, shot, setSettings, waitForWindow, waitGone, FFMPEG })
 

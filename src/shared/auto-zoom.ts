@@ -36,7 +36,10 @@ export function cleanClicks(raw: unknown): Click[] {
   const ok = (n: unknown, max: number): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= max
   return raw
     .filter((k): k is Click => !!k && typeof k === 'object' && ok((k as Click).t, 1e6) && ok((k as Click).x, 1) && ok((k as Click).y, 1))
-    .map((k) => ({ t: k.t, x: k.x, y: k.y, ...(k.up === true ? { up: true as const } : {}) }))
+    .map((k) => ({
+      t: k.t, x: k.x, y: k.y, ...(k.up === true ? { up: true as const } : {}), ...(k.right === true ? { right: true as const } : {}),
+      ...(typeof k.what?.kind === 'string' && /^[a-z]{1,20}$/.test(k.what.kind) && typeof k.what.name === 'string' ? { what: { kind: k.what.kind, name: k.what.name.replace(/\s+/g, ' ').trim().slice(0, 80) } } : {})
+    }))
     .sort((a, b) => a.t - b.t)
 }
 

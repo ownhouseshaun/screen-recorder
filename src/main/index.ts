@@ -1029,9 +1029,9 @@ async function startRecording(): Promise<void> {
         }
       )
     // With sound, the screen recording's clock starts the moment FFmpeg connects to the sound pipes: the camera starts then.
-    if (s.autoZoom || s.clickRings || s.showKeys) {
+    if (s.autoZoom || s.clickRings || s.showKeys || s.clickNames) {
       clickArea = toPhysical(dipRect)
-      clicks.start(onOwnControls, (t) => recorder.addNote(t), s.showKeys)
+      clicks.start(onOwnControls, (t) => recorder.addNote(t), { keys: s.showKeys, names: s.clickNames })
     }
     if (cameraReady && clockAtLaunch) {
       const connected = audio.nextConnect(20000)

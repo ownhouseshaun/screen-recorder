@@ -1,10 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, net, safeStorage, shell, type IpcMain } from 'electron'
-import { SHOT_SYSTEM, shotUserText, videoSystem, videoUserText } from '../../shared/ai-prompt.ts'
+import { GUIDE_SYSTEM, guideUserText, SHOT_SYSTEM, shotUserText, videoSystem, videoUserText } from '../../shared/ai-prompt.ts'
 import { MAX_SENT_BYTES } from '../../shared/ai.ts'
 import { cleanKey, centsText, costCents, KEY_PAGES, PROVIDER_INFO, AI_PROVIDERS, type AiProvider } from '../../shared/ai-providers.ts'
-import type { AiAnswer, AiModels, AiShotAsk, AiStatus, AiTestResult, AiVideoAsk } from '../../shared/api.ts'
+import type { AiAnswer, AiGuideAsk, AiModels, AiShotAsk, AiStatus, AiTestResult, AiVideoAsk } from '../../shared/api.ts'
 import type { Settings } from '../../shared/types.ts'
 import { KeyStore, keySlot, type Cipher } from './keystore.ts'
 import { AiError, askPlan, baseFor, listModels, modelFor, runTest, type Backend, type Picture, type Turn } from './service.ts'
@@ -195,6 +195,18 @@ export function registerAiIpc(ipc: IpcMain, getSettings: () => Settings, changed
     if (!fine || req.pictures.reduce((n, x) => n + x.jpeg.length, 0) > MAX_STILL_BYTES) return { ok: false, kind: 'bad', error: 'The pictures of this video could not be sent (they are too big or not valid).' }
     if (status(s).pictures === 'no') return { ok: false, kind: 'pictures', error: "The chosen model can't read pictures, so it can't look at your video. Pick another model in Settings and press Test." }
     return ask(s, videoSystem('seen'), videoUserText(req.digest, req.request), req.pictures.map((x) => ({ caption: x.caption, picture: { mime: 'image/jpeg', data: x.jpeg } })))
+  })
+
+  ipc.handle('ai:ask-guide', (_e, req: AiGuideAsk): Promise<AiAnswer> | AiAnswer => {
+    const fine =
+      !!req && typeof req.title === 'string' && Array.isArray(req.steps) && req.steps.length > 0 && req.steps.length <= 200 && req.steps.every((x) => Number.isInteger(x?.n) && typeof x.text === 'string') &&
+      Array.isArray(req.pictures) && req.pictures.length <= MAX_STILLS && req.pictures.every((x) => x?.jpeg instanceof Uint8Array && typeof x.caption === 'string' && x.caption.length < 400) &&
+      req.pictures.reduce((n, x) => n + x.jpeg.length, 0) <= MAX_STILL_BYTES
+    if (!fine) return { ok: false, kind: 'bad', error: 'This guide could not be sent (its pictures are too big or not valid).' }
+    const s = getSettings()
+    // a model that can't see gets the words only
+    const pictures = status(s).pictures === 'no' ? [] : req.pictures
+    return ask(s, GUIDE_SYSTEM, guideUserText(req.title, req.steps), pictures.length ? pictures.map((x) => ({ caption: x.caption, picture: { mime: 'image/jpeg', data: x.jpeg } })) : undefined)
   })
 
   ipc.handle('ai:ask-shot', (_e, req: AiShotAsk): Promise<AiAnswer> | AiAnswer => {

@@ -8,6 +8,8 @@ export interface RawClick {
   x: number
   y: number
   up?: true
+  right?: true
+  what?: { kind: string; name: string }
 }
 
 /** One stretch of a recording (there are several when it was paused). */
@@ -23,10 +25,16 @@ export interface Stretch {
 const DRAG = 0.03
 const MOST = 5000
 
-/** One line from the helper: "down 1766570000123 640 360". */
+/** One line from the helper: "down 1766570000123 640 360", with " r" behind it for the right button. */
 export function parseClick(line: string): RawClick | null {
-  const m = /^(down|up) (\d{10,16}) (-?\d+) (-?\d+)$/.exec(line.trim())
-  return m ? { at: Number(m[2]), x: Number(m[3]), y: Number(m[4]), ...(m[1] === 'up' ? { up: true as const } : {}) } : null
+  const m = /^(down|up) (\d{10,16}) (-?\d+) (-?\d+)( r)?$/.exec(line.trim())
+  return m ? { at: Number(m[2]), x: Number(m[3]), y: Number(m[4]), ...(m[1] === 'up' ? { up: true as const } : {}), ...(m[5] ? { right: true as const } : {}) } : null
+}
+
+/** One line from the helper: "what 1766570000123 button Save", about the click of that time. */
+export function parseWhat(line: string): { at: number; what: { kind: string; name: string } } | null {
+  const m = /^what (\d{10,16}) ([a-z]{1,20})(?: (.{1,80}))?$/u.exec(line.trim())
+  return m ? { at: Number(m[1]), what: { kind: m[2], name: (m[3] ?? '').trim() } } : null
 }
 
 /** A shortcut that was pressed: clock time in ms, the key's Windows number, and which of Ctrl, Alt, Shift and Win were held. */
@@ -64,9 +72,9 @@ export function videoClicks(raw: RawClick[], stretches: Stretch[], rect: Rect): 
       continue
     }
     const round = (n: number, d: number): number => Math.round(n * d) / d
-    const click: Click = { t: round(s.offset + (k.at - s.clock) / 1000, 1000), x: round(x, 1e4), y: round(y, 1e4) }
+    const click: Click = { t: round(s.offset + (k.at - s.clock) / 1000, 1000), x: round(x, 1e4), y: round(y, 1e4), ...(k.right ? { right: true as const } : {}), ...(k.what ? { what: k.what } : {}) }
     if (!k.up) out.push((down = click))
-    else if (down && Math.hypot(click.x - down.x, (click.y - down.y) * (rect.height / rect.width)) > DRAG) out.push({ ...click, up: true })
+    else if (down && Math.hypot(click.x - down.x, (click.y - down.y) * (rect.height / rect.width)) > DRAG) out.push({ t: click.t, x: click.x, y: click.y, up: true })
     if (out.length >= MOST) break
   }
   return out
