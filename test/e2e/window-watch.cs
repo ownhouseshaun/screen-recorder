@@ -78,6 +78,11 @@ static class WindowWatch {
       }
       return 0;
     }
+    // holds a file so that nobody else gets at it, as a virus scanner does, until another file appears
+    if (a[0] == "hold") {
+      using (new FileStream(a[1], FileMode.Open, FileAccess.Read, FileShare.None)) while (!File.Exists(a[2])) Thread.Sleep(20);
+      return 0;
+    }
     if (a[0] == "terminal") {
       var info = new ProcessStartInfo("where.exe", "where.exe");
       info.UseShellExecute = false;

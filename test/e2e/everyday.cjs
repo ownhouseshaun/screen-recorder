@@ -133,6 +133,14 @@ async function launchReady() {
   await main.waitForSelector('#update-action', { state: 'attached', timeout: 10000 })
   return { app, main }
 }
+/** What the update wrote down since a moment. */
+const updateLog = (since) => {
+  try {
+    return fs.readFileSync(path.join(DATA, 'updating', 'update.log'), 'utf8').split(/\r?\n/).filter((l) => l && new Date(l.slice(0, 23).replace(' ', 'T')).getTime() >= since - 50).map((l) => l.slice(11)).join(' | ')
+  } catch {
+    return ''
+  }
+}
 /** After a restart: the new version's window is up, the notice is gone, and what happened in between. */
 async function restarted(since, tag, { window = true } = {}) {
   const up = await until(() => freshVersion() === NEW && shown(since + 500, 'Screen Snap')[0], 150000, 250)
@@ -351,10 +359,40 @@ async function part(name, fn) {
     await kill()
   })
 
+  // The update's helper runs from a copy. A virus scanner can be looking at the last one at that very moment.
+  await part('Another program holds the update helper', async () => {
+    await install()
+    const { main } = await launchReady()
+    const copy = path.join(DATA, 'updating', 'snap-helper.exe')
+    const stop = path.join(RESULTS, 'hold-stop')
+    fs.rmSync(stop, { force: true })
+    spawn(path.join(RESULTS, 'window-watch.exe'), ['hold', copy, stop], { stdio: 'ignore' })
+    const held = await until(() => {
+      try {
+        fs.closeSync(fs.openSync(copy, 'r+'))
+        return false
+      } catch (e) {
+        return e.code !== 'ENOENT'
+      }
+    }, 10000)
+    const t = Date.now()
+    await main.click('#update-action', { noWaitAfter: true }).catch(() => {})
+    if (process.env.EVERYDAY_OLD_HELPER === '1') {
+      const up = await until(() => freshVersion() === NEW && shown(t + 500, 'Screen Snap')[0], 90000, 250)
+      log(`the version before, with its helper held (${held}): updated ${!!up}, "updating" windows: ${updatingWindows(t).length}, its log: ${updateLog(t) || 'nothing'}`)
+    } else {
+      check('With the update helper held: it really is', held)
+      await restarted(t, 'With the update helper held')
+    }
+    fs.writeFileSync(stop, '')
+    await kill()
+  })
+
   if (fs.existsSync(path.join(DIR, 'resources', 'bin', 'snap-helper.exe'))) await part('The computer goes off in the middle of an update', async () => {
     await install()
     const { main } = await launchReady()
-    await main.click('#update-action', { noWaitAfter: true }).catch(() => {})
+    const pressed = Date.now()
+    await main.click('#update-action', { noWaitAfter: true }).catch((e) => log('the button could not be pressed:', String(e.message).slice(0, 200)))
     // the moment in which the old version is gone and the new one not there yet
     const standIn = await until(() => fs.statSync(EXE).size < 5000000 && !fs.existsSync(path.join(DIR, 'resources', 'app.asar')), 60000, 20)
     // Everything stops at the same moment, as when the power goes: with one command, and the installer first. (With the helper stopped a while
@@ -362,7 +400,7 @@ async function part(name, fn) {
     const busy = [...new Set(spawnSync('tasklist', ['/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true }).stdout.match(/"[^"]*(?:Setup|uninstaller|Un_)[^"]*\.exe"/gi) || [])].map((n) => n.replace(/"/g, ''))
     spawnSync('taskkill', ['/F', ...[...busy, 'snap-helper.exe'].flatMap((n) => ['/IM', n])], { windowsHide: true })
     await sleep(1500)
-    check('Cut off in the middle: that is a moment without the program', standIn && fs.statSync(EXE).size < 5000000, fs.readdirSync(DIR).join(', '))
+    check('Cut off in the middle: that is a moment without the program', standIn && fs.statSync(EXE).size < 5000000, `version ${freshVersionOr('gone')}, the update's log: ${updateLog(pressed) || 'nothing'}, ${fs.readdirSync(DIR).length} files`)
     const t = Date.now()
     spawn('explorer.exe', [SHORTCUT], { stdio: 'ignore' })
     await restarted(t, 'Cut off in the middle, then the shortcut')

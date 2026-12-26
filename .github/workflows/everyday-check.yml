@@ -16,7 +16,7 @@ jobs:
       matrix:
         # "published" tries the version people have now, to see that this check finds what is wrong with it (only when asked for)
         # and this version three times over, each on a computer of its own, because some faults only show now and then
-        which: ${{ fromJSON((github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compare]')) && '["1","2","3","published"]' || contains(github.event.head_commit.message, '[often]') && '["1","2","3","4","5","6"]' || '["1","2","3"]') }}
+        which: ${{ fromJSON(contains(github.event.head_commit.message, '[often]') && contains(github.event.head_commit.message, '[compare]') && '["1","2","3","4","5","6","published"]' || (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compare]')) && '["1","2","3","published"]' || contains(github.event.head_commit.message, '[often]') && '["1","2","3","4","5","6"]' || '["1","2","3"]') }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
