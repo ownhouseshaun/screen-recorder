@@ -102,7 +102,12 @@ jobs:
           ls -la resources/whisper/win
           resources/whisper/win/whisper-cli.exe -h 2>&1 | head -3
 
+      # (what the app is registered as with Google and Microsoft, for "Get a link": docs/SHARING-SETUP.md. Without them the button isn't there.)
       - run: npm run build
+        env:
+          SHARE_GOOGLE_ID: ${{ vars.SHARE_GOOGLE_ID }}
+          SHARE_GOOGLE_SECRET: ${{ secrets.SHARE_GOOGLE_SECRET }}
+          SHARE_MICROSOFT_ID: ${{ vars.SHARE_MICROSOFT_ID }}
 
       # Signs automatically once signing secrets are added (see README → "Removing the security warning").
       - name: Package
@@ -334,7 +339,12 @@ jobs:
           codesign --force --sign - resources/whisper/mac/whisper-cli
           resources/whisper/mac/whisper-cli -h 2>&1 | head -3
 
+      # (what the app is registered as with Google and Microsoft, for "Get a link": docs/SHARING-SETUP.md. Without them the button isn't there.)
       - run: npm run build
+        env:
+          SHARE_GOOGLE_ID: ${{ vars.SHARE_GOOGLE_ID }}
+          SHARE_GOOGLE_SECRET: ${{ secrets.SHARE_GOOGLE_SECRET }}
+          SHARE_MICROSOFT_ID: ${{ vars.SHARE_MICROSOFT_ID }}
 
       # Signs with a Developer ID and notarises once Apple secrets are added; otherwise ad-hoc signs.
       - name: Package (Apple Silicon + Intel)

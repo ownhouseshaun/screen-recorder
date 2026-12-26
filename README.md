@@ -23,6 +23,7 @@ Windows' built-in Snipping Tool recorder encodes at a low bitrate, which blurs t
 - **Shortcuts in the video** (Windows, off by default): shows Ctrl + C and the like as you press them, never what you type
 - **Backgrounds**: a colour or gradient round the video with round corners and a shadow, once or for every new recording
 - **Make a guide**: turns a recording into a step-by-step guide (a picture for each click with the spot marked, and a line of text made from the name of what was clicked), to change and save as PDF, Word or a web page; with Ask AI set up, it can write the words
+- **Get a link** (once the app is registered with the services, see [docs/SHARING-SETUP.md](docs/SHARING-SETUP.md)): puts a saved video in your own Google Drive or OneDrive and gives you the link; you can take it back again. Nothing goes through a server of ours
 - **Upright version**: a tall copy (1080 × 1920) for TikTok, Reels and Shorts in which the picture follows the clicks, with captions if there is a transcript
 - 3-2-1 countdown (Off / 3 / 5 / 10 s) centred on the area being recorded
 - The app stays out of your recordings: the panel hides while you record, and the floating timer/Stop bar, the countdown and the review window are all excluded from capture
@@ -180,6 +181,7 @@ npm run dist       # build the Windows installer into dist/
 | `src/main/clicks.ts`, `click-times.ts` | Notices the clicks, and shortcuts when that is switched on (Windows: the helper listens; only shortcuts ever leave it, never typing), and gives each its time and place in the video |
 | `src/shared/key-labels.ts` | Turns the shortcuts into pieces of text on the timeline |
 | `src/shared/words.ts`, `word-cuts.ts`, `src/renderer/editor/word-list.ts` | When every word begins and ends (from the speech engine and the sound itself), what has to go when words are deleted, and the list to do it in |
+| `src/main/share/` , `src/renderer/editor/share-view.ts` | *Get a link*: signing in (in the browser, with PKCE), sending in pieces that survive a hiccup, making and taking back the link |
 | `src/shared/runs.ts` | Which neighbouring pieces can be saved as one stream, so hundreds of cuts stay light |
 | `src/shared/guide.ts`, `src/main/guide-doc.ts`, `src/renderer/editor/guide-view.ts` | The written guide: clicks into steps, the web page / Word files (the PDF is printed from the web page), and its window |
 | `src/shared/upright.ts`, `src/renderer/editor/upright-view.ts` | The upright version: where its window is all through the video, captions made for it, and its window |

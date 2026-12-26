@@ -6,7 +6,8 @@ import {
   systemPreferences, Tray, type Display
 } from 'electron'
 import { buildConcatArgs, buildRemuxArgs, buildTryArgs, concatList, effectiveEncoder, type AudioInput, type RecordArgsInput } from './args.ts'
-import { registerAiIpc, stopAi } from './ai/index.ts'
+import { cipher, registerAiIpc, stopAi } from './ai/index.ts'
+import { registerSharing, Sharing } from './share/index.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
 import { EditorController } from './editor.ts'
@@ -1160,6 +1161,7 @@ function registerIpc(): void {
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('ai:changed')
   }
   registerAiIpc(ipcMain, getSettings, aiChanged)
+  registerSharing(ipcMain, new Sharing(join(app.getPath('userData'), 'share-keys.json'), cipher), (page, path) => editor.maySend(page, path))
   ipcMain.handle('ai:open-settings', () => {
     showMainWindow()
     const page = mainWindow?.webContents

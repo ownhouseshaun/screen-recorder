@@ -187,6 +187,11 @@ export class EditorController {
     })
   }
 
+  /** A video may only be shared by this window, and only when it was saved from here. */
+  maySend(page: Electron.WebContents, path: string): boolean {
+    return this.owns(page) && this.savedPaths.has(path) && existsSync(path)
+  }
+
   private owns(sender: Electron.WebContents): boolean {
     return !!this.win && !this.win.isDestroyed() && sender === this.win.webContents
   }

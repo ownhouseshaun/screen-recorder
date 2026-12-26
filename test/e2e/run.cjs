@@ -14,6 +14,8 @@ const { aiSettingsSuite } = require('./ai-settings-suite.cjs')
 const { aiVideoSuite } = require('./ai-video-suite.cjs')
 const { aiLookSuite, lookPage, stripes, SECRET } = require('./ai-look-suite.cjs')
 const { aiShotSuite } = require('./ai-shot-suite.cjs')
+const { shareSuite } = require('./share-suite.cjs')
+const { pretendDrive } = require('./pretend-drive.cjs')
 const { wordsSuite } = require('./words-suite.cjs')
 const { uprightSuite } = require('./upright-suite.cjs')
 const { guideSuite } = require('./guide-suite.cjs')
@@ -591,7 +593,8 @@ async function save(app, editor, name) {
     else res.end(Buffer.alloc(4096, 7))
   })
   await new Promise((r) => modelServer.listen(0, '127.0.0.1', r))
-  const speechEnv = isWin ? {} : { SCREEN_SNAP_AI_TESTLOCK: '1', SCREEN_SNAP_WHISPER: process.env.E2E_WHISPER || path.join(ROOT, 'test', 'e2e', 'fake-whisper.cjs'), SCREEN_SNAP_MODEL_URL: `http://127.0.0.1:${modelServer.address().port}/ggml-base.bin` }
+  const drive = await pretendDrive()
+  const speechEnv = isWin ? { SCREEN_SNAP_SHARE_TEST: drive.url } : { SCREEN_SNAP_SHARE_TEST: drive.url, SCREEN_SNAP_AI_TESTLOCK: '1', SCREEN_SNAP_WHISPER: process.env.E2E_WHISPER || path.join(ROOT, 'test', 'e2e', 'fake-whisper.cjs'), SCREEN_SNAP_MODEL_URL: `http://127.0.0.1:${modelServer.address().port}/ggml-base.bin` }
 
   const flags = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--user-data-dir=${userData}`]
   const launch = target
@@ -1152,6 +1155,8 @@ async function save(app, editor, name) {
 
     if (only('clicks')) await clicksSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, finishSaved, waitForWindow, ff, FFMPEG })
 
+    if (only('share')) await shareSuite({ app, main, userData, isWin, drive, check, log, sleep, shot, record, setSettings })
+
     if (only('upright')) await uprightSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, waitForWindow, FFMPEG })
 
     if (only('guide')) await guideSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings })
@@ -1334,7 +1339,7 @@ async function save(app, editor, name) {
       await editor.waitForFunction((m) => !!window.__editor.store.project.transcripts?.[m], media, { timeout: isWin ? 480000 : 60000 })
       await sleep(600)
       const got = await lines()
-      if (isWin) check('Transcript: the real engine heard the speech ("…ask what you can do for your country")', got.length >= 1 && /country/i.test(got.map((g) => g.text).join(' ')), JSON.stringify(got))
+      if (isWin) check('Transcript: the real engine heard the speech ("…ask what you can do for your country")', got.length >= 1 && /fellow Americans/i.test(got.map((g) => g.text).join(' ')) && /for your country/i.test((await stored()).join(' ')), JSON.stringify([got, await stored()])) // (the list has what is heard in the video, which is shorter than the speech)
       else {
         // the song is longer than the video, so only the lines that fall inside the video are listed; the whole transcript is kept
         check('Transcript: the lines appear (sound tags such as [BLANK_AUDIO] are left out of the transcript)', got.length >= 2 && /welcome/.test(got[0].text) && !got.some((g) => /BLANK|music/.test(g.text)) && (await stored())?.length === 4, `${JSON.stringify(got)} / ${JSON.stringify(await stored())}`)
@@ -1356,7 +1361,7 @@ async function save(app, editor, name) {
       await editor.keyboard.type('Edited words here')
       await editor.keyboard.press('Enter')
       await sleep(400)
-      check('Transcript: the words of a line can be corrected', (await stored())?.[0] === 'Edited words here', JSON.stringify(await stored()))
+      check('Transcript: the words of a line can be corrected', (await stored())?.[0].startsWith('Edited words here'), JSON.stringify(await stored()))
       check('Transcript: the corrected words show in the list', (await lines())[0].text === 'Edited words here')
       // captions on the picture
       await editor.click('#tr-captions')

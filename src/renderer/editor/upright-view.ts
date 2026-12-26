@@ -13,6 +13,8 @@ export interface UprightHelp {
   /** Runs a job with the "busy" card over everything (with its Cancel). False when something else is going on. */
   busy<T>(title: string, detail: string, job: () => Promise<T>): Promise<T | null>
   name(): string
+  /** Opens "Get a link" for a saved video. */
+  share(path: string): void
 }
 
 /**
@@ -25,6 +27,7 @@ export class UprightView {
   private readonly status = h('p', { class: 'up-status', id: 'up-status', role: 'status' })
   private readonly choices = h('div', { class: 'up-choices' })
   private readonly watch = button('▶ Watch it first', () => void this.preview(), 'accent', { id: 'up-watch' })
+  canShare = false
   private choice: UprightChoice = { follow: true, captions: true }
 
   constructor(
@@ -45,7 +48,7 @@ export class UprightView {
           h('span', { class: 'spacer' }),
           button('Back to editing', () => this.close(), 'ghost', { id: 'up-close' }))))
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.isOpen && document.getElementById('busy')!.hidden) this.close()
+      if (e.key === 'Escape' && this.isOpen && document.getElementById('busy')!.hidden && document.getElementById('share')!.hidden) this.close()
     })
   }
 
@@ -130,5 +133,6 @@ export class UprightView {
     const { path } = res
     this.say(`Saved: ${path.split(/[\\/]/).pop()} `)
     this.status.append(button('Show in folder', () => void api.revealPath(path), 'link', { id: 'up-show' }))
+    if (this.canShare) this.status.append(button('Get a link', () => this.help.share(path), 'link', { id: 'up-link' }))
   }
 }

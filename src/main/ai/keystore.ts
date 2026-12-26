@@ -80,6 +80,14 @@ export class KeyStore {
     }
   }
 
+  /** Forgets one key by the name it is filed under. */
+  forget(slot: string): void {
+    const all = this.read()
+    if (!(slot in all)) return
+    delete all[slot]
+    this.write(all)
+  }
+
   clear(p: AiProvider): void {
     const all = this.read()
     const slots = Object.keys(all).filter((slot) => providerOf(slot) === p)

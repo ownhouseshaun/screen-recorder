@@ -6,7 +6,14 @@ const preloads = ['index', 'overlay', 'editor', 'shot', 'audio'] as const
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()]
+    plugins: [externalizeDepsPlugin()],
+    // What the app is registered as with Google and Microsoft, for sharing (see docs/SHARING-SETUP.md). Without them sharing isn't offered.
+    define: {
+      __SHARE_APPS__: JSON.stringify({
+        ...(process.env.SHARE_GOOGLE_ID ? { google: { id: process.env.SHARE_GOOGLE_ID, secret: process.env.SHARE_GOOGLE_SECRET || undefined } } : {}),
+        ...(process.env.SHARE_MICROSOFT_ID ? { microsoft: { id: process.env.SHARE_MICROSOFT_ID } } : {})
+      })
+    }
   },
   preload: {
     plugins: [externalizeDepsPlugin()],

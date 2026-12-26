@@ -29,12 +29,22 @@ The video editor and the screenshot editor have an optional helper, *Ask AI*. It
 - **Who receives it:** the service you chose (Anthropic, OpenAI, OpenRouter and the model provider behind it, or an address you typed yourself). That service's own terms and privacy policy apply, and it bills your account. The publisher of Screen Snap receives nothing.
 - **Your key** is stored on your computer, encrypted by the operating system, and is sent only to the service it belongs to. You can remove it in Settings at any time.
 
+## Get a link (optional)
+
+After saving a video you can put it in **your own** Google Drive or OneDrive and get a link to it. Nothing is sent until you choose this for a video.
+
+- The video goes from your computer straight to your own storage. It does not pass through, and is not seen by, the publisher of Screen Snap.
+- You sign in on Google's or Microsoft's own page in your browser; the app never sees your password. In Google Drive the app can only see files it made itself. Microsoft doesn't offer such a narrow permission for this, so there the app may read and write your files; it only adds the videos you share and only changes or deletes those, when you ask it to.
+- The key that keeps you signed in is stored on your computer, encrypted by the operating system. *Disconnect* removes it.
+- Anyone who has the link can watch the video until you press *Stop sharing* or delete it.
+- Google's or Microsoft's own terms and privacy policy apply to what is in your storage.
+
 ## What the app does not do
 
-- It does not upload recordings or audio anywhere, or screenshots, except what you send with *Ask AI*, described above.
+- It does not upload recordings, audio or screenshots anywhere, except what you send with *Ask AI* or put in your own storage with *Get a link*, described above.
 - It does not collect personal information, analytics or usage data.
 - It does not contain advertising or third-party tracking.
-- It does not share any data with anyone, except what you choose to send with *Ask AI*, described above.
+- It does not share any data with anyone, except what you choose to send with *Ask AI* or to share with *Get a link*, described above.
 
 ## Contact
 

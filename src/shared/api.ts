@@ -1,3 +1,4 @@
+import type { SharedLink, ShareProgress, ShareResult, ShareService, ShareStatus } from './share.ts'
 import type { RawPlan } from './ai.ts'
 import type { Sample } from './ai-look.ts'
 import type { AiProvider, AiTier } from './ai-providers.ts'
@@ -197,6 +198,15 @@ export interface EditorApi {
   lookPicture(spec: LookSpec): Promise<Uint8Array | null>
   /** Asks the AI helper to write the title and the lines of a guide. */
   aiGuide(req: AiGuideAsk): Promise<AiAnswer>
+  shareStatus(): Promise<ShareStatus>
+  /** Sends a video that was saved to the person's own storage and makes a link (which is copied too). */
+  share(service: ShareService, path: string): Promise<ShareResult>
+  cancelShare(): Promise<void>
+  onShareProgress(cb: (p: ShareProgress) => void): () => void
+  undoShare(link: SharedLink, how: 'unshare' | 'delete'): Promise<{ ok: boolean; error?: string }>
+  disconnectShare(service: ShareService): Promise<void>
+  openShared(url: string): Promise<void>
+  copyLink(url: string): Promise<void>
   /** Saves a written guide, asking where. Nothing comes back when the person changed their mind. */
   saveGuide(req: GuideSave): Promise<{ path?: string; error?: string }>
   /** Brings up the main window with Settings open at the AI helper. */

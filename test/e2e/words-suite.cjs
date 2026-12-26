@@ -5,10 +5,20 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 
-async function wordsSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, save, setSettings, answerPicker, FFMPEG, ROOT }) {
+async function wordsSuite(o) {
+  // (what comes after this part has to find the settings as they were)
+  const { micEnabled, systemAudio, autoZoom, clickRings, keepProjects } = await o.main.evaluate(() => window.api.getSettings())
+  await o.setSettings(o.main, { micEnabled: false, systemAudio: false, autoZoom: false, clickRings: false, keepProjects: false })
+  try {
+    await wordsSuiteInner(o)
+  } finally {
+    await o.setSettings(o.main, { micEnabled, systemAudio, autoZoom, clickRings, keepProjects }).catch(() => undefined)
+  }
+}
+
+async function wordsSuiteInner({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, save, setSettings, answerPicker, FFMPEG, ROOT }) {
   log('--- cutting by words ---')
   const real = isWin || !!process.env.E2E_WHISPER
-  await setSettings(main, { micEnabled: false, systemAudio: false, autoZoom: false, clickRings: false, keepProjects: false })
   const { editor } = await record(app, main, 'words', { seconds: 16 })
   await editor.click('#tool-music')
   await answerPicker(app, [path.join(ROOT, 'test', 'fixtures', 'ums.flac')])

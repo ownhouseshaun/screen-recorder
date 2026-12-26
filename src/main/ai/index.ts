@@ -22,7 +22,7 @@ const MAX_STILL_BYTES = 20_000_000
 /** Only when running from source for the automated tests: a stand-in lock, so tests can run where no real one exists (a bare Linux desktop). */
 const testLock = (): boolean => !app.isPackaged && process.env.SCREEN_SNAP_AI_TESTLOCK === '1'
 
-const cipher: Cipher = {
+export const cipher: Cipher = {
   available: () => {
     if (testLock()) return true
     if (!safeStorage.isEncryptionAvailable()) return false

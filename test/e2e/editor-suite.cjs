@@ -527,13 +527,16 @@ async function editorSuite(c) {
   await editor.check('#lvl-sound-rec')
   check(`${tag}: "Record while playing" shows a Level slider`, await editor.isVisible('#lvl-sound-level'))
   await editor.evaluate((t) => window.__editor.store.seek(t), mus.start + 0.2)
+  // (what the player waits for, if it does)
+  const player = () => editor.evaluate(() => ({ at: window.__editor.store.playhead, playing: window.__editor.store.playing, media: [...document.querySelectorAll('#stage video')].map((v) => [v.seeking, v.readyState, Math.round(v.currentTime * 100) / 100, v.paused, v.error?.message ?? '']) }))
+  const seen = [await player()]
   await editor.evaluate(() => window.__editor.store.setPlaying(true))
-  await sleep(700)
+  for (let i = 0; i < 7; i++) { await sleep(100); seen.push(await player()) }
   await editor.locator('#lvl-sound-level').fill('0.2')
   await sleep(700)
   await editor.evaluate(() => window.__editor.store.setPlaying(false))
   env = await musEnv()
-  check(`${tag}: moving the slider while it plays writes the level at that moment`, !!env && env.some((p) => Math.abs(p.v - 0.2) < 0.02 && p.t > 0.5), JSON.stringify(env))
+  check(`${tag}: moving the slider while it plays writes the level at that moment`, !!env && env.some((p) => Math.abs(p.v - 0.2) < 0.02 && p.t > 0.5), `${JSON.stringify(env)} ${JSON.stringify(seen)}`)
   await editor.uncheck('#lvl-sound-rec')
   await editor.click('#lvl-sound-clear')
 

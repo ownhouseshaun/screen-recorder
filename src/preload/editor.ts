@@ -19,6 +19,18 @@ const editor: EditorApi = {
   lookChanges: (spec) => ipcRenderer.invoke('editor:look-changes', spec),
   lookEdge: (spec) => ipcRenderer.invoke('editor:look-edge', spec),
   lookPicture: (spec) => ipcRenderer.invoke('editor:look-picture', spec),
+  shareStatus: () => ipcRenderer.invoke('share:status'),
+  share: (service, path) => ipcRenderer.invoke('share:start', service, path),
+  cancelShare: () => ipcRenderer.invoke('share:cancel'),
+  onShareProgress: (cb) => {
+    const listener = (_e: unknown, p: Parameters<typeof cb>[0]): void => cb(p)
+    ipcRenderer.on('share:progress', listener)
+    return () => ipcRenderer.removeListener('share:progress', listener)
+  },
+  undoShare: (link, how) => ipcRenderer.invoke('share:undo', link, how),
+  disconnectShare: (service) => ipcRenderer.invoke('share:disconnect', service),
+  openShared: (url) => ipcRenderer.invoke('share:open', url),
+  copyLink: (url) => ipcRenderer.invoke('share:copy', url),
   aiGuide: (req) => ipcRenderer.invoke('ai:ask-guide', req),
   saveGuide: (req) => ipcRenderer.invoke('editor:save-guide', req),
   aiOpenSettings: () => ipcRenderer.invoke('ai:open-settings'),

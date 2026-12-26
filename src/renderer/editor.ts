@@ -10,6 +10,7 @@ import { AskAi } from './editor/ask-ai.ts'
 import { loadBrandFonts } from './editor/brand.ts'
 import { drawBackdrop, frameFor, renderBackdropPicture, renderCardPicture, renderUprightCard, renderOverlayPicture, renderRingStrip } from './editor/draw.ts'
 import { GuideView } from './editor/guide-view.ts'
+import { ShareView } from './editor/share-view.ts'
 import { UprightView } from './editor/upright-view.ts'
 import { onWindow, UPRIGHT } from '../shared/upright.ts'
 import { initLayout } from './editor/layout.ts'
@@ -46,6 +47,7 @@ let timeline: Timeline
 let triedProxy = false
 let saving = false
 let lastSaved = ''
+let shareVideo: (path: string) => void = () => undefined
 
 function fmtBytes(b: number): string {
   return b < 1024 ** 3 ? `${(b / 1024 ** 2).toFixed(1)} MB` : `${(b / 1024 ** 3).toFixed(2)} GB`
@@ -284,7 +286,7 @@ function typing(e: Event): boolean {
 
 function bindKeys(panels: { refresh: () => void }): void {
   window.addEventListener('keydown', (e) => {
-    if (saving || !store || !$('guide').hidden || !$('upright').hidden) return // (these lie over the editor and have keys of their own)
+    if (saving || !store || !$('guide').hidden || !$('upright').hidden || !$('share').hidden) return // (these lie over the editor and have keys of their own)
     const mod = e.ctrlKey || e.metaKey
     if (mod && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) {
       if (typing(e)) return
@@ -480,6 +482,7 @@ async function init(): Promise<void> {
   const upright = new UprightView(store, $('upright'), document.querySelector<HTMLElement>('.editor')!, {
     draw: (p) => drawPictures(p, true),
     name: () => nameInput.value,
+    share: (path) => shareVideo(path),
     busy: async (title, detail, job) => {
       if (saving) return null
       saving = true
@@ -547,6 +550,13 @@ async function init(): Promise<void> {
     $('saved').hidden = true
     void save(false)
   })
+  const share = new ShareView($('share'), () => document.querySelector<HTMLElement>(upright.isOpen ? '#upright' : '.editor')!)
+  shareVideo = (path) => void share.open(path)
+  void share.offered().then((yes) => {
+    $('saved-link').hidden = !yes
+    upright.canShare = yes
+  })
+  $('saved-link').addEventListener('click', () => void share.open(lastSaved))
   $('saved-show').addEventListener('click', () => void api.revealPath(lastSaved))
   $('saved-keep').addEventListener('click', () => ($('saved').hidden = true))
   $('saved-finish').addEventListener('click', () => void persistNow().then(() => api.finish()))
