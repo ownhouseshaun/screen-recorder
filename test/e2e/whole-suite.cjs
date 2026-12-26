@@ -51,6 +51,7 @@ async function wholeSuite({ app, main, userData, isWin, check, log, sleep, setSe
     log(`${label}: ${texts.join(' | ')} (${((from - t0) / 1000).toFixed(1)} s)`)
     const busy = Array.from({ length: hogs }, () => spawn(process.execPath, ['-e', 'for(;;){}'], { stdio: 'ignore', windowsHide: true }))
     let paused = 0
+    let asked = 0
     try {
       if (long) for (let i = 0; i < 8; i++) {
         await sleep(4000)
@@ -70,6 +71,7 @@ async function wholeSuite({ app, main, userData, isWin, check, log, sleep, setSe
         paused = Date.now() - p0
         await sleep(3000)
       }
+      asked = Date.now()
       await flip()
       marks.push(Date.now())
       await sleep(900)
@@ -92,7 +94,8 @@ async function wholeSuite({ app, main, userData, isWin, check, log, sleep, setSe
     const info = `${seconds.toFixed(1)} s of ${wall.toFixed(1)} s; changes at ${flips.map((f) => f.toFixed(1)).join(', ')}`
     check(`Whole (${label}): the video is as long as the time between the timer showing and Stop`, seconds >= wall - 0.5 && seconds < wall + (pause ? 6 : 3), info) // (after a pause it records again a little before it says so)
     check(`Whole (${label}): what happened as soon as the timer showed is in it`, flips.length > 0 && flips[0] < 3, info)
-    check(`Whole (${label}): what happened just before Stop is in it`, flips.length === (pause ? 3 : marks.length) && seconds - flips[flips.length - 1] < 2.5, info)
+    // (0.9 s are between the last change and Stop; on a computer that is far too busy the test itself can take seconds longer to get there)
+    check(`Whole (${label}): what happened just before Stop is in it`, flips.length === (pause ? 3 : marks.length) && seconds - flips[flips.length - 1] < (until - asked) / 1000 + 1.6, `${info}; Stop was pressed ${((until - asked) / 1000).toFixed(1)} s after the last one`)
     if (long) {
       // (On a busy computer the test's own window can take most of a second to change, and the test as long to note it. That comes and goes; a
       // part that is missing, or there twice, moves everything after it. So: the middle one of the first three against that of the last three.)
