@@ -73,6 +73,9 @@ export function loudness(pcm: Int16Array): Float32Array {
 const BELOW = 30
 /** A quiet stretch this long (hundredths of a second) is a pause; a shorter one is part of speaking (before a t or k, say). */
 const PAUSE = 9
+/** An "um" reaches no further than this from its moment (seconds); a quiet of this many hundredths of a second ends it. */
+const UM_REACH = 1.8
+const BREATH = 14
 /** A place a hundredth of a second further from where the border should be has to be this much quieter to be taken (dB). */
 const NEAR = 0.6
 /** How far round the estimate the quietest moment is looked for (seconds). */
@@ -146,9 +149,27 @@ export function timeWords(given: Heard[], db: Float32Array): Word[] {
     const p = pause(f(h.last - 0.12), f(Math.max(h.last, next.first - 0.05)))
     const left = h.last + 0.05
     const right = next.first - 0.055 - 0.03 * Math.min(8, next.lead)
-    const want = left * 0.65 + right * 0.35
-    out[i].b = p ? p[0] : lowest(f(want - ROUND), f(want + ROUND), f(want))
+    // (the moment of an "um" is where it is recognised, near its beginning, and it can go on for a second or more: until the next word begins)
+    const want = out[i].um && !out[i + 1].um ? Math.max(left, right) : left * 0.65 + right * 0.35
+    const round = out[i].um ? ROUND * 3 : ROUND // (how long the first part of the next word takes is all there is to go by there)
+    out[i].b = p ? p[0] : lowest(f(want - round), f(want + round), f(want))
     out[i + 1].a = p ? p[1] : out[i].b
+  })
+  // An "um" is all of the sound round its moment that isn't part of the words next to it: drawn out, or in two goes with hardly a pause between.
+  out.forEach((w, i) => {
+    if (!w.um) return
+    const [from, to] = [f(Math.max(out[i - 1]?.b ?? 0, heard[i].last - UM_REACH)), f(Math.min(out[i + 1]?.a ?? len, heard[i].last + UM_REACH))]
+    /** The end of the sound that goes on from the moment, in steps of `by`. */
+    const edge = (by: 1 | -1): number => {
+      let last = f(heard[i].last)
+      for (let k = last; by > 0 ? k <= to : k >= from; k += by) {
+        if (!quiet(k)) last = k
+        else if (Math.abs(k - last) > BREATH) break
+      }
+      return last
+    }
+    const [a, b] = [edge(-1) / 100, (edge(1) + 1) / 100]
+    if (b - a >= 0.08) [w.a, w.b] = [a, b]
   })
   // always in order, and never without any length
   let at = 0

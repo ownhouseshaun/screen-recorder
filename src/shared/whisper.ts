@@ -5,6 +5,8 @@ import { heardWords, loudness, timeWords, written, type Heard, type Token } from
 export interface TranscribeResult {
   language: string
   segments: Segment[]
+  /** The model that heard it. */
+  by?: string
 }
 
 /** Segments that are only a sound tag ("[BLANK_AUDIO]", "(music)") are not words. */

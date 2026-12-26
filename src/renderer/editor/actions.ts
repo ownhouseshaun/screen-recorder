@@ -294,7 +294,7 @@ export class Actions {
     this.job = null
     if (r.ok) {
       if (!r.segments.length) this.onNote('No speech was found in that sound.')
-      this.store.edit((p) => putTranscript(p, { media, language: r.language, made: Date.now(), segments: r.segments }))
+      this.store.edit((p) => putTranscript(p, { media, language: r.language, made: Date.now(), by: r.by, segments: r.segments }))
     } else if (r.error !== 'Stopped.') this.onNote(r.error)
     await this.refreshSpeech()
     this.store.emit('media')

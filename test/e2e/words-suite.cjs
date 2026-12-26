@@ -1,5 +1,5 @@
 'use strict'
-// Cutting the video by its words. With the real speech engine (on Windows, or where E2E_WHISPER says it is) on real speech with real "uh"s: they are taken
+// Cutting the video by its words. With the real speech engine (on Windows, or where E2E_WHISPER says it is) on slow speech with long "um"s: they are taken
 // out, the video is saved, and the engine listens to what was saved. Without it a stand-in makes the words up.
 const fs = require('node:fs')
 const path = require('node:path')
@@ -19,7 +19,7 @@ async function wordsSuite(o) {
 async function wordsSuiteInner({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, save, setSettings, answerPicker, FFMPEG, ROOT }) {
   log('--- cutting by words ---')
   const real = isWin || !!process.env.E2E_WHISPER
-  const { editor } = await record(app, main, 'words', { seconds: 16 })
+  const { editor } = await record(app, main, 'words', { seconds: 28 })
   await editor.click('#tool-music')
   await answerPicker(app, [path.join(ROOT, 'test', 'fixtures', 'ums.flac')])
   await editor.click('#add-music')
@@ -37,7 +37,7 @@ async function wordsSuiteInner({ app, main, userData, outDir, isWin, check, log,
   const start = await state()
   await shot(editor, 'words')
   const least = real ? 4 : 1
-  check('Words: every word is in the list, and the “ums” are marked', start.words.length > 12 && start.ums >= least && start.ums <= 6, JSON.stringify({ n: start.words.length, ums: start.ums, words: start.words.join(' ') }))
+  check('Words: every word is in the list, and the “ums” are marked', start.words.length > 12 && start.ums >= least && start.ums <= 7, JSON.stringify({ n: start.words.length, ums: start.ums, words: start.words.join(' ') }))
 
   // mark words with the mouse, look, change one's mind
   const word = (i) => editor.locator('#tr-lines .w').nth(i)
@@ -114,10 +114,10 @@ async function wordsSuiteInner({ app, main, userData, outDir, isWin, check, log,
   const exe = process.env.E2E_WHISPER || (await app.evaluate(({ app: x }) => (x.isPackaged ? `${process.resourcesPath}\\whisper\\whisper-cli.exe` : `${x.getAppPath()}\\resources\\whisper\\win\\whisper-cli.exe`)))
   const wav = path.join(outDir, 'words.wav')
   spawnSync(FFMPEG, ['-v', 'error', '-y', '-i', out, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav])
-  const r = spawnSync(exe, ['-m', path.join(userData, 'models', 'ggml-base.bin'), '-f', wav, '-l', 'en', '-ng', '-nt', '-np', '--prompt', 'Um, so, uh, I was like, um, you know, uh, hmm, let me think... Uh, okay, um.'], { encoding: 'utf8', timeout: 240000, windowsHide: true })
+  const r = spawnSync(exe, ['-m', path.join(userData, 'models', 'ggml-small-q5_1.bin'), '-f', wav, '-l', 'en', '-ng', '-nt', '-np', '--prompt', 'Um, so, uh, I was like, um, you know, uh, hmm, let me think... Uh, okay, um.'], { encoding: 'utf8', timeout: 240000, windowsHide: true })
   const heard = r.stdout.toLowerCase().replace(/[^a-z' ]+/g, ' ').split(' ').filter(Boolean)
   const ums = heard.filter((w) => /^(u+h+m*|u+m+)$/.test(w)).length
-  const want = ['this', 'year', 'hot', 'sunny', 'really', 'quite', 'amazing', 'really', 'like', 'vivaldi', 'definitely', 'one', 'top']
+  const want = ['easy', 'access', 'from', 'south', 'baltimore', 'airport', 'importantly', 'washington', 'year', 'been', 'hot', 'sunny', 'really', 'quite', 'amazing']
   const missing = want.filter((w) => !heard.includes(w))
   check('Words: listening to the saved video: the “ums” are gone, the words are all there', ums === 0 && missing.length <= 1, `${ums} ums, missing: ${missing.join(' ') || 'none'} — ${r.stdout.replace(/\s+/g, ' ').trim()}`)
 }

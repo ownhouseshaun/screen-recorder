@@ -33,6 +33,21 @@ test('a word begins and ends where the sound does', () => {
   assert.deepEqual(timeWords([], loudness(pcm)), [])
 })
 
+test('an “um” is all of its sound: drawn out, running into the next word, or in two goes; the words next to it stay whole', () => {
+  // “so” 0.5–0.9, right after it an “ummm” until 2.1 that runs into “yes” 2.1–2.5; after a pause “um” 3.2–3.5 and on again 3.58–4.2; “no” 5–5.3
+  const pcm = new Int16Array(16000 * 6)
+  let r = 7
+  for (const [a, b, loud] of [[0.5, 0.88, 12000], [0.88, 0.9, 2000], [0.9, 2.08, 9000], [2.08, 2.1, 1500], [2.1, 2.5, 12000], [3.2, 3.5, 9000], [3.58, 4.2, 6000], [5, 5.3, 12000]]) {
+    for (let i = Math.round(a * 16000); i < b * 16000; i++) pcm[i] = ((r = (r * 16807) % 2147483647) % loud) - loud / 2
+  }
+  const at = (w: string, t: number, lead = 2): { w: string; first: number; last: number; lead: number } => ({ w, first: t, last: t, lead })
+  const w = timeWords([at('so', 0.88), at('um,', 1.05), at('yes', 2.3, 3), at('um,', 3.3), at('no', 5.2)], loudness(pcm))
+  const near = (x: number, y: number, tol = 0.04): void => assert.ok(Math.abs(x - y) <= tol, `${x} is not ${y} in ${JSON.stringify(w)}`)
+  near(w[0].b, 0.9); near(w[1].a, 0.9); near(w[1].b, 2.1, 0.06); near(w[2].a, 2.1, 0.06); near(w[3].a, 3.2); near(w[3].b, 4.2); near(w[4].a, 5)
+  const cut = cutOf(w, 1, 1)
+  assert.ok(cut[0] <= 0.95 && cut[1] >= 2.04, `the whole of it goes: ${cut}`)
+})
+
 test('what is written has no “ums”, and reads as if they never were there', () => {
   assert.equal(written(W([['Uh,', 0, 1], ['actually,', 1, 2], ['um,', 2, 3], ['one', 3, 4], ['thing,', 4, 5], ['uh.', 5, 6]])), 'Actually, one thing.')
   assert.equal(written(W([['Um.', 0, 1]])), '')

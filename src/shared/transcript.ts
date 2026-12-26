@@ -29,6 +29,8 @@ export interface Transcript {
   language: string
   /** When it was made. */
   made: number
+  /** The model that heard it (none: one of the first, whose times are not good enough to cut by). */
+  by?: string
   segments: Segment[]
 }
 

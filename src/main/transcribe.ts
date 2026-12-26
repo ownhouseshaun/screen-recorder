@@ -14,14 +14,19 @@ import { explainExit, languageHeard, parseWhisper, UM_HINT, type TranscribeResul
  * against its published SHA-256.
  */
 
-/** The model: multilingual "base" (good for many languages, about 148 MB). */
+/**
+ * The model: multilingual "small", in a compressed form (190 MB). "Base" (148 MB), which came first, hears less, and on unhurried speech with long "um"s
+ * and pauses it puts a quarter of the words at the wrong moment, by up to two seconds: no good for cutting. This one is never more than half a second off there.
+ */
 export const MODEL = {
-  id: 'base',
-  file: 'ggml-base.bin',
-  url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin',
-  bytes: 147951465,
-  sha256: '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe'
+  id: 'small',
+  file: 'ggml-small-q5_1.bin',
+  url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin',
+  bytes: 190085487,
+  sha256: 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb'
 }
+/** Models of earlier versions: they are cleared away when the new one is there. */
+const FORMER = ['ggml-base.bin']
 
 /** Tests may point the download at a file server on this very computer (then the size and checksum can't match the real model). */
 const LOCAL_URL = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//
@@ -63,7 +68,7 @@ export class Transcriber {
   private stopped = false
 
   status(): TranscribeStatus {
-    return { engine: existsSync(whisperPath()), model: this.hasModel(), modelBytes: MODEL.bytes, modelName: 'Base · many languages' }
+    return { engine: existsSync(whisperPath()), model: this.hasModel(), modelBytes: MODEL.bytes, modelName: 'Small · many languages' }
   }
 
   private hasModel(): boolean {
@@ -127,6 +132,7 @@ export class Transcriber {
       throw new Error('The speech model arrived damaged. Please try again.')
     }
     renameSync(part, modelPath())
+    for (const old of FORMER) rmSync(join(modelDir(), old), { force: true })
     progress({ phase: 'model', percent: 100 })
   }
 
@@ -159,7 +165,7 @@ export class Transcriber {
       const json = `${prefix}.json`
       if (!existsSync(json)) throw new Error('The speech engine finished without writing anything.')
       progress({ phase: 'speech', percent: 100 })
-      return parseWhisper(readFileSync(json, 'latin1'), samplesOf(readFileSync(wav)))
+      return { ...parseWhisper(readFileSync(json, 'latin1'), samplesOf(readFileSync(wav))), by: MODEL.id }
     } finally {
       this.busy = false
       this.child = null

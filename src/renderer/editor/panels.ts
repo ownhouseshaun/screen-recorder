@@ -348,7 +348,7 @@ export class Panels {
     const sp = a.speech
     const job = a.job
     const lines = spokenLines(p)
-    const mb = sp ? Math.round(sp.modelBytes / 1e6) : 148
+    const mb = sp ? Math.round(sp.modelBytes / 1e6) : 190
     const progress = (id: string): HTMLElement =>
       h('div', { class: 'tr-job', id }, h('div', { class: 'tr-job-row' }, h('span', { id: 'tr-job-label', text: 'Starting…' }), button('Stop', () => a.cancelTranscribe(), 'ghost small', { id: 'tr-stop' })), h('div', { class: 'tr-progress', id: 'tr-bar' }, h('i', { style: `width:${job?.percent ?? 0}%` })))
 

@@ -183,7 +183,7 @@ export interface EditorApi {
   /** Is speech recognition part of this build, and is its model on this computer? */
   transcribeStatus(): Promise<{ engine: boolean; model: boolean; modelBytes: number; modelName: string } | null>
   /** Writes down the speech in one sound file ('recording', 'recording-mic', 'camera', or an added file); downloads the model first when needed. */
-  transcribe(spec: { media: string; language: string }): Promise<{ ok: true; language: string; segments: Segment[] } | { ok: false; error: string }>
+  transcribe(spec: { media: string; language: string }): Promise<{ ok: true; language: string; segments: Segment[]; by?: string } | { ok: false; error: string }>
   cancelTranscribe(): Promise<void>
   aiStatus(): Promise<AiStatus>
   /** Asks the AI helper for a plan for the video (words, and still pictures when they are given). */

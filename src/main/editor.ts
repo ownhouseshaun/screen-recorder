@@ -656,14 +656,14 @@ export class EditorController {
   // ---------- projects: the edit is saved as the person works, so a recording can be opened again later ----------
 
   /** Writes the speech in one sound file down (the model is downloaded first when this is the first time). */
-  private async transcribe(spec: { media: string; language: string }): Promise<{ ok: true; language: string; segments: Segment[] } | { ok: false; error: string }> {
+  private async transcribe(spec: { media: string; language: string }): Promise<{ ok: true; language: string; segments: Segment[]; by?: string } | { ok: false; error: string }> {
     const path = typeof spec?.media === 'string' ? this.pathOf(spec.media) : null
     if (!path || !existsSync(path)) return { ok: false, error: 'That sound is no longer available.' }
     try {
       const r = await this.transcriber.run(path, String(spec.language || 'auto'), (p) => {
         if (this.win && !this.win.isDestroyed()) this.win.webContents.send('editor:transcribe-progress', p)
       })
-      return { ok: true, language: r.language, segments: r.segments }
+      return { ok: true, language: r.language, segments: r.segments, by: r.by }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
     }

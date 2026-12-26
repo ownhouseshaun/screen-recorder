@@ -188,6 +188,7 @@ export class WordList {
     const out: HTMLElement[] = []
     if (timed) {
       out.push(h('div', { class: 'segs' }, tab('cut', 'Cut words', 'Mark words and delete them: that part of the video goes too'), tab('correct', 'Fix spelling', 'Change how the words are written; the video stays as it is')))
+      if (cutting && this.media().some((m) => !p.transcripts?.[m]?.by)) out.push(h('p', { class: 'tip warn', id: 'tr-redo', text: 'This transcript was made by an earlier version, which often had the words at the wrong moment. Press Redo above before you cut.' }))
       if (cutting) out.push(this.tidying())
     } else out.push(h('p', { class: 'tip', id: 'tr-old', text: 'This transcript was made before words could be cut. Press Redo above to cut the video by its words.' }))
     out.push(list, this.bar)
