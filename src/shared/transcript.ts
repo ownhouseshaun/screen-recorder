@@ -3,7 +3,7 @@ import {
   type Overlay, type Project, type TextOverlay
 } from './project.ts'
 
-import { respell, written, type Word } from './words.ts'
+import { isWritten, respell, written, type Word } from './words.ts'
 
 /**
  * Words in the video, written down. A transcript belongs to one *sound file* (the recording's microphone, the face camera's voice,
@@ -208,6 +208,21 @@ export function correctWords(p: Project, media: string, segment: string, which: 
   return putTranscript(p, { ...tr, segments })
 }
 
+/** Takes words (by number) out of the transcript only. They are still said. */
+export function hideWords(p: Project, media: string, segment: string, which: number[]): Project {
+  const tr = p.transcripts?.[media]
+  if (!tr) return p
+  const some = new Set(which)
+  return putTranscript(p, {
+    ...tr,
+    segments: tr.segments.map((s) => {
+      if (s.id !== segment || !s.words) return s
+      const words = s.words.map((w, i): Word => (some.has(i) ? { ...w, off: true } : w))
+      return { ...s, words, text: written(words) }
+    })
+  })
+}
+
 // ---------- files ----------
 
 const pad = (n: number, w = 2): string => String(Math.floor(n)).padStart(w, '0')
@@ -251,7 +266,7 @@ export function toText(lines: Line[]): string {
 export function chunkLine(l: Pick<Line, 'start' | 'end' | 'text' | 'words'>, maxChars = 84): Array<{ start: number; end: number; text: string }> {
   if (l.words) {
     // every piece when its words are heard; it stays until the next one, or for a moment when there is a pause
-    const said = l.words.filter((w) => !w.um)
+    const said = l.words.filter(isWritten)
     const texts = l.text.split(' ')
     if (texts.length === said.length) {
       const out: Array<{ start: number; end: number; text: string }> = []

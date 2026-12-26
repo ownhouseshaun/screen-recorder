@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { addSound, newProject, soundEnd, totalDuration, type Project } from '../src/shared/project.ts'
-import { chunkLine, correctWords, spokenLines, toText, transcriptLines, withCaptions, type Line, type LineWord } from '../src/shared/transcript.ts'
+import { chunkLine, correctWords, hideWords, spokenLines, toText, transcriptLines, withCaptions, type Line, type LineWord } from '../src/shared/transcript.ts'
 import { lengthOf, pauseCuts, removeSpans, spansOf, umsIn } from '../src/shared/word-cuts.ts'
 import { isUm } from '../src/shared/words.ts'
 
@@ -107,4 +107,18 @@ test('a sound that repeats has its words every time, and they can be cut the sec
   assert.equal(umsIn(transcriptLines(q)).length, 0)
   assert.deepEqual(transcriptLines(q).map((l) => l.text), ['one two', 'one two', 'one two'])
   near(totalDuration(q), 30 - 3 * 1.1, 0.02)
+})
+
+test('words that leave only the transcript: nowhere to be read, but still said, so they are no pause and nothing is cut', () => {
+  let p = project(['one two three four five six seven'])
+  p = hideWords(p, 'recording', 's0', [1, 2, 3])
+  const [l] = transcriptLines(p)
+  assert.equal(l.text, 'one five six seven')
+  assert.equal(totalDuration(p), 30)
+  assert.ok(!/two|three|four/.test(toText(spokenLines(p)) + JSON.stringify(withCaptions(p).overlays) + JSON.stringify(chunkLine(l))))
+  assert.deepEqual(pauseCuts(p, transcriptLines(p), 1.2), [])
+  // …and later out of the sound as well, with a word next to them
+  const q = cut(p, 'five')
+  assert.equal(transcriptLines(q)[0].text, 'one six seven')
+  near(totalDuration(q), 30 - 1.1)
 })

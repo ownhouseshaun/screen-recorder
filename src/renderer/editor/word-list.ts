@@ -1,5 +1,6 @@
-import { clock, correctWords, setSegmentText, transcriptLines, type Line, type LineWord } from '../../shared/transcript.ts'
+import { clock, correctWords, hideWords, setSegmentText, transcriptLines, type Line, type LineWord } from '../../shared/transcript.ts'
 import { lengthOf, pauseCuts, removeSpans, spansOf, umsIn, type Span } from '../../shared/word-cuts.ts'
+import type { Project } from '../../shared/project.ts'
 import { takenOut } from '../../shared/words.ts'
 import { button, h } from './dom.ts'
 import type { Store } from './store.ts'
@@ -9,8 +10,9 @@ type Mode = 'cut' | 'correct'
 const seconds = (n: number): string => (n >= 60 ? clock(n) : `${n.toFixed(1)} s`)
 
 /**
- * The words of the video in the Transcript tool. In "Cut words" they are marked with the mouse and deleted, and that part of the video goes with
- * them; in "Fix spelling" what is written is changed. The rule in both: a word that is no longer in the transcript is no longer in the video.
+ * The words of the video in the Transcript tool. In "Cut words" they are marked with the mouse and deleted; in "Fix spelling" what is written is changed.
+ * The owner's rule for both: when words leave the transcript, the person is asked whether they go from the audio too. Only the buttons for all the "ums"
+ * and for the pauses do it at once.
  */
 export class WordList {
   mode: Mode = 'cut'
@@ -58,7 +60,7 @@ export class WordList {
     this.bar.replaceChildren(
       h('span', { class: 'muted', text: `${n} word${n === 1 ? '' : 's'} · ${seconds(lengthOf(spans))}` }),
       button('▶ Hear', () => this.hear(spans), 'ghost small', { id: 'cut-hear', title: 'Play what would be cut' }),
-      button('Cut from the video', () => this.cut(spans), 'primary small', { id: 'cut-words', title: 'Take these words out of the video (Delete)' })
+      button('Delete', () => void this.remove(), 'primary small', { id: 'cut-words', title: 'Delete these words (Del). You are asked about the audio' })
     )
   }
 
@@ -98,9 +100,61 @@ export class WordList {
     this.list?.focus({ preventScroll: true })
   }
 
+  private asking: ((answer: 'audio' | 'text' | null) => void) | null = null
+
+  /** Words are about to leave the transcript: out of the audio too? */
+  private ask(words: string[], spans: Span[]): Promise<'audio' | 'text' | null> {
+    this.asking?.(null)
+    const before = document.activeElement as HTMLElement | null
+    const what = words.length > 6 ? `${words.slice(0, 5).join(' ')} … ${words[words.length - 1]}` : words.join(' ')
+    return new Promise((resolve) => {
+      const done = (answer: 'audio' | 'text' | null): void => {
+        this.asking = null
+        back.remove()
+        window.removeEventListener('keydown', keys, true)
+        before?.focus?.({ preventScroll: true })
+        resolve(answer)
+      }
+      const yes = button('Yes, from the audio too', () => done('audio'), 'primary', { id: 'ask-audio' })
+      const keys = (e: KeyboardEvent): void => {
+        // (nothing behind it may hear the keys while it is asked)
+        e.stopPropagation()
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          done(null)
+        } else if (e.key === 'Delete' || e.key === 'Backspace') e.preventDefault()
+      }
+      const back = h('div', { class: 'modal', id: 'ask-words', role: 'dialog', 'aria-label': 'Remove from the audio too?' },
+        h('div', { class: 'modal-card ask-card' },
+          h('h2', { text: words.length === 1 ? 'Remove this word from the audio too?' : `Remove these ${words.length} words from the audio too?` }),
+          h('p', { class: 'ask-what', text: `“${what}”` }),
+          h('p', { class: 'muted', text: `If you say yes, ${seconds(lengthOf(spans))} of the video goes with ${words.length === 1 ? 'it' : 'them'}, so sound and picture stay together. Undo brings it back.` }),
+          h('div', { class: 'modal-actions' },
+            button('Cancel', () => done(null), 'ghost', { id: 'ask-cancel' }), button('Only from the transcript', () => done('text'), 'ghost', { id: 'ask-text' }), yes)))
+      this.asking = done
+      window.addEventListener('keydown', keys, true)
+      document.querySelector('.editor')!.append(back)
+      yes.focus()
+    })
+  }
+
+  /** Deletes the marked words, from the transcript, and from the video when the person says so. */
+  private async remove(): Promise<void> {
+    const picked = this.marked
+    if (!picked.length) return
+    const spans = spansOf(this.store.project, picked)
+    const project = this.store.project
+    const answer = await this.ask(picked.map((x) => x.word.w), spans)
+    if (!answer || this.store.project !== project) return
+    if (answer === 'audio') return this.cut(spans)
+    this.mark(-1, -1)
+    this.store.edit((p) => picked.reduce((q, { line, word }) => hideWords(q, line.media, line.segment, [word.i]), p))
+    this.note(`Taken out of the transcript. ${picked.length === 1 ? 'It is' : 'They are'} still in the audio.`)
+  }
+
   private onKey(e: KeyboardEvent): void {
     if (this.mode !== 'cut') return
-    if ((e.key === 'Delete' || e.key === 'Backspace') && this.marked.length) this.cut(spansOf(this.store.project, this.marked))
+    if ((e.key === 'Delete' || e.key === 'Backspace') && this.marked.length) void this.remove()
     else if (e.key === 'Escape' && this.marked.length) this.mark(-1, -1)
     else if (e.shiftKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && this.from >= 0) this.mark(this.from, Math.min(this.flat.length - 1, Math.max(0, this.to + (e.key === 'ArrowRight' ? 1 : -1))))
     else if (!((e.key === 'Delete' || e.key === 'Backspace') && this.mode === 'cut')) return
@@ -112,6 +166,7 @@ export class WordList {
   private words(l: Line): HTMLElement {
     const text = h('span', { class: 'ln-words' })
     for (const word of l.words ?? []) {
+      if (word.off) continue
       const i = this.flat.length
       const el = h('span', { class: `w${word.um ? ' um' : ''}`, text: word.w })
       el.addEventListener('pointerdown', (e) => {
@@ -147,29 +202,35 @@ export class WordList {
     text.addEventListener('blur', () => {
       const now = (text.textContent ?? '').replace(/\s+/g, ' ').trim()
       if (now === l.text) return
-      // a word that is taken out of the text is taken out of the video too; one that is only written another way is not
+      // a word that is taken out of the text: from the audio too? (one that is only written another way is just that)
       const gone = l.words ? takenOut(l.words, now) : []
-      if (gone.length) return this.takeOut(l, now, gone)
+      if (gone.length) return void this.takeOut(l, now, gone)
       this.store.edit((p) => (l.words ? correctWords(p, l.media, l.segment, l.words.map((w) => w.i), now) : setSegmentText(p, l.media, l.segment, now)), { merge: `tx:${l.segment}` })
     })
     return text
   }
 
-  /** Words were deleted from the text of a line: the rest is corrected, and they go from the video, all as one step. */
-  private takeOut(l: Line, now: string, gone: number[]): void {
+  /** Words were deleted from the text of a line. What else was changed there is kept in any case, unless the person thinks better of it. */
+  private async takeOut(l: Line, now: string, gone: number[]): Promise<void> {
     const s = this.store
     const words = l.words!
     const spans = spansOf(s.project, gone.map((i) => ({ line: l, word: words[i] })))
+    const project = s.project
+    const answer = await this.ask(gone.map((i) => words[i].w), spans)
+    if (!answer || s.project !== project) return this.redraw()
+    const correct = (p: Project): Project => correctWords(p, l.media, l.segment, words.map((w) => w.i), now)
+    if (answer === 'text') {
+      s.edit(correct)
+      return this.note(`Taken out of the transcript. ${gone.length === 1 ? 'It is' : 'They are'} still in the audio.`)
+    }
     if (lengthOf(spans) > s.duration - 0.3) {
       this.note('That is the whole video. Leave something in it.')
       return this.redraw()
     }
     s.setPlaying(false)
-    const some = new Set(gone)
-    const kept = words.filter((_, i) => !some.has(i))
-    s.edit((p) => removeSpans(kept.length ? correctWords(p, l.media, l.segment, kept.map((w) => w.i), now) : p, spans, this.media()))
+    s.edit((p) => removeSpans(correct(p), spans, this.media()))
     s.seek(Math.min(spans[0][0], s.duration))
-    this.note(`${gone.length} word${gone.length === 1 ? '' : 's'} taken out of the video too. Undo brings ${gone.length === 1 ? 'it' : 'them'} back.`)
+    this.note(`Taken out of the audio and the video too. Undo brings ${gone.length === 1 ? 'it' : 'them'} back.`)
   }
 
   private redraw: () => void = () => undefined
@@ -193,7 +254,7 @@ export class WordList {
     const list = h('div', { class: `tr-lines${cutting ? ' cutting' : ''}`, id: 'tr-lines', tabindex: 0 })
     list.addEventListener('keydown', (e) => this.onKey(e))
     for (const l of this.lines) {
-      const shown = cutting ? (l.words ? this.words(l) : h('span', { class: 'ln-words old', text: l.text })) : l.text ? this.correct(l) : null
+      const shown = cutting ? (l.words ? (l.words.some((w) => !w.off) ? this.words(l) : null) : h('span', { class: 'ln-words old', text: l.text })) : l.text ? this.correct(l) : null
       if (!shown) continue
       const row = h('div', { class: 'ln', 'data-id': l.id }, h('time', { text: clock(l.start), title: 'Jump here', onClick: () => { s.setPlaying(false); s.seek(l.start) } }), shown)
       this.rows.set(l.id, row)
@@ -211,12 +272,12 @@ export class WordList {
       }, `seg${this.mode === mode ? ' on' : ''}`, { id: `tr-mode-${mode}`, title, 'aria-pressed': String(this.mode === mode) })
     const out: HTMLElement[] = []
     if (timed) {
-      out.push(h('div', { class: 'segs' }, tab('cut', 'Cut words', 'Mark words and delete them: that part of the video goes too'), tab('correct', 'Fix spelling', 'Change how the words are written. A word you delete is taken out of the video too')))
+      out.push(h('div', { class: 'segs' }, tab('cut', 'Cut words', 'Mark words and delete them'), tab('correct', 'Fix spelling', 'Change how the words are written')))
       if (cutting && this.media().some((m) => !p.transcripts?.[m]?.by)) out.push(h('p', { class: 'tip warn', id: 'tr-redo', text: 'This transcript was made by an earlier version, which often had the words at the wrong moment. Press Redo above before you cut.' }))
       if (cutting) out.push(this.tidying())
     } else out.push(h('p', { class: 'tip', id: 'tr-old', text: 'This transcript was made before words could be cut. Press Redo above to cut the video by its words.' }))
     out.push(list, this.bar)
-    out.push(h('p', { class: 'tip', text: cutting ? 'Click a word, or drag over several, and press Delete. That part of the video goes with them; Undo brings it back.' : timed ? 'Click the words to change how they are written (Enter to keep, Esc to undo). A word you delete here is taken out of the video too.' : 'Click a time to jump there. Click the words to correct them (Enter to keep, Esc to undo).' }))
+    out.push(h('p', { class: 'tip', text: cutting ? 'Click a word, or drag over several, and press Delete. You are asked whether they go from the audio too.' : timed ? 'Click the words to change how they are written (Enter to keep, Esc to undo). When you delete a word, you are asked whether it goes from the audio too.' : 'Click a time to jump there. Click the words to correct them (Enter to keep, Esc to undo).' }))
     return out
   }
 

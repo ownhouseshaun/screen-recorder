@@ -3210,3 +3210,13 @@ button.accent {
 .share .spacer {
   flex: 1;
 }
+
+.ask-card {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.ask-what {
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}

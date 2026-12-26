@@ -68,8 +68,12 @@ test('a corrected line keeps the time of every word that is still there', () => 
   const r = respell(w, 'I love papyrus and reeds a lot!')
   assert.deepEqual(r.map((x) => x.w), ['I', 'um', 'love', 'papyrus', 'and', 'reeds', 'a', 'lot!'])
   assert.ok(r[3].a === 3 && Math.abs(r[5].b - 5) < 1e-9 && r[7].a === 6 && r[1].um)
-  assert.deepEqual(respell(w, 'I love a lot').map((x) => x.w), ['I', 'um', 'love', 'a', 'lot'])
-  assert.deepEqual(respell(w, '').map((x) => x.w), ['um'])
+  // a word that is taken out of the text is still said, until it is cut from the sound
+  const less = respell(w, 'I love a lot')
+  assert.deepEqual(less.map((x) => [x.w, !!x.off]), [['I', false], ['um', false], ['love', false], ['peppers', true], ['a', false], ['lot', false]])
+  assert.equal(written(less), 'I love a lot')
+  assert.equal(written(respell(less, 'I love a lot, really')), 'I love a lot, really')
+  assert.equal(written(respell(w, '')), '')
 })
 
 test('what the engine wrote is read with its words, and which language it heard', () => {

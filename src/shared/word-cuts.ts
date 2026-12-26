@@ -67,7 +67,7 @@ export function spansOf(p: Project, picked: Array<{ line: Line; word: LineWord }
 }
 
 /** Every "um" and "uh" that is heard in the video. */
-export const umsIn = (lines: Line[]): Array<{ line: Line; word: LineWord }> => lines.flatMap((line) => (line.words ?? []).filter((w) => w.um).map((word) => ({ line, word })))
+export const umsIn = (lines: Line[]): Array<{ line: Line; word: LineWord }> => lines.flatMap((line) => (line.words ?? []).filter((w) => w.um && !w.off).map((word) => ({ line, word })))
 
 /** When something is said, in order, without overlap. */
 export function speechSpans(lines: Line[]): Span[] {

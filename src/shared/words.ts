@@ -5,7 +5,12 @@ export interface Word {
   b: number
   /** An "um" or "uh": shown in the list, never in captions or files. */
   um?: true
+  /** Taken out of the transcript only: it is still said (so that is no pause), but it isn't shown or written anywhere. */
+  off?: true
 }
+
+/** Is this a word that is written? ("Ums" are not, nor is what was taken out of the transcript.) */
+export const isWritten = (x: Pick<Word, 'um' | 'off'>): boolean => !x.um && !x.off
 
 const bare = (w: string): string => w.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, '')
 /** Sounds that say nothing (English, and how German, French, Dutch, Afrikaans and Spanish write theirs). "Oh", "ah" and "mm-hmm" say something. */
@@ -198,11 +203,11 @@ export function timeWords(given: Heard[], db: Float32Array): Word[] {
 }
 
 /** The words as they are written: without the "ums", and with the commas, full stops and capitals that belong there then. */
-export function written(words: Array<Pick<Word, 'w' | 'um'>>): string {
+export function written(words: Array<Pick<Word, 'w' | 'um' | 'off'>>): string {
   const out: string[] = []
   let capital = false
   for (const x of words) {
-    if (x.um) {
+    if (!isWritten(x)) {
       const end = /[.?!…]+["”’)]*$/.exec(x.w)?.[0]
       const last = out.length - 1
       if (end && last >= 0 && !/[.?!…]["”’)]*$/.test(out[last])) out[last] = out[last].replace(/[,;:–-]*$/, '') + end
@@ -251,45 +256,43 @@ function alike(a: string, b: string): number {
 }
 
 /**
- * Which words (by number) the person took out of a line, and not only wrote another way: "peppers a lot" → "papyrus" loses "a lot", but "after noon" →
- * "afternoon" loses nothing. "Ums" aren't in the text to begin with, so they don't count.
+ * Words that were changed: which of the new ones each old one is now (null: it is gone). "peppers a lot" → "papyrus" loses "a lot", but "after noon" →
+ * "afternoon" loses nothing: then there is no telling them apart, and the answer is null.
  */
-export function takenOut(words: Word[], text: string): number[] {
-  const at = words.flatMap((w, i) => (w.um ? [] : [i]))
-  const old = at.map((i) => words[i].w)
-  const next = text.split(/\s+/).filter(Boolean)
-  const out: number[] = []
-  for (const { same, i, j } of compare(old, next)) {
-    const [before, after] = [old.slice(...i).map(bare), next.slice(...j).map(bare)]
-    if (same || after.length >= before.length || (after.length && alike(before.join(''), after.join('')) >= 0.6)) continue
-    // every word that is there now stands for the old one it is most like, in order; the others are gone
-    const [n, m] = [before.length, after.length]
-    const best = Array.from({ length: n + 1 }, () => Array.from({ length: m + 1 }, () => -Infinity))
-    for (let x = 0; x <= n; x++) best[x][m] = 0
-    for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--) best[x][y] = Math.max(best[x + 1][y], alike(before[x], after[y]) + best[x + 1][y + 1])
-    for (let x = 0, y = 0; x < n; x++) {
-      if (y < m && alike(before[x], after[y]) + best[x + 1][y + 1] >= best[x + 1][y]) y++
-      else out.push(at[i[0] + x])
-    }
-  }
-  return out
+function match(before: string[], after: string[]): Array<number | null> | null {
+  if (after.length && (after.length >= before.length || alike(before.join(''), after.join('')) >= 0.6)) return null
+  // every word that is there now stands for the old one it is most like, in order; the others are gone
+  const [n, m] = [before.length, after.length]
+  const best = Array.from({ length: n + 1 }, () => Array.from({ length: m + 1 }, () => -Infinity))
+  for (let x = 0; x <= n; x++) best[x][m] = 0
+  for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--) best[x][y] = Math.max(best[x + 1][y], alike(before[x], after[y]) + best[x + 1][y + 1])
+  let y = 0
+  return before.map((w, x) => (y < m && alike(w, after[y]) + best[x + 1][y + 1] >= best[x + 1][y] ? y++ : null))
 }
 
-/** The words after the person corrected how they are written: a word that is still there keeps its time, new ones share the time of what they replace. */
+/** Which words (by number) the person took out of a line, and not only wrote another way. "Ums" aren't in the text to begin with, so they don't count. */
+export function takenOut(words: Word[], text: string): number[] {
+  const now = respell(words, text)
+  return words.flatMap((w, i) => (isWritten(w) && now.some((x) => x.off && x.a === w.a && x.b === w.b && x.w === w.w) ? [i] : []))
+}
+
+/**
+ * The words after the person corrected how they are written: a word that is still there keeps its time, new ones share the time of what they replace, and
+ * what was taken out is still said (`off`), until it is cut from the sound as well.
+ */
 export function respell(words: Word[], text: string): Word[] {
   const next = text.split(/\s+/).filter(Boolean)
-  const old = words.filter((x) => !x.um)
+  const old = words.filter(isWritten)
   const out: Word[] = []
   for (const { same, i, j } of compare(old.map((x) => x.w), next)) {
-    const fresh = next.slice(...j)
-    if (same) {
-      out.push(...fresh.map((w, k) => ({ ...old[i[0] + k], w })))
+    const [was, fresh] = [old.slice(...i), next.slice(...j)]
+    const pairs = same ? was.map((_, k) => k) : was.length ? match(was.map((x) => bare(x.w)), fresh.map(bare)) : null
+    if (pairs) {
+      out.push(...was.map((x, k): Word => (pairs[k] === null ? { ...x, off: true } : { ...x, w: fresh[pairs[k]!] })))
       continue
     }
-    if (!fresh.length) continue
-    const some = i[1] > i[0]
-    const a = some ? old[i[0]].a : (out[out.length - 1]?.b ?? old[i[1]]?.a ?? 0)
-    const b = some ? old[i[1] - 1].b : Math.max(a, old[i[1]]?.a ?? a)
+    const a = was.length ? was[0].a : (out[out.length - 1]?.b ?? old[i[1]]?.a ?? 0)
+    const b = was.length ? was[was.length - 1].b : Math.max(a, old[i[1]]?.a ?? a)
     const total = fresh.reduce((s, w) => s + w.length, 0)
     let at = a
     for (const w of fresh) {
@@ -298,7 +301,7 @@ export function respell(words: Word[], text: string): Word[] {
       at = to
     }
   }
-  return [...out, ...words.filter((x) => x.um)].sort((x, y) => x.a - y.a || x.b - y.b)
+  return [...out, ...words.filter((x) => !isWritten(x))].sort((x, y) => x.a - y.a || x.b - y.b)
 }
 
 /** The pause that is left where words are cut out: never longer than it was, and at most this (seconds). */
