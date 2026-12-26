@@ -39,6 +39,13 @@ const editor: EditorApi = {
     ipcRenderer.on('ai:changed', listener)
     return () => ipcRenderer.removeListener('ai:changed', listener)
   },
+  cleanSound: (req) => ipcRenderer.invoke('editor:clean-sound', req),
+  cancelClean: () => ipcRenderer.invoke('editor:clean-cancel'),
+  onCleanProgress: (cb) => {
+    const listener = (_: unknown, percent: number): void => cb(percent)
+    ipcRenderer.on('editor:clean-progress', listener)
+    return () => ipcRenderer.removeListener('editor:clean-progress', listener)
+  },
   onTranscribeProgress: (cb) => {
     const listener = (_e: IpcRendererEvent, p: { phase: 'model' | 'audio' | 'speech'; percent: number }): void => cb(p)
     ipcRenderer.on('editor:transcribe-progress', listener)

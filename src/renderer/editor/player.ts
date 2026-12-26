@@ -1,6 +1,6 @@
 import {
   activeClips, cleanLook, envAt, clipEnd, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, isDrawn, isFloating, isFullBox, isNeutralLook, layerOf, lookMatrix,
-  overlayAlpha, soundAt, soundOn, pixelGrid, zoomState, trackById, type BlurOverlay, type Clip, type Sound, type Click, type Project
+  overlayAlpha, soundAt, soundMedia, soundOn, pixelGrid, zoomState, trackById, type BlurOverlay, type Clip, type Sound, type Click, type Project
 } from '../../shared/project.ts'
 import { clickAt, clipClicks } from '../../shared/auto-zoom.ts'
 import { drawCard, drawOverlay, drawRing, frameFor, ringSide } from './draw.ts'
@@ -123,9 +123,19 @@ export class Player {
     return false
   }
 
+  private plain: { of: Project; is: Project } | null = null
+
+  /** The project as it is to be heard: now and then without the noise taken out, to compare. */
+  private heard(): Project {
+    const p = this.store.project
+    if (!this.store.bare || !p.clean) return p
+    if (this.plain?.of !== p) this.plain = { of: p, is: { ...p, clean: undefined } }
+    return this.plain!.is
+  }
+
   /** How far the voice that is heard is ahead of the clock (negative: behind; it takes a moment to start). The clock goes along with it. */
   private voiceOff(): number {
-    const p = this.store.project
+    const p = this.heard()
     const t = this.store.playhead
     const off = (el: HTMLMediaElement | undefined, place: Place): number | null => {
       if (!el || el.paused || el.seeking || el.ended || el.readyState < 3) return null
@@ -222,7 +232,7 @@ export class Player {
 
   private sync(): void {
     const s = this.store
-    const p = s.project
+    const p = this.heard()
     const t = s.playhead
     const ids = new Set(p.clips.map((c) => c.id))
     for (const id of [...this.nodes.keys()]) if (!ids.has(id)) this.dropNode(id)
@@ -380,7 +390,7 @@ export class Player {
 
   private syncSounds(t: number): void {
     const s = this.store
-    const p = s.project
+    const p = this.heard()
     const parts = clipVoiceParts(p)
     const trackVoice = parts.some((v) => t >= v.start && t < v.start + v.length)
     const ownVoice = activeClips(p, t).some((c) => clipPlaysOwnSound(p, c) && c.volume > 0)
@@ -388,7 +398,7 @@ export class Player {
     // the computer sound / microphone of the recording, played from their own files like any other sound
     const virtual: Sound[] = parts.map((v, i) => ({
       id: voiceId(i, v.media), track: '', origin: 'split', media: v.media, name: '', duration: 1e9, offset: v.from, start: v.start, length: v.length, speed: v.speed,
-      volume: v.volume, fadeIn: 0, fadeOut: 0, loop: false, duck: false, volEnv: v.env
+      volume: v.volume, fadeIn: v.fadeIn ?? 0, fadeOut: v.fadeOut ?? 0, loop: false, duck: false, volEnv: v.env
     }))
     const list: Sound[] = [...p.sounds, ...virtual]
     const ids = new Set(list.map((x) => x.id))
@@ -400,7 +410,7 @@ export class Player {
       }
     }
     for (const m of list) {
-      const info = s.media.get(m.media)
+      const info = s.media.get(m.track ? soundMedia(p, m.media) : m.media)
       let a = this.sounds.get(m.id)
       const rel = t - m.start
       const len = Math.max(0.1, m.length)

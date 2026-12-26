@@ -1,6 +1,6 @@
 import {
   activeClips, addAudioTrack, addCameraClip, addClip, addSound, addVideoTrack, clipEnd, deleteClip, detachSound, duplicateClip, duplicateSound, freezeFrame, insertClipPushing, newId, patchTrack,
-  isFloating, removeTrack, setClipSpeed, setSoundSpeed, splitAt, splitSound, trackById, type Clip, type Overlay, type Sound, type Track
+  isFloating, removeTrack, setClipSpeed, setSoundSpeed, splitAt, splitSound, trackById, type CleanSound, type Clip, type Overlay, type Sound, type Track
 } from '../../shared/project.ts'
 import { BACKDROPS, cleanBackdrop, NEW_BACKDROP, type Backdrop } from '../../shared/backdrop.ts'
 import { withKeys, withoutKeys } from '../../shared/key-labels.ts'
@@ -13,6 +13,7 @@ import type { Store } from './store.ts'
 
 const api = window.editor
 
+const CLEAN_KEY = 'screen-snap-clean-sound'
 const BACKDROP_KEY = 'screen-snap-backdrop'
 /** The background for every new recording, or null (remembered on this computer). */
 export function usualBackdrop(): Backdrop | null {
@@ -300,6 +301,53 @@ export class Actions {
     } else if (r.error !== 'Stopped.') this.onNote(r.error)
     await this.refreshSpeech()
     this.store.emit('media')
+  }
+
+  /** The sound the noise is being taken out of right now, and how far that is. */
+  cleaning: { media: string; percent: number } | null = null
+  onCleaning: () => void = () => undefined
+  /** How it was done the last time (remembered on this computer). */
+  cleanHow: CleanSound = ((): CleanSound => {
+    try {
+      const j = JSON.parse(localStorage.getItem(CLEAN_KEY) ?? '{}') as Partial<CleanSound>
+      return { level: j.level === 'strong' ? 'strong' : 'normal', others: j.others !== false }
+    } catch {
+      return { level: 'normal', others: true }
+    }
+  })()
+
+  /** Takes the noise out from behind the voice in these sounds, or (null) puts everything back as it was recorded. */
+  async setClean(media: string[], how: CleanSound | null): Promise<void> {
+    const s = this.store
+    if (this.cleaning) return
+    s.bare = false
+    if (!how) return s.edit((p) => ({ ...p, clean: Object.fromEntries(Object.entries(p.clean ?? {}).filter(([m]) => !media.includes(m))) }))
+    this.cleanHow = how
+    localStorage.setItem(CLEAN_KEY, JSON.stringify(how))
+    for (const m of media) {
+      this.cleaning = { media: m, percent: 0 }
+      s.emit('media')
+      const off = api.onCleanProgress((percent) => {
+        if (this.cleaning) this.cleaning.percent = percent
+        this.onCleaning()
+      })
+      // (where words are said is never closed off)
+      const words = (s.project.transcripts?.[m]?.segments ?? []).flatMap((x) => (x.words ?? []).map((w): [number, number] => [w.a, w.b]))
+      const r = await api.cleanSound({ media: m, how, words })
+      off()
+      this.cleaning = null
+      if (!r.ok) {
+        if (r.error !== 'Stopped.') this.onNote(r.error)
+        return s.emit('media')
+      }
+      s.media.set(r.info.id, r.info)
+      s.edit((p) => ({ ...p, clean: { ...p.clean, [m]: how } }))
+    }
+    this.onNote('The background noise is taken out. Your recording itself has not changed: switch it off and the sound is as it was.')
+  }
+
+  stopCleaning(): void {
+    void api.cancelClean()
   }
 
   cancelTranscribe(): void {

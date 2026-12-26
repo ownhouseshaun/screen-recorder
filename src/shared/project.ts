@@ -490,6 +490,8 @@ export interface Project {
   crop: Rect | null
   /** The words of each sound file that has been transcribed (see shared/transcript.ts). */
   transcripts?: Record<string, Transcript>
+  /** The sound files the noise was taken out of, and how (only there once the cleaned copy is made). */
+  clean?: Record<string, CleanSound>
   /** Where the person clicked while recording, and the ring shown at each click (see shared/auto-zoom.ts). */
   clicks?: { at: Click[]; ring: boolean; color: string }
   /** The shortcuts that were pressed while recording. */
@@ -1043,6 +1045,45 @@ export function setSoundSpeed(p: Project, id: string, speed: number): Project | 
   return { ...p, clips, sounds }
 }
 
+// ---------- the noise behind a voice ----------
+
+/** How the noise behind a voice is taken out. The sound itself stays as it is: a cleaned copy of it is played instead. */
+export interface CleanSound {
+  level: 'normal' | 'strong'
+  /** Soft voices further away (a TV) are noise too. */
+  others: boolean
+}
+
+/** What the cleaned copy of a sound file is called. */
+export const cleanId = (media: string, how: CleanSound): string => `clean-${media}-${how.level}${how.others ? '-others' : ''}`
+
+/** The sound file to play for a sound file: its cleaned copy, when the noise was taken out. */
+export const soundMedia = (p: Project, media: string): string => (p.clean?.[media] ? cleanId(media, p.clean[media]) : media)
+
+/** The files that are played instead of a piece's own sound because the noise was taken out of it, or null. The computer's sound never changes. */
+function cleaned(p: Project, c: Clip): string[] | null {
+  if (!p.clean || c.kind === 'image') return null
+  const t = clipTrack(p, c)
+  if (t.mode === 'none') return null
+  const media = t.media ?? (c.kind !== 'recording' ? c.media : p.recTracks.pc && p.recTracks.mic ? RECORDING_MIC : 'recording')
+  if (!p.clean[media]) return null
+  return t.mode === 'own' && media === RECORDING_MIC ? [RECORDING_PC, soundMedia(p, media)] : [soundMedia(p, media)]
+}
+
+/** The sound files of the video that can have the person's voice in them, for taking the noise out: not the computer's sound, and not music. */
+export function voiceMedia(p: Project): string[] {
+  const out = new Set<string>()
+  for (const c of p.clips) {
+    const t = clipTrack(p, c)
+    if (c.kind === 'image' || !c.hasAudio || t.mode === 'none' || t.media === RECORDING_PC) continue
+    if (c.kind !== 'recording') out.add(c.media)
+    else if (p.recTracks.pc && p.recTracks.mic) out.add(RECORDING_MIC)
+    else if (c.audioSource !== 'pc') out.add('recording')
+  }
+  for (const s of p.sounds) if (s.origin === 'split' && s.media !== RECORDING_PC) out.add(s.media)
+  return [...out]
+}
+
 // ---------- the recording's own sounds ----------
 
 export const RECORDING_PC = 'recording-pc'
@@ -1075,6 +1116,9 @@ export interface VoicePart {
   speed: number
   /** Its level over time, from where it starts on the timeline. */
   env?: EnvPoint[]
+  /** Fading in and out with the picture (seconds). */
+  fadeIn?: number
+  fadeOut?: number
 }
 
 /** Does this piece's sound count at all (its track is neither muted nor hidden)? */
@@ -1088,7 +1132,12 @@ export function clipVoiceParts(p: Project): VoicePart[] {
   const out: VoicePart[] = []
   for (const c of p.clips) {
     const t = clipTrack(p, c)
-    if (t.mode === 'media' && t.media && c.hasAudio && soundOn(p, c.track)) {
+    const instead = c.hasAudio && soundOn(p, c.track) ? cleaned(p, c) : null
+    if (instead) {
+      const most = clipLength(c) / 2
+      const fades = { fadeIn: Math.min(c.fadeIn.dur, most), fadeOut: Math.min(c.fadeOut.dur, most) }
+      for (const media of instead) out.push({ media, from: c.in, start: c.start, length: clipLength(c), volume: c.volume, speed: c.speed, env: c.volEnv, ...fades })
+    } else if (t.mode === 'media' && t.media && c.hasAudio && soundOn(p, c.track)) {
       out.push({ media: t.media, from: c.in, start: c.start, length: clipLength(c), volume: c.volume, speed: c.speed, env: c.volEnv })
     }
   }
@@ -1096,7 +1145,7 @@ export function clipVoiceParts(p: Project): VoicePart[] {
 }
 
 /** Does the piece play the sound of its own file? */
-export const clipPlaysOwnSound = (p: Project, c: Clip): boolean => c.kind !== 'image' && c.hasAudio && clipTrack(p, c).mode === 'own' && soundOn(p, c.track)
+export const clipPlaysOwnSound = (p: Project, c: Clip): boolean => c.kind !== 'image' && c.hasAudio && clipTrack(p, c).mode === 'own' && soundOn(p, c.track) && !cleaned(p, c)
 
 /**
  * Takes the sound off a piece and makes it a sound of its own, on an audio track right under where it was. The piece goes
@@ -1128,7 +1177,7 @@ export function tidy(p: Project): Project {
 
 /** Is there anything beyond the untouched recording? Decides between moving the file as-is and re-encoding. */
 export function isPlain(p: Project, recordingDuration: number): boolean {
-  if (p.overlays.length || p.sounds.length || p.crop || p.speed !== 1 || p.backdrop) return false
+  if (p.overlays.length || p.sounds.length || p.crop || p.speed !== 1 || p.backdrop || p.clips.some((c) => cleaned(p, c))) return false
   if (p.clicks?.ring && p.clicks.at.some((k) => !k.up)) return false
   if (p.clips.length !== 1) return false
   const c = p.clips[0]
