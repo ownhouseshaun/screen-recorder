@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cutOf, heardWords, isUm, loudness, respell, takenOut, timeWords, written, type Word } from '../src/shared/words.ts'
-import { busiest, languageHeard, languageName, parseWhisper, pickLanguage } from '../src/shared/whisper.ts'
+import { busiest, byLoudness, languageHeard, languageName, parseWhisper, pickLanguage } from '../src/shared/whisper.ts'
 
 const bytes = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s))
 const W = (list: Array<[string, number, number]>): Word[] => list.map(([w, a, b]) => ({ w, a, b, ...(isUm(w) ? { um: true as const } : {}) }))
@@ -76,14 +76,14 @@ test('a corrected line keeps the time of every word that is still there', () => 
   assert.equal(written(respell(w, '')), '')
 })
 
-test('what the engine wrote is read with its words, and which language it heard', () => {
+test('what the engine wrote is read with its words, and which language it heard', async () => {
   const j = JSON.stringify({ result: { language: 'en' }, transcription: [
     { offsets: { from: 0, to: 2000 }, text: ' Uh, hello.', tokens: [{ text: '[_BEG_]', t_dtw: -1 }, { text: ' Uh', t_dtw: 60 }, { text: ',', t_dtw: 70 }, { text: ' hello', t_dtw: 150 }, { text: '.', t_dtw: 160 }] },
     { offsets: { from: 2000, to: 4000 }, text: ' [BLANK_AUDIO]', tokens: [{ text: ' [BLANK_AUDIO]', t_dtw: 300 }] }
   ] })
-  const r = parseWhisper(j, new Int16Array(16000 * 4))
+  const r = await parseWhisper(j, byLoudness(new Int16Array(16000 * 4)))
   assert.deepEqual(r.segments.map((s) => [s.text, s.words?.map((w) => [w.w, !!w.um])]), [['Hello.', [['Uh,', true], ['hello.', false]]]])
-  assert.equal(parseWhisper(j).segments[0].words, undefined)
+  assert.equal((await parseWhisper(j)).segments[0].words, undefined)
   assert.deepEqual(languageHeard('x\nwhisper_full_with_state: auto-detected language: af (p = 0.834512)\n'), { language: 'af', sure: 0.834512 })
   assert.equal(languageHeard('nothing'), null)
 })

@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
@@ -6,7 +7,8 @@ import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app, net } from 'electron'
 import { runFfmpeg } from './ffmpeg.ts'
-import { busiest, explainExit, languageHeard, parseWhisper, pickLanguage, UM_HINT, type TranscribeResult } from '../shared/whisper.ts'
+import { Sayings } from '../shared/sounds/say.ts'
+import { busiest, byLoudness, bySounds, explainExit, languageHeard, parseWhisper, pickLanguage, UM_HINT, type TranscribeResult } from '../shared/whisper.ts'
 
 /**
  * Speech to text, on this computer: the words never leave it. The engine is whisper.cpp (a small command-line program built by the
@@ -36,6 +38,8 @@ export interface TranscribeStatus {
   engine: boolean
   /** The model is on this computer. */
   model: boolean
+  /** It isn't, but the one of an earlier version is: this person has used it before, and wonders where it went. */
+  former: boolean
   modelBytes: number
   /** What the model is called, for the panel. */
   modelName: string
@@ -60,6 +64,16 @@ export function whisperPath(): string {
 export const modelDir = (): string => join(app.getPath('userData'), 'models')
 export const modelPath = (): string => join(modelDir(), MODEL.file)
 
+/** How English words are said, for finding exactly where they begin and end. Null when the list can't be read (then it goes by the engine's moments). */
+let said: Sayings | null = null
+function sayings(): Sayings | null {
+  try {
+    return (said ??= new Sayings(gunzipSync(readFileSync(join(app.getAppPath(), 'resources', 'words-en.gz'))).toString('latin1')))
+  } catch {
+    return null
+  }
+}
+
 export class Transcriber {
   private child: ChildProcess | null = null
   private abort: AbortController | null = null
@@ -68,7 +82,7 @@ export class Transcriber {
   private stopped = false
 
   status(): TranscribeStatus {
-    return { engine: existsSync(whisperPath()), model: this.hasModel(), modelBytes: MODEL.bytes, modelName: 'Small · many languages' }
+    return { engine: existsSync(whisperPath()), model: this.hasModel(), former: !this.hasModel() && FORMER.some((f) => existsSync(join(modelDir(), f))), modelBytes: MODEL.bytes, modelName: 'Small · many languages' }
   }
 
   private hasModel(): boolean {
@@ -98,7 +112,9 @@ export class Transcriber {
     const part = `${modelPath()}.part`
     rmSync(part, { force: true })
     const abort = (this.abort = new AbortController())
-    const res = await net.fetch(url, { signal: abort.signal })
+    const res = await net.fetch(url, { signal: abort.signal }).catch((err: Error) => {
+      throw new Error(abort.signal.aborted ? 'Stopped.' : `The speech model couldn’t be downloaded. Check the internet connection and try again. (${err.message})`)
+    })
     if (!res.ok || !res.body) throw new Error(`The speech model couldn’t be downloaded (${res.status}). Check the internet connection and try again.`)
     const total = Number(res.headers.get('content-length')) || MODEL.bytes
     const out = createWriteStream(part)
@@ -125,7 +141,7 @@ export class Transcriber {
       out.destroy()
       rmSync(part, { force: true })
       if (abort.signal.aborted) throw new Error('Stopped.')
-      throw new Error(`The speech model couldn’t be downloaded: ${(err as Error).message}`)
+      throw new Error(`The speech model couldn’t be downloaded completely. Check the internet connection and try again. (${(err as Error).message})`)
     }
     if (url === MODEL.url && (got !== MODEL.bytes || hash.digest('hex') !== MODEL.sha256)) {
       rmSync(part, { force: true })
@@ -171,7 +187,11 @@ export class Transcriber {
       const json = `${prefix}.json`
       if (!existsSync(json)) throw new Error('The speech engine finished without writing anything.')
       progress({ phase: 'speech', percent: 100 })
-      return { ...parseWhisper(readFileSync(json, 'latin1'), sound), by: MODEL.id }
+      if (this.stopped) throw new Error('Stopped.')
+      const words = lang === 'en' ? sayings() : null
+      // (the app goes on in between: this takes a few seconds for a long recording)
+      const time = words ? bySounds(sound, words, () => new Promise((r) => setImmediate(r))) : byLoudness(sound)
+      return { ...(await parseWhisper(readFileSync(json, 'latin1'), time)), by: MODEL.id }
     } finally {
       this.busy = false
       this.child = null

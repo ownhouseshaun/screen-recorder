@@ -72,6 +72,15 @@ function foldChoices(): Record<string, boolean> {
   }
 }
 
+/** Opens a section the person has folded away, because there is something new in it. */
+export function openFold(id: string): void {
+  try {
+    localStorage.setItem(FOLD_KEY, JSON.stringify({ ...foldChoices(), [id]: true }))
+  } catch {
+    // (nothing is remembered then, and it is open anyway)
+  }
+}
+
 /**
  * A section of the settings panel that folds away to save room (the panel stays short on a small screen). A title line with the
  * current choice on its right opens and closes it; the choice is remembered, so it stays the way the person left it.

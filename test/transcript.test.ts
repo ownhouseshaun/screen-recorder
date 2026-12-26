@@ -124,7 +124,7 @@ test('captions go on the picture as comments, replace earlier captions, and leav
 
 import { explainExit, parseWhisper } from '../src/shared/whisper.ts'
 
-test('the speech program\'s JSON becomes segments (times in milliseconds), without sound tags or empty lines', () => {
+test('the speech program\'s JSON becomes segments (times in milliseconds), without sound tags or empty lines', async () => {
   const json = JSON.stringify({
     systeminfo: 'x', model: { type: 'base' }, params: { language: 'auto' }, result: { language: 'en' },
     transcription: [
@@ -135,12 +135,12 @@ test('the speech program\'s JSON becomes segments (times in milliseconds), witho
       { timestamps: { from: '00:00:06,000', to: '00:00:11,000' }, offsets: { from: 6000, to: 11000 }, text: ' ask what you can do\nfor your country.' }
     ]
   })
-  const r = parseWhisper(json)
+  const r = await parseWhisper(json)
   assert.equal(r.language, 'en')
   assert.deepEqual(r.segments.map((s) => [s.start, s.end, s.text]), [[0, 3.48, 'And so, my fellow Americans:'], [6, 11, 'ask what you can do for your country.']])
   assert.equal(new Set(r.segments.map((s) => s.id)).size, 2)
-  assert.deepEqual(parseWhisper('{}').segments, [])
-  assert.throws(() => parseWhisper('not json'))
+  assert.deepEqual((await parseWhisper('{}')).segments, [])
+  await assert.rejects(parseWhisper('not json'))
 })
 
 test('a failed run is explained in plain words', () => {

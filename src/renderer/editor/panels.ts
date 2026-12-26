@@ -319,7 +319,14 @@ export class Panels {
     const label = this.els.drawer.querySelector<HTMLElement>('#tr-job-label')
     if (!j || !bar || !label) return
     bar.style.width = `${j.percent}%`
-    label.textContent = j.phase === 'model' ? `Downloading the speech model… ${j.percent}%` : j.phase === 'audio' ? 'Getting the sound ready…' : `Listening… ${j.percent}%`
+    label.textContent = this.jobText()
+  }
+
+  private jobText(): string {
+    const j = this.actions.job
+    if (!j) return ''
+    const mb = Math.round((this.actions.speech?.modelBytes ?? 190e6) / 1e6)
+    return j.phase === 'model' ? `Downloading the speech model (${mb} MB, only this once)… ${j.percent}%` : j.phase === 'audio' ? 'Getting the sound ready…' : `Listening… ${j.percent}%`
   }
 
   /** The line being spoken at the playhead is marked, and kept in view while playing. */
@@ -345,16 +352,18 @@ export class Panels {
     const job = a.job
     const lines = spokenLines(p)
     const mb = sp ? Math.round(sp.modelBytes / 1e6) : 190
-    const progress = (id: string): HTMLElement =>
-      h('div', { class: 'tr-job', id }, h('div', { class: 'tr-job-row' }, h('span', { id: 'tr-job-label', text: 'Starting…' }), button('Stop', () => a.cancelTranscribe(), 'ghost small', { id: 'tr-stop' })), h('div', { class: 'tr-progress', id: 'tr-bar' }, h('i', { style: `width:${job?.percent ?? 0}%` })))
+    // what is being done right now: always in sight, whatever is folded away
+    const working = !job ? [] : [
+      h('div', { class: 'tr-job', id: 'tr-job' },
+        h('div', { class: 'tr-job-row' }, h('span', { id: 'tr-job-label', text: this.jobText() }), button('Stop', () => a.cancelTranscribe(), 'ghost small', { id: 'tr-stop' })),
+        h('div', { class: 'tr-progress', id: 'tr-bar' }, h('i', { style: `width:${job.percent}%` })))
+    ]
 
     // the speech model: one download, then kept on this computer
-    const modelSummary = !sp ? 'Checking…' : !sp.engine ? 'Not in this build' : sp.model ? 'Ready' : 'Not downloaded'
-    const model = foldSection('tr-model', 'Speech model', modelSummary, !sp?.model,
-      h('p', { class: 'tip', text: !sp ? 'Checking…' : !sp.engine ? 'This copy of Screen Snap doesn’t include speech recognition.' : sp.model
-        ? `${sp.modelName}, ${mb} MB. It is on this computer, so transcribing works without the internet.`
-        : `${sp.modelName}, ${mb} MB. It is downloaded once, the first time you transcribe, then kept on this computer.` }),
-      ...(job && job.phase === 'model' ? [progress('tr-model-job')] : []))
+    const about = !sp ? 'Checking…' : !sp.engine ? 'This copy of Screen Snap doesn’t include speech recognition.'
+      : sp.model ? `${sp.modelName}, ${mb} MB. It is on this computer, so transcribing works without the internet.`
+        : sp.former ? `Screen Snap now has a better speech model: it also hears the “ums”, and knows exactly when each word is said. It downloads by itself when you press Transcribe: ${mb} MB, only this once. After that it works without the internet, as before.`
+          : `When you press Transcribe, the speech model downloads by itself: ${mb} MB, only this once. After that it works without the internet.`
 
     // what has sound, and a button for each
     const sources = audibleMedia(p)
@@ -363,19 +372,26 @@ export class Panels {
       const info = s.media.get(media)
       const running = job?.media === media
       return h('div', { class: 'src', id: `tr-src-${media}`, 'data-media': media },
-        h('div', { class: 'n' }, h('b', { text: this.speechName(media) }), h('span', { text: `${info?.duration ? `${clock(info.duration)} · ` : ''}${have(media) ? `${p.transcripts![media].segments.length} lines ✓${languageName(p.transcripts![media].language) ? ` · ${languageName(p.transcripts![media].language)}` : ''}` : 'not transcribed'}` })),
+        h('div', { class: 'n' }, h('b', { text: this.speechName(media) }), h('span', { text: `${info?.duration ? `${clock(info.duration)} · ` : ''}${have(media) ? `${p.transcripts![media].segments.length} lines ✓${languageName(p.transcripts![media].language) ? ` · ${languageName(p.transcripts![media].language)}` : ''}` : 'not transcribed yet'}` })),
         ...(have(media) && !running ? [button('✕', () => a.removeTranscript(media), 'ghost small', { title: 'Delete this transcript', 'aria-label': `Delete the transcript of ${this.speechName(media)}`, 'data-act': 'delete' })] : []),
         button(running ? 'Working…' : have(media) ? 'Redo' : 'Transcribe', () => void a.transcribe(media), have(media) ? 'ghost small' : 'primary small', { 'data-act': 'transcribe', disabled: !!job || (sp ? !sp.engine : true) }))
     })
     const lang = select(LANGUAGES, a.transcribeLanguage, (v) => { a.transcribeLanguage = v }, 'tr-language')
-    const sourcesFold = foldSection('tr-sources', 'What to transcribe', `${sources.length} with sound`, !lines.length || !!job,
-      ...(rows.length ? rows : [h('p', { class: 'tip', text: 'Nothing in the video has sound yet.' })]),
-      h('div', { class: 'tr-lang' }, h('span', { class: 'muted', text: 'Language' }), lang),
-      ...(job && job.phase !== 'model' ? [progress('tr-job')] : []))
+    const what = [
+      ...(rows.length ? rows : [h('p', { class: 'tip', text: 'This video has no sound, so there are no words to write down. Record with the microphone or the computer sound on, or add a sound under Audio.' })]),
+      h('div', { class: 'tr-lang' }, h('span', { class: 'muted', text: 'Language' }), lang)
+    ]
 
     // the words, as they fall in the finished video
-    this.words ??= new WordList(s, (text) => a.onNote(text))
+    this.words ??= new WordList(s, (text) => a.onNote(text), (media) => void a.transcribe(media))
     const wordsShown = this.words.render(() => this.renderDrawer())
+    const head = [drawerHead('Transcript', this.store), h('p', { class: 'tip', text: 'Turns the words in your video into text, on this computer. Nothing is uploaded.' }), ...working]
+    // Nothing written down yet: just the button to do it. (Nothing to fold here: what was folded away with the last video would hide the one thing to press.)
+    if (!lines.length) {
+      return [...head, h('div', { class: 'psec', id: 'tr-sources-section' }, h('h3', { text: 'What to transcribe' }), ...what, ...(sp && !sp.model && !job ? [h('p', { class: 'tip', id: 'tr-model-note', text: about })] : []))]
+    }
+    const model = foldSection('tr-model', 'Speech model', !sp ? 'Checking…' : !sp.engine ? 'Not in this build' : sp.model ? 'Ready' : 'Downloads by itself', false, h('p', { class: 'tip', id: 'tr-model-note', text: about }))
+    const sourcesFold = foldSection('tr-sources', 'What to transcribe', `${sources.length} with sound`, false, ...what)
     const caps = hasCaptions(p)
     const save = select([['', 'Save as…'], ['txt', 'Text (.txt)'], ['srt', 'Subtitles (.srt)'], ['vtt', 'Subtitles (.vtt)']], '', (v) => {
       if (v) void a.saveTranscript(v as 'txt' | 'srt' | 'vtt')
@@ -389,7 +405,7 @@ export class Panels {
         save))
     save.disabled = !lines.length
     requestAnimationFrame(() => this.markLine())
-    return [drawerHead('Transcript', this.store), h('p', { class: 'tip', text: 'Turns the words in your video into text, on this computer. Nothing is uploaded.' }), model.root, sourcesFold.root, linesFold.root]
+    return [...head, model.root, sourcesFold.root, linesFold.root]
   }
 
   private cropControls(): HTMLElement {

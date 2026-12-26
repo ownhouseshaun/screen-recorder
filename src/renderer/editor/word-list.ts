@@ -32,7 +32,8 @@ export class WordList {
 
   constructor(
     private readonly store: Store,
-    private readonly note: (text: string) => void
+    private readonly note: (text: string) => void,
+    private readonly again: (media: string) => void
   ) {
     window.addEventListener('pointerup', () => {
       if (this.dragging) this.dragging = false
@@ -248,7 +249,7 @@ export class WordList {
     this.rows.clear()
     this.flat = []
     this.from = this.to = -1
-    if (!this.lines.length) return [h('p', { class: 'tip', text: 'Nothing yet: press Transcribe on a sound above and the words appear here.' })]
+    if (!this.lines.length) return []
     const timed = this.lines.some((l) => l.words)
     const cutting = timed && this.mode === 'cut'
     const list = h('div', { class: `tr-lines${cutting ? ' cutting' : ''}`, id: 'tr-lines', tabindex: 0 })
@@ -273,12 +274,18 @@ export class WordList {
     const out: HTMLElement[] = []
     if (timed) {
       out.push(h('div', { class: 'segs' }, tab('cut', 'Cut words', 'Mark words and delete them'), tab('correct', 'Fix spelling', 'Change how the words are written')))
-      if (cutting && this.media().some((m) => !p.transcripts?.[m]?.by)) out.push(h('p', { class: 'tip warn', id: 'tr-redo', text: 'This transcript was made by an earlier version, which often had the words at the wrong moment. Press Redo above before you cut.' }))
+      const old = cutting ? this.media().find((m) => !p.transcripts?.[m]?.by) : undefined
+      if (old) out.push(...this.outdated('tr-redo', 'This transcript was made by an earlier version, which often had the words at the wrong moment: cuts can then be off.', old))
       if (cutting) out.push(this.tidying())
-    } else out.push(h('p', { class: 'tip', id: 'tr-old', text: 'This transcript was made before words could be cut. Press Redo above to cut the video by its words.' }))
+    } else out.push(...this.outdated('tr-old', 'This transcript was made before words could be cut.', this.lines[0].media))
     out.push(list, this.bar)
     out.push(h('p', { class: 'tip', text: cutting ? 'Click a word, or drag over several, and press Delete. You are asked whether they go from the audio too.' : timed ? 'Click the words to change how they are written (Enter to keep, Esc to undo). When you delete a word, you are asked whether it goes from the audio too.' : 'Click a time to jump there. Click the words to correct them (Enter to keep, Esc to undo).' }))
     return out
+  }
+
+  /** A transcript that has to be made again first, with the button to do it. */
+  private outdated(id: string, why: string, media: string): HTMLElement[] {
+    return [h('p', { class: 'tip warn', id, text: why }), button('Transcribe it again', () => this.again(media), 'primary small', { id: `${id}-now` })]
   }
 
   /** The two buttons for the whole video. */

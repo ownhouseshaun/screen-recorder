@@ -1,6 +1,9 @@
 import { newId } from './project.ts'
 import type { Segment } from './transcript.ts'
-import { heardWords, loudness, timeWords, written, type Heard, type Token } from './words.ts'
+import { hearSounds } from './sounds/hear.ts'
+import { layWords } from './sounds/lay.ts'
+import type { Sayings } from './sounds/say.ts'
+import { heardWords, isUm, loudness, timeWords, written, type Heard, type Token, type Word } from './words.ts'
 
 export interface TranscribeResult {
   language: string
@@ -66,11 +69,14 @@ interface Said {
 /** The file read as bytes (each a character): a letter can be cut in two between the engine's pieces. */
 const letters = (s: string): string => (/[^\u0000-\u00ff]/.test(s) ? s : new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0))))
 
+/** Where the words begin and end in the sound, from the moments the engine gives. */
+type Timer = (words: Heard[]) => Word[] | Promise<Word[]>
+
 /**
  * Reads what the speech program wrote (`-oj`, `-ojf`; the file's bytes as characters, "latin1"): the segments with their times, the language it heard,
- * and with the sound itself (`pcm`, 16 000 samples a second) where every word begins and ends.
+ * and with `time` where every word begins and ends.
  */
-export function parseWhisper(text: string, pcm?: Int16Array): TranscribeResult {
+export async function parseWhisper(text: string, time?: Timer): Promise<TranscribeResult> {
   const j = JSON.parse(text) as { result?: { language?: string }; transcription?: Said[] }
   const segments: Segment[] = []
   const heard: Heard[][] = []
@@ -88,8 +94,8 @@ export function parseWhisper(text: string, pcm?: Int16Array): TranscribeResult {
       }))
     )
   }
-  if (pcm && heard.some((h) => h.length)) {
-    const timed = timeWords(heard.flat(), loudness(pcm))
+  if (time && heard.some((h) => h.length)) {
+    const timed = await time(heard.flat())
     segments.forEach((s, i) => {
       const words = timed.splice(0, heard[i].length)
       if (!words.length) return
@@ -101,6 +107,13 @@ export function parseWhisper(text: string, pcm?: Int16Array): TranscribeResult {
   }
   return { language: String(j.result?.language ?? ''), segments }
 }
+
+/** By the moments of the engine and how loud it is: for every language. `pcm`: 16 000 samples a second. */
+export const byLoudness = (pcm: Int16Array): Timer => (words) => timeWords(words, loudness(pcm))
+
+/** With the words laid over the speech sounds that are heard: far more exact, for English (the sayings are needed). */
+export const bySounds = (pcm: Int16Array, sayings: Sayings, pause?: () => Promise<void>): Timer => async (words) =>
+  timeWords(words, loudness(pcm), layWords(words, isUm, sayings, await hearSounds(pcm, pause)))
 
 /** What an exit code of the speech program means to the person. */
 export function explainExit(code: number | null, signal: string | null, tail: string): string {

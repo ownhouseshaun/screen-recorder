@@ -8,6 +8,7 @@ import { autoCount, remakeAutoZooms, removeAutoZooms, ZOOM_LEVELS, type ZoomLeve
 import { dropTranscript, putTranscript, setSegmentText, toSrt, toText, toVtt, transcriptLines, withCaptions, withoutCaptions } from '../../shared/transcript.ts'
 import type { MediaInfo } from '../../shared/types.ts'
 import { CARD_STYLES, newCardClip, newClipFrom, newOverlay, newPipClip, type NewKind } from './defaults.ts'
+import { openFold } from './dom.ts'
 import type { Store } from './store.ts'
 
 const api = window.editor
@@ -266,7 +267,7 @@ export class Actions {
   /** The language to listen for ('auto' = work it out). */
   transcribeLanguage = 'auto'
   /** What this build can do (the speech engine, the model); filled in when the Transcript tool is opened. */
-  speech: { engine: boolean; model: boolean; modelBytes: number; modelName: string } | null = null
+  speech: { engine: boolean; model: boolean; former: boolean; modelBytes: number; modelName: string } | null = null
   /** The sound being listened to right now. */
   job: { media: string; phase: 'model' | 'audio' | 'speech'; percent: number } | null = null
   /** Called with every step of progress, so the bar can move without redrawing the panel. */
@@ -294,6 +295,7 @@ export class Actions {
     this.job = null
     if (r.ok) {
       if (!r.segments.length) this.onNote('No speech was found in that sound.')
+      openFold('tr-lines')
       this.store.edit((p) => putTranscript(p, { media, language: r.language, made: Date.now(), by: r.by, segments: r.segments }))
     } else if (r.error !== 'Stopped.') this.onNote(r.error)
     await this.refreshSpeech()

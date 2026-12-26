@@ -88,17 +88,74 @@ const NEAR = 0.6
 /** How far round the estimate the quietest moment is looked for (seconds). */
 const ROUND = 0.03
 
+/** How loud speech is, for every five seconds (dB). */
+const speechLevel = (db: Float32Array): number[] => {
+  const out: number[] = []
+  for (let i = 0; i < db.length; i += 500) out.push([...db.slice(Math.max(0, i - 500), i + 1000)].sort((x, y) => x - y).at(-1 - Math.floor(Math.min(1500, db.length) * 0.05)) ?? 0)
+  return out
+}
+
+/** In what was taken for silence, sound that is this much louder than the silence is not silence (dB). */
+const ABOVE = 6
+/** Sound right after a word belongs to it for as long as this (hundredths of a second), and right before one for as long as that; to an "um" all of it. */
+const AFTER = 12
+const AHEAD = 12
+
+/**
+ * The last touch for words that were laid over the sounds: sound that goes on right after a word (the end of a long "ummm", the breath of a "k"), or comes
+ * right before one (a soft "b"), is part of the word and not of the silence next to it. Then all in order, and none without any length.
+ */
+function settle(out: Word[], db: Float32Array): Word[] {
+  const loud = speechLevel(db)
+  const f = (t: number): number => Math.max(0, Math.min(db.length, Math.round(t * 100)))
+  for (let i = -1; i < out.length; i++) {
+    const [lo, hi] = [i < 0 ? 0 : f(out[i].b), i + 1 < out.length ? f(out[i + 1].a) : db.length]
+    if (hi - lo < 4) continue
+    // (how loud the silence is there: of the second next to the word, as a long one can have anything in it)
+    const level = (a: number, b: number): number => {
+      const v = db.slice(a, b).sort()
+      return Math.max((v[Math.floor(v.length * 0.3)] ?? 0) + ABOVE, (loud[Math.floor(a / 500)] ?? 0) - BELOW)
+    }
+    let k = lo
+    if (i >= 0) {
+      const most = level(lo, Math.min(hi, lo + 100))
+      const end = Math.min(hi, lo + (out[i].um ? 1000 : AFTER))
+      while (k < end && db[k] > most) k++
+      out[i].b = Math.max(out[i].b, k / 100)
+    }
+    if (i + 1 < out.length) {
+      const most = level(Math.max(lo, hi - 100), hi)
+      const end = Math.max(k, hi - (out[i + 1].um ? 1000 : AHEAD))
+      let j = hi
+      while (j > end && db[j - 1] > most) j--
+      out[i + 1].a = Math.min(out[i + 1].a, j / 100)
+    }
+  }
+  return inOrder(out)
+}
+
+/** Always in order, and never without any length. */
+function inOrder(out: Word[]): Word[] {
+  let at = 0
+  for (const w of out) {
+    w.a = Math.max(at, w.a)
+    w.b = Math.max(w.a + 0.02, w.b)
+    at = w.b
+  }
+  return out.map((w) => ({ ...w, a: Math.round(w.a * 1000) / 1000, b: Math.round(w.b * 1000) / 1000 }))
+}
+
 /**
  * Where the words begin and end. The moment the engine gives is where a word (or a part of it) ends, give or take a few hundredths of a second
  * (measured against another speech model). So the border between two words is just after the moment of the first, and as long before the moment
  * of the next as its first part takes to say (by its letters); there it is the quietest moment. If there is a pause between them, all of it is.
  */
-export function timeWords(given: Heard[], db: Float32Array): Word[] {
+export function timeWords(given: Heard[], db: Float32Array, laid?: Array<{ a: number; b: number } | null>): Word[] {
   const len = db.length / 100
+  // (when all the words could be laid over the sounds, that is far more exact than anything that follows here)
+  if (laid?.length === given.length && laid.every(Boolean)) return settle(given.map(({ w }, i) => ({ w, a: laid[i]!.a, b: laid[i]!.b, ...(isUm(w) ? { um: true as const } : {}) })), db)
   const f = (t: number): number => Math.min(db.length - 1, Math.max(0, Math.round(t * 100)))
-  // how loud speech is, for every five seconds
-  const loud: number[] = []
-  for (let i = 0; i < db.length; i += 500) loud.push([...db.slice(Math.max(0, i - 500), i + 1000)].sort((x, y) => x - y).at(-1 - Math.floor(Math.min(1500, db.length) * 0.05)) ?? 0)
+  const loud = speechLevel(db)
   const quiet = (i: number): boolean => db[i] < (loud[Math.floor(i / 500)] ?? 0) - BELOW
   /** The longest pause in [lo, hi): [from, to) in seconds. */
   const pause = (lo: number, hi: number): [number, number] | null => {
@@ -192,14 +249,7 @@ export function timeWords(given: Heard[], db: Float32Array): Word[] {
     const [a, b] = [edge(-1) / 100, (edge(1) + 1) / 100]
     if (b - a >= 0.08) [w.a, w.b] = [a, b]
   })
-  // always in order, and never without any length
-  let at = 0
-  for (const w of out) {
-    w.a = Math.max(at, w.a)
-    w.b = Math.max(w.a + 0.02, w.b)
-    at = w.b
-  }
-  return out.map((w) => ({ ...w, a: Math.round(w.a * 1000) / 1000, b: Math.round(w.b * 1000) / 1000 }))
+  return inOrder(out)
 }
 
 /** The words as they are written: without the "ums", and with the commas, full stops and capitals that belong there then. */

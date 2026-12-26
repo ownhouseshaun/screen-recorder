@@ -182,7 +182,7 @@ export interface EditorApi {
   /** The app is about to restart: write down the latest changes. */
   onFlush(cb: () => Promise<void>): void
   /** Is speech recognition part of this build, and is its model on this computer? */
-  transcribeStatus(): Promise<{ engine: boolean; model: boolean; modelBytes: number; modelName: string } | null>
+  transcribeStatus(): Promise<{ engine: boolean; model: boolean; former: boolean; modelBytes: number; modelName: string } | null>
   /** Writes down the speech in one sound file ('recording', 'recording-mic', 'camera', or an added file); downloads the model first when needed. */
   transcribe(spec: { media: string; language: string }): Promise<{ ok: true; language: string; segments: Segment[]; by?: string } | { ok: false; error: string }>
   cancelTranscribe(): Promise<void>
