@@ -1148,7 +1148,7 @@ async function save(app, editor, name) {
 
     if (only('clicks')) await clicksSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, finishSaved, waitForWindow, ff, FFMPEG })
 
-    if (only('upright')) await uprightSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, FFMPEG })
+    if (only('upright')) await uprightSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, waitForWindow, FFMPEG })
 
     if (only('guide')) await guideSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings })
 

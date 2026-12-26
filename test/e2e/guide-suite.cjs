@@ -166,7 +166,7 @@ async function guideSuite({ app, main, userData, outDir, isWin, check, log, slee
   const wide = await editor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
   check('Guide: nothing sticks out in a small window', wide)
   await sleep(1600)
-  const file = fs.readdirSync(path.join(userData, 'pending')).find((f) => /\.project\.json$|\.edit\.json$|project/.test(f) && f.endsWith('.json'))
+  const file = fs.readdirSync(path.join(userData, 'pending')).filter((f) => /^Recording (?!2020).*\.project\.json$/.test(f)).sort().pop()
   check('Guide: it is kept with the edit', !!file && /Save a customer report/.test(fs.readFileSync(path.join(userData, 'pending', file), 'utf8')), String(file))
   await editor.click('#guide-close')
   await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })

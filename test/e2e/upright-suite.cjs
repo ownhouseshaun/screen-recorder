@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 
-async function uprightSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, FFMPEG }) {
+async function uprightSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, waitForWindow, FFMPEG }) {
   log('--- upright version ---')
   await setSettings(main, { autoZoom: false, clickRings: false, showKeys: false, keepProjects: false, countdown: 1, micEnabled: true, systemAudio: isWin })
   // the screen: a light one with four coloured squares; what matters below is where they are in the saved video
@@ -106,6 +106,15 @@ async function uprightSuite({ app, main, userData, outDir, isWin, check, log, sl
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('editor.html'))?.close())
   await sleep(1500)
   check('Upright: with only this copy saved, the recording itself is kept when the editor is closed', fs.existsSync(file), path.basename(file))
+  // …and it opens again as it was left; then it is thrown away, so nothing is waiting for whatever is tested next
+  await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })
+  await main.click('#review')
+  const again = await waitForWindow(app, 'editor.html')
+  const back = await again.waitForFunction(() => window.__editor?.store?.project.clips.length, null, { timeout: 30000 }).then((x) => x.jsonValue(), () => 0)
+  check('Upright: and it can be opened again as it was left', back === 2, `${back} pieces`)
+  await again.click('#discard', { noWaitAfter: true }).catch(() => undefined)
+  for (let n = 0; n < 100 && (!again.isClosed() || fs.existsSync(file)); n++) await sleep(100)
+  check('Upright: Discard clears it away', !fs.existsSync(file))
   void D
 }
 
