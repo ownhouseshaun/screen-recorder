@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cutOf, heardWords, isUm, loudness, respell, takenOut, timeWords, written, type Word } from '../src/shared/words.ts'
-import { languageHeard, parseWhisper } from '../src/shared/whisper.ts'
+import { busiest, languageHeard, languageName, parseWhisper, pickLanguage } from '../src/shared/whisper.ts'
 
 const bytes = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s))
 const W = (list: Array<[string, number, number]>): Word[] => list.map(([w, a, b]) => ({ w, a, b, ...(isUm(w) ? { um: true as const } : {}) }))
@@ -84,7 +84,7 @@ test('what the engine wrote is read with its words, and which language it heard'
   const r = parseWhisper(j, new Int16Array(16000 * 4))
   assert.deepEqual(r.segments.map((s) => [s.text, s.words?.map((w) => [w.w, !!w.um])]), [['Hello.', [['Uh,', true], ['hello.', false]]]])
   assert.equal(parseWhisper(j).segments[0].words, undefined)
-  assert.equal(languageHeard('x\nwhisper_full_with_state: auto-detected language: af (p = 0.83)\n'), 'af')
+  assert.deepEqual(languageHeard('x\nwhisper_full_with_state: auto-detected language: af (p = 0.834512)\n'), { language: 'af', sure: 0.834512 })
   assert.equal(languageHeard('nothing'), null)
 })
 
@@ -103,4 +103,33 @@ test('taken out or only written another way?', () => {
   assert.deepEqual(takenOut(w, ''), [0, 2, 3, 4, 5, 6])
   assert.deepEqual(takenOut(W([['after', 0, 1], ['noon', 1, 2], ['tea', 2, 3]]), 'afternoon tea'), [])
   assert.deepEqual(takenOut(W([['its', 0, 1], ['Tuesday', 1, 2], ['Tuesday', 2, 3]]), "it's Thursday"), [2])
+})
+
+test('which language: the engine is only believed when it is sure of one that can be chosen; else it is the computer’s', () => {
+  const pick = (language: string, sure: number, ...computer: string[]): string => pickLanguage({ language, sure }, computer)
+  // English with an accent, as measured: “Latin”
+  assert.equal(pick('la', 0.76, 'en-ZA'), 'en')
+  assert.equal(pick('la', 0.56, 'de-DE', 'en-US'), 'de')
+  assert.equal(pick('en', 0.5, 'en-ZA'), 'en')
+  // other languages on an English computer, as measured (the least sure of three pieces of each)
+  for (const [l, p] of [['af', 0.88], ['hi', 0.7], ['uk', 0.69], ['sw', 0.88], ['pt', 0.95], ['de', 0.98]] as const) assert.equal(pick(l, p, 'en-US'), l)
+  // Zulu, which it doesn’t know
+  assert.equal(pick('sw', 0.58, 'en-ZA'), 'en')
+  // not sure, but the computer is set to it as well
+  assert.equal(pick('af', 0.4, 'en-ZA', 'af-ZA'), 'af')
+  // nothing to go by
+  assert.equal(pickLanguage(null, ['xh-ZA']), 'en')
+  assert.equal(pickLanguage(null, []), 'en')
+  assert.equal(pickLanguage(null, ['fr_CA']), 'fr')
+  assert.equal(languageName('af'), 'Afrikaans')
+  assert.equal(languageName('la') + languageName('auto') + languageName(''), '')
+})
+
+test('the part in which most is said is found, also after a long silence', () => {
+  const pcm = new Int16Array(16000 * 100)
+  for (let i = 62 * 16000; i < 90 * 16000; i++) pcm[i] = (i * 7919) % 9000
+  for (let i = 5 * 16000; i < 7 * 16000; i++) pcm[i] = (i * 7919) % 9000
+  const [a, b] = busiest(pcm, 30)
+  assert.ok(b - a === 30 * 16000 && a >= 59 * 16000 && a <= 62 * 16000, `${a / 16000}–${b / 16000}`)
+  assert.deepEqual(busiest(pcm.subarray(0, 16000 * 20), 30), [0, 16000 * 20])
 })

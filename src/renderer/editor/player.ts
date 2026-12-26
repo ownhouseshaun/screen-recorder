@@ -4,6 +4,7 @@ import {
 } from '../../shared/project.ts'
 import { clickAt, clipClicks } from '../../shared/auto-zoom.ts'
 import { drawCard, drawOverlay, drawRing, frameFor, ringSide } from './draw.ts'
+import { AHEAD, Delay, inStep, offBy, QUIET, type Place } from './in-step.ts'
 import { clampNum, type Store } from './store.ts'
 
 interface Els {
@@ -23,10 +24,18 @@ interface Node {
 }
 
 const MAX_VIDEO_NODES = 8
+/** What is decided holds until the next picture, and then takes one round of the sound to be done (seconds). */
+const TICK = 1 / 60
+/** With more sounds than this only the ones near the playhead are loaded (a voice that is cut in a hundred places). */
+const MAX_SOUNDS = 16
+
+const placeOf = (c: Clip, t: number): Place => ({ from: c.in, length: clipEnd(c) - c.start, speed: c.speed, rel: t - c.start })
+const voiceId = (i: number, media: string): string => `track:${i}:${media}`
 
 /**
  * Plays the project on the stage: the clips in order (with cross-fades), the zoom, blur and picture-in-picture, the
- * comments drawn on top, and the music. Time runs from a clock of its own and every picture or sound follows it.
+ * comments drawn on top, and the music. Time runs from a clock of its own and every picture or sound follows it; only for the
+ * voice that is heard it is the other way round, so that nothing of it is missed (see in-step.ts).
  */
 export class Player {
   private nodes = new Map<string, Node>()
@@ -37,6 +46,8 @@ export class Player {
   /** A video has arrived at its place: squares that hide a part of it are drawn again. */
   private repaint = false
   private tickCount = 0
+  private readonly delay = new Delay()
+  private wasPlaying = false
   /** Where the recording itself is loaded from (a smaller copy when the browser can't decode the original). */
   recordingUrl = ''
   onRecordingError: (() => void) | null = null
@@ -74,9 +85,16 @@ export class Player {
     const dt = this.last ? Math.min(0.25, (now - this.last) / 1000) : 0
     this.last = now
     const s = this.store
+    if (s.playing !== this.wasPlaying) {
+      this.wasPlaying = s.playing
+      if (s.playing) this.delay.start()
+      else this.delay.stop()
+    }
     if (s.playing) {
+      this.delay.look()
       if (!this.stalled()) {
         s.playhead = Math.min(s.duration, s.playhead + dt)
+        s.playhead = Math.min(s.duration, s.playhead + clampNum(this.voiceOff(), -dt / 2, dt / 2))
         s.emit('playhead')
       }
       if (s.playhead >= s.duration - 1e-3) {
@@ -103,6 +121,29 @@ export class Player {
       if (n && n.el instanceof HTMLVideoElement && !n.el.error && (n.el.seeking || n.el.readyState < 2)) return true
     }
     return false
+  }
+
+  /** How far the voice that is heard is ahead of the clock (negative: behind; it takes a moment to start). The clock goes along with it. */
+  private voiceOff(): number {
+    const p = this.store.project
+    const t = this.store.playhead
+    const off = (el: HTMLMediaElement | undefined, place: Place): number | null => {
+      if (!el || el.paused || el.seeking || el.ended || el.readyState < 3) return null
+      const by = offBy(el.currentTime, place)
+      return Math.abs(by) < 0.35 ? by : null
+    }
+    for (const c of activeClips(p, t)) {
+      const el = this.nodes.get(c.id)?.el
+      if (!(el instanceof HTMLVideoElement) || !clipPlaysOwnSound(p, c) || !c.volume) continue
+      const by = off(el, placeOf(c, t))
+      if (by !== null) return by
+    }
+    for (const [i, v] of clipVoiceParts(p).entries()) {
+      if (t < v.start || t >= v.start + v.length || !v.volume) continue
+      const by = off(this.sounds.get(voiceId(i, v.media)), { from: v.from, length: v.length, speed: v.speed, rel: t - v.start })
+      if (by !== null) return by
+    }
+    return 0
   }
 
   // ---------- pieces ----------
@@ -138,7 +179,6 @@ export class Player {
     ;(isFloating(c) ? this.els.pips : this.els.layers).append(el, tint)
     n = { clip: c.id, media: c.kind === 'recording' ? this.recordingUrl : c.media, el, tint, used: 0 }
     this.nodes.set(c.id, n)
-    this.trimNodes()
     return n
   }
 
@@ -155,12 +195,11 @@ export class Player {
     this.nodes.delete(id)
   }
 
-  private trimNodes(): void {
-    const videos = [...this.nodes.values()].filter((n) => n.el instanceof HTMLVideoElement).sort((a, b) => a.used - b.used)
-    while (videos.length > MAX_VIDEO_NODES) {
-      const old = videos.shift()!
-      this.dropNode(old.clip)
-    }
+  /** Lets go of the videos that were needed longest ago, never of one that is needed now. */
+  private trimNodes(now: number): void {
+    const videos = [...this.nodes.values()].filter((n) => n.el instanceof HTMLVideoElement)
+    const old = videos.filter((n) => n.used !== now).sort((a, b) => a.used - b.used)
+    for (const n of old.slice(0, Math.max(0, videos.length - MAX_VIDEO_NODES))) this.dropNode(n.clip)
   }
 
   /** How visible a piece is at time t because of its fades (1 = not faded at all), and the colour it fades into. */
@@ -192,9 +231,11 @@ export class Player {
     const seq = ++this.tickCount
     const crop = s.cropMode ? null : p.crop
     const showing = new Set(activeClips(p, t).filter((c) => !trackById(p, c.track)?.hidden).map((c) => c.id))
+    const next = !s.playing ? [] : p.clips.filter((c) => !showing.has(c.id) && c.start > t && c.start - t < AHEAD && !trackById(p, c.track)?.hidden)
+    const coming = new Set(next.sort((a, b) => a.start - b.start).slice(0, MAX_VIDEO_NODES - 3).map((c) => c.id))
     for (const c of p.clips) {
       const live = showing.has(c.id)
-      const ahead = !live && c.start > t && c.start - t < 1.5 && s.playing && !trackById(p, c.track)?.hidden
+      const ahead = coming.has(c.id)
       if (!live && !ahead) {
         const n = this.nodes.get(c.id)
         if (n) {
@@ -226,23 +267,25 @@ export class Player {
       }
       if (el instanceof HTMLCanvasElement && c.card) this.drawCardNode(el, c)
       if (el instanceof HTMLVideoElement) {
-        const want = clampNum(c.in + (t - c.start) * c.speed, 0, Number.isFinite(el.duration) ? Math.max(0, el.duration - 0.01) : 1e9)
-        const tolerance = s.playing ? 0.35 * Math.max(1, c.speed) : 0.5 / s.fps
-        if (el.readyState > 0 || !live) {
-          if (Math.abs(el.currentTime - want) > tolerance && !el.seeking) el.currentTime = want
-          else if (!live && !s.playing && Math.abs(el.currentTime - c.in) > 0.05 && !el.seeking) el.currentTime = c.in
-        }
-        const rate = clampNum(c.speed, 0.25, 4)
-        if (el.playbackRate !== rate) el.playbackRate = rate
         // sound from a track taken out of the recording, or from the camera, is played separately: this one is then off
-        const track = trackById(p, c.track)
-        el.muted = !clipPlaysOwnSound(p, c)
-        el.volume = clampNum(c.volume * f.amount * envAt(c.volEnv, t - c.start), 0, 1)
-        if (track?.muted) el.muted = true
-        if (s.playing && live && el.paused && t < clipEnd(c) - 0.02) void el.play().catch(() => undefined)
-        if ((!s.playing || !live) && !el.paused) el.pause()
+        el.muted = !clipPlaysOwnSound(p, c) || !!trackById(p, c.track)?.muted
+        const volume = clampNum(c.volume * f.amount * envAt(c.volEnv, t - c.start), 0, 1)
+        if (s.playing) {
+          const step = inStep(placeOf(c, t), { at: el.currentTime, still: el.paused, seeking: el.seeking, free: el.muted || !volume }, this.delay.value + TICK)
+          if (step.seek !== null && el.readyState > 0) el.currentTime = clampNum(step.seek, 0, Number.isFinite(el.duration) ? Math.max(0, el.duration - 0.01) : 1e9)
+          if (el.playbackRate !== step.rate) el.playbackRate = step.rate
+          el.volume = step.heard ? volume : Math.min(volume, QUIET)
+          if (step.run && el.paused && t < clipEnd(c) - 0.02) void el.play().catch(() => undefined)
+          else if (!step.run && !el.paused) el.pause()
+        } else {
+          const want = clampNum(c.in + (t - c.start) * c.speed, 0, Number.isFinite(el.duration) ? Math.max(0, el.duration - 0.01) : 1e9)
+          if (el.readyState > 0 && Math.abs(el.currentTime - want) > 0.5 / s.fps && !el.seeking) el.currentTime = want
+          el.volume = volume
+          if (!el.paused) el.pause()
+        }
       }
     }
+    this.trimNodes(seq)
     this.syncSounds(t)
   }
 
@@ -344,7 +387,7 @@ export class Player {
     const voice = trackVoice || ownVoice
     // the computer sound / microphone of the recording, played from their own files like any other sound
     const virtual: Sound[] = parts.map((v, i) => ({
-      id: `track:${i}:${v.media}`, track: '', origin: 'split', media: v.media, name: '', duration: 1e9, offset: v.from, start: v.start, length: v.length, speed: v.speed,
+      id: voiceId(i, v.media), track: '', origin: 'split', media: v.media, name: '', duration: 1e9, offset: v.from, start: v.start, length: v.length, speed: v.speed,
       volume: v.volume, fadeIn: 0, fadeOut: 0, loop: false, duck: false, volEnv: v.env
     }))
     const list: Sound[] = [...p.sounds, ...virtual]
@@ -359,8 +402,15 @@ export class Player {
     for (const m of list) {
       const info = s.media.get(m.media)
       let a = this.sounds.get(m.id)
-      if (!info || (m.track && !soundOn(p, m.track))) {
+      const rel = t - m.start
+      const len = Math.max(0.1, m.length)
+      const near = rel < len && rel > -AHEAD
+      if (!info || (m.track && !soundOn(p, m.track)) || (!near && list.length > MAX_SOUNDS)) {
         if (a && !a.paused) a.pause()
+        if (a && !near && list.length > MAX_SOUNDS) {
+          a.removeAttribute('src')
+          this.sounds.delete(m.id)
+        }
         continue
       }
       if (!a) {
@@ -372,23 +422,22 @@ export class Player {
         a.dataset.src = info.url
         a.src = info.url
       }
-      const rel = t - m.start
-      const len = Math.max(0.1, m.length)
-      if (rel < 0 || rel >= len) {
+      // (its file can be a little shorter than the video)
+      const over = !m.loop && Number.isFinite(a.duration) && m.offset + rel * m.speed >= a.duration - 0.02
+      if (!near || !s.playing || over) {
         if (!a.paused) a.pause()
         continue
       }
-      let pos = m.offset + rel * m.speed
-      if (m.loop) pos = soundAt(m, rel * m.speed)
       const fi = m.fadeIn > 0 ? clampNum(rel / m.fadeIn, 0, 1) : 1
       const fo = m.fadeOut > 0 ? clampNum((len - rel) / m.fadeOut, 0, 1) : 1
-      a.volume = clampNum(m.volume * fi * fo * envAt(m.volEnv, rel) * (m.duck && voice ? 0.3 : 1), 0, 1)
-      const rate = clampNum(m.speed, 0.25, 4)
-      if (a.playbackRate !== rate) a.playbackRate = rate
-      if (s.playing) {
-        if (Math.abs(a.currentTime - pos) > 0.4 * Math.max(1, m.speed) && !a.seeking) a.currentTime = pos
-        if (a.paused) void a.play().catch(() => undefined)
-      } else if (!a.paused) a.pause()
+      const volume = clampNum(m.volume * fi * fo * envAt(m.volEnv, rel) * (m.duck && voice ? 0.3 : 1), 0, 1)
+      const place: Place = { from: m.offset, length: len, speed: m.speed, rel, ...(m.loop && rel >= 0 ? { pos: soundAt(m, rel * m.speed) } : {}) }
+      const step = inStep(place, { at: a.currentTime, still: a.paused, seeking: a.seeking, free: !volume }, this.delay.value + TICK)
+      if (step.seek !== null) a.currentTime = step.seek
+      if (a.playbackRate !== step.rate) a.playbackRate = step.rate
+      a.volume = step.heard ? volume : Math.min(volume, QUIET)
+      if (step.run && a.paused) void a.play().catch(() => undefined)
+      else if (!step.run && !a.paused) a.pause()
     }
   }
 

@@ -18,8 +18,44 @@ const TAG = /^[[(][^\])]*[\])]$/
  */
 export const UM_HINT = 'Um, so, uh, I was like, um, you know, uh, hmm, let me think... Uh, okay, um.'
 
-/** The language the engine says it hears (`-dl`), or null. */
-export const languageHeard = (said: string): string | null => /auto-detected language:\s*([a-z]{2,3})\b/.exec(said)?.[1] ?? null
+/** The languages a person can choose, and the only ones that are believed when the engine says it hears one. */
+export const LANGUAGES: Array<[string, string]> = [
+  ['auto', 'Auto-detect'], ['en', 'English'], ['af', 'Afrikaans'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['nl', 'Dutch'],
+  ['sw', 'Swahili'], ['ar', 'Arabic'], ['hi', 'Hindi'], ['zh', 'Chinese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['ru', 'Russian'], ['tr', 'Turkish'], ['pl', 'Polish'], ['uk', 'Ukrainian']
+]
+
+export const languageName = (code: string): string => (code === 'auto' ? '' : (LANGUAGES.find(([id]) => id === code)?.[1] ?? ''))
+
+/** The language the engine says it hears (`-dl`) and how sure it is (0–1), or null. */
+export function languageHeard(said: string): { language: string; sure: number } | null {
+  const m = /auto-detected language:\s*([a-z]{2,3})\b(?:\s*\(p\s*=\s*([\d.]+))?/.exec(said)
+  return m && { language: m[1], sure: Number(m[2] ?? 0) || 0 }
+}
+
+/**
+ * Which language to listen in. The engine is asked, but not always believed: English with an accent it takes for Latin (up to 76 % sure), and a language it
+ * doesn't know for one that it does (Zulu: Swahili, up to 58 %). Of speech in the languages that can be chosen it was never less than 69 % sure. So: one of
+ * those, and sure enough, or a language this computer is set to; otherwise the computer's own language.
+ */
+export function pickLanguage(heard: { language: string; sure: number } | null, computer: string[]): string {
+  const offered = (code: string): boolean => code !== 'auto' && LANGUAGES.some(([id]) => id === code)
+  const home = computer.map((x) => x.toLowerCase().split(/[-_]/)[0]).filter(offered)
+  if (heard && offered(heard.language) && (heard.sure >= 0.65 || home.includes(heard.language))) return heard.language
+  return home[0] ?? 'en'
+}
+
+/** The stretch of a sound (16 000 samples a second) in which most is said, `seconds` long: [from, to) in samples. A screen recording often begins in silence. */
+export function busiest(pcm: Int16Array, seconds: number): [number, number] {
+  const db = loudness(pcm)
+  const size = seconds * 100
+  if (db.length <= size) return [0, pcm.length]
+  const loud = [...db].sort((a, b) => a - b)[Math.floor(db.length * 0.95)] - 30
+  const said = new Uint32Array(db.length + 1)
+  for (let i = 0; i < db.length; i++) said[i + 1] = said[i] + (db[i] > loud ? 1 : 0)
+  let best = 0
+  for (let i = 0; i + size <= db.length; i += 50) if (said[i + size] - said[i] > said[best + size] - said[best]) best = i
+  return [best * 160, (best + size) * 160]
+}
 
 interface Said {
   offsets?: { from?: number; to?: number }

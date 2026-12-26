@@ -8,16 +8,12 @@ import { openBrandKit } from './brand.ts'
 import { CARD_STYLES, SYSTEM_FONTS } from './defaults.ts'
 import { WordList } from './word-list.ts'
 import { audibleMedia, clock, hasCaptions, mediaOfPiece, spokenLines } from '../../shared/transcript.ts'
+import { LANGUAGES, languageName } from '../../shared/whisper.ts'
 import { button, foldSection, h, number, range, section, select, toggle } from './dom.ts'
 import { luminance } from './draw.ts'
 import { levelEditor } from './level.ts'
 import { overlayLabel } from './timeline.ts'
 import { fmtTime, type Store, type Tool } from './store.ts'
-
-const LANGUAGES: Array<[string, string]> = [
-  ['auto', 'Auto-detect'], ['en', 'English'], ['af', 'Afrikaans'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['nl', 'Dutch'],
-  ['sw', 'Swahili'], ['ar', 'Arabic'], ['hi', 'Hindi'], ['zh', 'Chinese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['ru', 'Russian'], ['tr', 'Turkish'], ['pl', 'Polish'], ['uk', 'Ukrainian']
-]
 
 const PRESET_COLORS = ['#ffffff', '#111827', '#fde047', '#ef4444', '#3b82f6', '#22c55e']
 
@@ -367,7 +363,7 @@ export class Panels {
       const info = s.media.get(media)
       const running = job?.media === media
       return h('div', { class: 'src', id: `tr-src-${media}`, 'data-media': media },
-        h('div', { class: 'n' }, h('b', { text: this.speechName(media) }), h('span', { text: `${info?.duration ? `${clock(info.duration)} · ` : ''}${have(media) ? `${p.transcripts![media].segments.length} lines ✓` : 'not transcribed'}` })),
+        h('div', { class: 'n' }, h('b', { text: this.speechName(media) }), h('span', { text: `${info?.duration ? `${clock(info.duration)} · ` : ''}${have(media) ? `${p.transcripts![media].segments.length} lines ✓${languageName(p.transcripts![media].language) ? ` · ${languageName(p.transcripts![media].language)}` : ''}` : 'not transcribed'}` })),
         ...(have(media) && !running ? [button('✕', () => a.removeTranscript(media), 'ghost small', { title: 'Delete this transcript', 'aria-label': `Delete the transcript of ${this.speechName(media)}`, 'data-act': 'delete' })] : []),
         button(running ? 'Working…' : have(media) ? 'Redo' : 'Transcribe', () => void a.transcribe(media), have(media) ? 'ghost small' : 'primary small', { 'data-act': 'transcribe', disabled: !!job || (sp ? !sp.engine : true) }))
     })

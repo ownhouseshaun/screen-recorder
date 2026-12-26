@@ -17,3 +17,14 @@ Fourth step of the list the owner agreed to; "lets finish adding the last of the
 - Many cuts have to stay light: pieces that go on in the same file are made as one stream (`shared/runs.ts`).
 - Transcripts made before this have no word times: the list says to transcribe again.
 - Decided here: no struck-through words that can be put back one by one (Undo does it); no guesses at half words and repeated starts.
+
+## Found while listening with the owner's own voice (26 December)
+
+- **Which language.** The engine takes English with an accent for Latin (up to 76 % sure), and then hears no "um" at all, as the hint for them is English. It is
+  now asked about the half minute in which most is said, and only believed when it names a language that can be chosen and is at least 65 % sure of it (or the
+  computer is set to that language as well); otherwise it is the computer's own language. Measured with three pieces of each of 18 languages: all right, the least
+  sure one 69 %. The language is shown next to the number of lines, and can be chosen by hand.
+- **Playing in the editor.** The saved video was right, but the editor played up to a tenth of a second (at worst a third) of what was cut out before the next word,
+  lost as much of the word before the cut, and after the eighth piece it showed and played nothing any more. Now the next piece runs along unheard for half a second
+  and is turned up exactly at the cut (`src/renderer/editor/in-step.ts`). Measured at the loudspeaker: 4 to 10 ms at a cut.
+

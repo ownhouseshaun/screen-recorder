@@ -1,12 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app, net } from 'electron'
 import { runFfmpeg } from './ffmpeg.ts'
-import { explainExit, languageHeard, parseWhisper, UM_HINT, type TranscribeResult } from '../shared/whisper.ts'
+import { busiest, explainExit, languageHeard, parseWhisper, pickLanguage, UM_HINT, type TranscribeResult } from '../shared/whisper.ts'
 
 /**
  * Speech to text, on this computer: the words never leave it. The engine is whisper.cpp (a small command-line program built by the
@@ -154,9 +154,15 @@ export class Transcriber {
       progress({ phase: 'speech', percent: 0 })
       const threads = Math.max(1, Math.min(8, availableParallelism() - 1))
       const common = ['-m', modelPath(), '-f', wav, '-ng', '-t', String(threads)]
+      const sound = samplesOf(readFileSync(wav))
       // which language comes first: what the engine is told beforehand depends on it
-      let lang = /^[a-z]{2,3}$/.test(language) && language !== 'auto' ? language : 'auto'
-      if (lang === 'auto') lang = languageHeard((await this.listen(bin, [...common, '-l', 'auto', '-dl'], () => undefined)).tail) ?? 'auto'
+      let lang = /^[a-z]{2,3}$/.test(language) && language !== 'auto' ? language : ''
+      if (!lang) {
+        const part = join(work, 'part.wav')
+        writeFileSync(part, wavOf(sound.subarray(...busiest(sound, 30))))
+        const said = await this.listen(bin, ['-m', modelPath(), '-f', part, '-ng', '-t', String(threads), '-l', 'auto', '-dl'], () => undefined)
+        lang = pickLanguage(languageHeard(said.tail), app.getPreferredSystemLanguages())
+      }
       const prefix = join(work, 'out')
       // -ojf, -dtw: when every word is said, as exactly as the engine knows (that needs its plain way of paying attention, -nfa)
       const args = [...common, '-l', lang, '-ojf', '-of', prefix, '-pp', '-nfa', '-dtw', MODEL.id, ...(lang === 'en' ? ['--prompt', UM_HINT, '--carry-initial-prompt'] : [])]
@@ -165,7 +171,7 @@ export class Transcriber {
       const json = `${prefix}.json`
       if (!existsSync(json)) throw new Error('The speech engine finished without writing anything.')
       progress({ phase: 'speech', percent: 100 })
-      return { ...parseWhisper(readFileSync(json, 'latin1'), samplesOf(readFileSync(wav))), by: MODEL.id }
+      return { ...parseWhisper(readFileSync(json, 'latin1'), sound), by: MODEL.id }
     } finally {
       this.busy = false
       this.child = null
@@ -201,6 +207,25 @@ export class Transcriber {
     if (this.stopped) throw new Error('Stopped.')
     return done
   }
+}
+
+/** A sound file of these samples (16 000 a second, one channel). */
+export function wavOf(pcm: Int16Array): Buffer {
+  const data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength)
+  const head = Buffer.alloc(44)
+  head.write('RIFF', 0, 'latin1')
+  head.writeUInt32LE(36 + data.length, 4)
+  head.write('WAVEfmt ', 8, 'latin1')
+  head.writeUInt32LE(16, 16)
+  head.writeUInt16LE(1, 20)
+  head.writeUInt16LE(1, 22)
+  head.writeUInt32LE(16000, 24)
+  head.writeUInt32LE(32000, 28)
+  head.writeUInt16LE(2, 32)
+  head.writeUInt16LE(16, 34)
+  head.write('data', 36, 'latin1')
+  head.writeUInt32LE(data.length, 40)
+  return Buffer.concat([head, data])
 }
 
 /** The samples of a sound file as FFmpeg writes it (16-bit, one channel): what is in its "data" part. */

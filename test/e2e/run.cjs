@@ -17,6 +17,7 @@ const { aiShotSuite } = require('./ai-shot-suite.cjs')
 const { shareSuite } = require('./share-suite.cjs')
 const { pretendDrive } = require('./pretend-drive.cjs')
 const { wordsSuite } = require('./words-suite.cjs')
+const { playSuite } = require('./play-suite.cjs')
 const { uprightSuite } = require('./upright-suite.cjs')
 const { guideSuite } = require('./guide-suite.cjs')
 const { windowSuite, WINDOWS } = require('./window-suite.cjs')
@@ -1397,6 +1398,7 @@ async function save(app, editor, name) {
       check('Transcript: a video with captions can be saved', fs.existsSync(out) && fs.statSync(out).size > 10000, out)
     }
 
+    if (only('play')) await playSuite({ app, main, outDir, check, log, sleep, shot, record, setSettings, answerPicker, FFMPEG })
     if (only('words')) await wordsSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, save, setSettings, answerPicker, FFMPEG, ROOT })
 
     // 7d) Ask AI in the video editor
