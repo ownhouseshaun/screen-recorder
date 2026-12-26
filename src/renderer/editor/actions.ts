@@ -317,13 +317,17 @@ export class Actions {
   })()
 
   /** Takes the noise out from behind the voice in these sounds, or (null) puts everything back as it was recorded. */
-  async setClean(media: string[], how: CleanSound | null): Promise<void> {
+  async setClean(media: string[], how: CleanSound | null, auto = false): Promise<void> {
     const s = this.store
     if (this.cleaning) return
     s.bare = false
     if (!how) return s.edit((p) => ({ ...p, clean: Object.fromEntries(Object.entries(p.clean ?? {}).filter(([m]) => !media.includes(m))) }))
-    this.cleanHow = how
-    localStorage.setItem(CLEAN_KEY, JSON.stringify(how))
+    if (!auto) {
+      this.cleanHow = how
+      localStorage.setItem(CLEAN_KEY, JSON.stringify(how))
+    }
+    let others = 0
+    let talk = false
     for (const m of media) {
       this.cleaning = { media: m, percent: 0 }
       s.emit('media')
@@ -333,7 +337,7 @@ export class Actions {
       })
       // (where words are said is never closed off)
       const words = (s.project.transcripts?.[m]?.segments ?? []).flatMap((x) => (x.words ?? []).map((w): [number, number] => [w.a, w.b]))
-      const r = await api.cleanSound({ media: m, how, words })
+      const r = await api.cleanSound({ media: m, how, auto, words })
       off()
       this.cleaning = null
       if (!r.ok) {
@@ -341,9 +345,15 @@ export class Actions {
         return s.emit('media')
       }
       s.media.set(r.info.id, r.info)
-      s.edit((p) => ({ ...p, clean: { ...p.clean, [m]: how } }))
+      others += r.others
+      talk ||= how.others && !r.how.others
+      s.edit((p) => ({ ...p, clean: { ...p.clean, [m]: r.how } }))
     }
-    this.onNote('The background noise is taken out. Your recording itself has not changed: switch it off and the sound is as it was.')
+    this.onNote(
+      talk ? 'The background noise is taken out. There is a second, softer voice in it: that was left in.'
+        : others >= 0.5 ? `The background noise is taken out, and ${others < 1.5 ? 'a second' : `${Math.round(others)} seconds`} of soft voices behind you. Should they be heard? Switch “Also a TV or people further away” off.`
+          : 'The background noise is taken out. Your recording itself has not changed: switch it off and the sound is as it was.'
+    )
   }
 
   stopCleaning(): void {

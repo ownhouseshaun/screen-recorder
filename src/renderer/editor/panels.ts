@@ -299,7 +299,7 @@ export class Panels {
     const busy = !!a.cleaning && media.includes(a.cleaning.media)
     const on = media.every((m) => clean[m])
     const how = media.map((m) => clean[m]).find(Boolean) ?? a.cleanHow
-    const lever = toggle('Remove background noise', on || busy, (v) => void a.setClean(media, v ? a.cleanHow : null), `${id}-on`)
+    const lever = toggle('Remove background noise', on || busy, (v) => void a.setClean(media, v ? a.cleanHow : null, true), `${id}-on`)
     lever.querySelector('input')!.disabled = !!a.cleaning
     const out: HTMLElement[] = [lever]
     if (busy) {

@@ -173,7 +173,7 @@ export class EditorController {
     ipcMain.handle('editor:pick-font', (e) => (this.owns(e.sender) ? this.pickFont() : null))
     ipcMain.handle('editor:font-data', (e, file: string) => (this.owns(e.sender) ? this.fontData(file) : new Uint8Array()))
     ipcMain.handle('editor:load', (e) => (this.owns(e.sender) ? this.source() : { error: 'Not available.' }))
-    ipcMain.handle('editor:clean-sound', (e, req: { media: string; how: CleanSound; words?: Array<[number, number]> }) => (this.owns(e.sender) ? this.cleanSound(req) : { ok: false, error: 'Not available.' }))
+    ipcMain.handle('editor:clean-sound', (e, req: { media: string; how: CleanSound; auto?: boolean; words?: Array<[number, number]> }) => (this.owns(e.sender) ? this.cleanSound(req) : { ok: false, error: 'Not available.' }))
     ipcMain.handle('editor:clean-cancel', (e) => {
       if (this.owns(e.sender)) this.cleaner.cancel()
     })
@@ -688,22 +688,22 @@ export class EditorController {
     return info
   }
 
-  private async cleanSound(req: { media: string; how: CleanSound; words?: Array<[number, number]> }): Promise<{ ok: true; info: MediaInfo } | { ok: false; error: string }> {
+  private async cleanSound(req: { media: string; how: CleanSound; auto?: boolean; words?: Array<[number, number]> }): Promise<{ ok: true; info: MediaInfo; how: CleanSound; others: number } | { ok: false; error: string }> {
     const file = this.file
     const input = typeof req?.media === 'string' ? this.pathOf(req.media) : null
     if (!file || !input || !existsSync(input)) return { ok: false, error: 'That sound is no longer available.' }
-    const how: CleanSound = { level: req.how?.level === 'strong' ? 'strong' : 'normal', others: req.how?.others !== false }
-    const id = cleanId(req.media, how)
+    const dir = mediaDirFor(file)
+    const want: CleanSound = { level: req.how?.level === 'strong' ? 'strong' : 'normal', others: req.how?.others !== false }
     try {
+      // (made before: that is what is played again)
+      const there = [want, ...(req.auto ? [{ ...want, others: false }] : [])].find((how) => cleanFileThere(dir, cleanId(req.media, how)))
       const words = (Array.isArray(req.words) ? req.words : []).filter((w) => Array.isArray(w) && w.every(Number.isFinite))
-      if (!cleanFileThere(mediaDirFor(file), id)) {
-        await this.cleaner.run({ input, output: cleanFileIn(mediaDirFor(file), id), how, words }, (percent) => {
-          if (this.file === file && this.win && !this.win.isDestroyed()) this.win.webContents.send('editor:clean-progress', percent)
-        })
-      }
+      const made = there ? { how: there, others: 0 } : await this.cleaner.run({ input, output: (how) => cleanFileIn(dir, cleanId(req.media, how)), how: want, auto: req.auto === true, words }, (percent) => {
+        if (this.file === file && this.win && !this.win.isDestroyed()) this.win.webContents.send('editor:clean-progress', percent)
+      })
       // (the editor can have gone on to another recording in the meantime)
       if (this.file !== file) return { ok: false, error: 'Stopped.' }
-      return { ok: true, info: this.addClean(file, req.media, how) }
+      return { ok: true, info: this.addClean(file, req.media, made.how), ...made }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
     }

@@ -23,8 +23,11 @@ const LATE = 480
 
 export interface CleanJob {
   input: string
-  output: string
+  /** Where the cleaned copy goes. */
+  output: (how: CleanSound) => string
   how: CleanSound
+  /** The person has not said what to do with soft voices: they are only left out when it looks like a TV. */
+  auto?: boolean
   /** Where the words of the transcript are, in seconds: they are never closed off. */
   words?: Array<[number, number]>
 }
@@ -39,7 +42,8 @@ export class SoundCleaner {
     this.child?.kill()
   }
 
-  async run(job: CleanJob, progress: (percent: number) => void): Promise<void> {
+  /** Returns how it was done in the end, and how many seconds of soft voices were left out. */
+  async run(job: CleanJob, progress: (percent: number) => void): Promise<{ how: CleanSound; others: number }> {
     if (this.busy) throw new Error('Another sound is being cleaned. Try again in a moment.')
     this.busy = true
     this.stopped = false
@@ -59,7 +63,7 @@ export class SoundCleaner {
       })
       const strong = job.how.level === 'strong'
       const loud = loudness(pcm)
-      const voice = findVoice(speechChance(fits), loud, job.how.others, (job.words ?? []).map(([a, b]): Part => [a * 100, b * 100]))
+      const voice = findVoice(speechChance(fits), loud, !job.how.others ? 'in' : job.auto ? 'auto' : 'out', (job.words ?? []).map(([a, b]): Part => [a * 100, b * 100]))
       const seconds = pcm.length / 16000
       writeFileSync(join(work, 'open.f32'), Buffer.from(envelope(voice, Math.ceil(seconds * 100) + 200, closedBy(strong), RATE).buffer))
       // (FFmpeg can't look into the app's own archive, and a path in a filter is asking for trouble: so by its plain name, from this folder)
@@ -83,12 +87,16 @@ export class SoundCleaner {
           for (const p of parser.push(chunk)) progress(Math.min(99, 75 + Math.round((p.outTimeUs / 1e6 / seconds) * 24)))
         }
       )
-      mkdirSync(dirname(job.output), { recursive: true })
-      const part = `${job.output}.part`
+      // (a conversation: nobody was left out, so that is what it is called)
+      const how: CleanSound = { ...job.how, others: job.how.others && (!job.auto || voice.others > 0 || !voice.softer) }
+      const output = job.output(how)
+      mkdirSync(dirname(output), { recursive: true })
+      const part = `${output}.part`
       rmSync(part, { force: true })
       writeFileSync(part, readFileSync(made))
-      renameSync(part, job.output)
+      renameSync(part, output)
       progress(100)
+      return { how, others: voice.others / 100 }
     } finally {
       this.busy = false
       this.child = null

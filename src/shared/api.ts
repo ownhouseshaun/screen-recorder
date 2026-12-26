@@ -184,7 +184,7 @@ export interface EditorApi {
   /** Is speech recognition part of this build, and is its model on this computer? */
   transcribeStatus(): Promise<{ engine: boolean; model: boolean; former: boolean; modelBytes: number; modelName: string } | null>
   /** Makes a copy of a sound without the noise behind the voice (or finds the one that was made before). The sound itself stays as it is. */
-  cleanSound(req: { media: string; how: CleanSound; words?: Array<[number, number]> }): Promise<{ ok: true; info: MediaInfo } | { ok: false; error: string }>
+  cleanSound(req: { media: string; how: CleanSound; /** Soft voices are only left out when it looks like a TV. */ auto?: boolean; words?: Array<[number, number]> }): Promise<{ ok: true; info: MediaInfo; how: CleanSound; /** Seconds of soft voices that were left out. */ others: number } | { ok: false; error: string }>
   /** 0–100. */
   onCleanProgress(cb: (percent: number) => void): () => void
   cancelClean(): Promise<void>

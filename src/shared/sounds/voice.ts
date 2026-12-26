@@ -9,9 +9,12 @@ export type Part = [number, number]
 const GAP = 25
 /** Something shorter than this that stands alone is a click, not a word. */
 const CLICK = 6
-/** This much softer than the voice usually is (dB), for at least this long: that is somebody else, further away. */
-const FARTHER = 11
-const LONG = 25
+/** This much softer than the voice usually is (dB): that is somebody else, further away. */
+const FARTHER = 14
+/** When softer voices are more than this part of all the speaking, it is a conversation and not a TV: then nobody is taken out unasked. */
+const CONVERSATION = 0.3
+/** The same within a stretch of speaking (a TV that runs right into the first word), but only when it goes on for longer than a last word that trails off. */
+const LONG = 80
 /** The sound is opened a little before each word and closed a little after it, so that no word loses its edge. */
 const BEFORE = 6
 const AFTER = 10
@@ -34,13 +37,18 @@ export interface Voice {
   /** How loud the voice usually is, and what is there when nobody speaks (dB). */
   usual: number
   floor: number
+  /** Soft voices that were left out: a TV, somebody further away. */
+  others: number
+  /** There are soft voices, whether they were left out or not. */
+  softer: boolean
 }
 
 /**
- * `chance`: how likely it is that somebody speaks, for every hundredth of a second; `db`: how loud it is. `others`: soft voices further away (a TV) are not
- * the person. `words`: where words of the transcript are said; those are the person's in any case.
+ * `chance`: how likely it is that somebody speaks, for every hundredth of a second; `db`: how loud it is. `others`: what about much softer voices, further
+ * away? They are left out ('out'), stay in ('in'), or are left out only when there is little of them, as with a TV ('auto'). `words`: where words of the
+ * transcript are said; those stay in any case.
  */
-export function findVoice(chance: Float32Array, db: Float32Array, others: boolean, words: Part[] = []): Voice {
+export function findVoice(chance: Float32Array, db: Float32Array, others: 'out' | 'in' | 'auto', words: Part[] = []): Voice {
   const n = Math.min(chance.length, db.length)
   const on = new Uint8Array(n)
   for (let i = 0; i < n; i++) {
@@ -63,22 +71,27 @@ export function findVoice(chance: Float32Array, db: Float32Array, others: boolea
     usual = x.level
     if ((sum += x.b - x.a) >= total * 0.6) break
   }
-  if (others) {
-    // (a TV can run right into the first word: so not by whole stretches, but by how loud it gets within a third of a second)
-    const far = new Uint8Array(n)
+  const far: Part[] = []
+  if (others !== 'in') {
+    for (const x of all) if (x.level < usual - FARTHER && !spoken(x.a, x.b)) far.push([x.a, x.b])
+    // (a TV can run right into the first word)
+    const soft = new Uint8Array(n)
     for (let i = 0; i < n; i++) {
       if (!on[i] || said[i]) continue
       let most = -Infinity
       for (let k = Math.max(0, i - 16); k <= Math.min(n - 1, i + 16); k++) if (db[k] > most) most = db[k]
-      if (most < usual - FARTHER) far[i] = 1
+      if (most < usual - FARTHER + 3) soft[i] = 1
     }
-    for (const [a, b] of parts(far)) if (b - a >= LONG || !on[a - 1] || !on[b]) on.fill(0, a, b)
+    for (const [a, b] of parts(soft)) if (b - a >= LONG && !far.some(([x, y]) => a < y && x < b)) far.push([a, b])
   }
+  const much = far.reduce((t, [a, b]) => t + b - a, 0)
+  const out = others === 'out' || much <= total * CONVERSATION
+  if (out) for (const [a, b] of far) on.fill(0, a, b)
   const quiet: number[] = []
   for (let i = 0; i < n; i += 3) if (!on[i]) quiet.push(db[i])
   const wide = new Uint8Array(n)
   for (const [a, b] of parts(on)) wide.fill(1, Math.max(0, a - BEFORE), Math.min(n, b + AFTER))
-  return { parts: parts(wide), usual, floor: quiet.length > 20 ? share(quiet, 0.5) : share([...db], 0.1) }
+  return { parts: parts(wide), usual, floor: quiet.length > 20 ? share(quiet, 0.5) : share([...db], 0.1), others: out ? much : 0, softer: much > 0 }
 }
 
 /** The noise remover may make the voice itself softer by this much, and not more (dB). */
