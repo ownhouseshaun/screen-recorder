@@ -1,4 +1,4 @@
-import { transcriptLines } from '../../shared/transcript.ts'
+import { spokenLines } from '../../shared/transcript.ts'
 import { UPRIGHT, uprightPath, uprightProject, windowShare, type UprightChoice } from '../../shared/upright.ts'
 import type { DrawnPicture, PreviewRequest, SaveRequest } from '../../shared/types.ts'
 import type { Project } from '../../shared/project.ts'
@@ -62,7 +62,7 @@ export class UprightView {
     const p = this.store.project
     const { width, height } = this.store.outputSize
     const wide = windowShare(width, height) < 1
-    const words = transcriptLines(p).length > 0
+    const words = spokenLines(p).length > 0
     const clicks = uprightPath(p, this.store.duration, windowShare(width, height), true).some((g) => g.a !== 0.5 || g.b !== 0.5)
     const pick = (label: string, key: keyof UprightChoice, can: boolean, why: string): HTMLElement => {
       const row = toggle(label, can && this.choice[key], (on) => {

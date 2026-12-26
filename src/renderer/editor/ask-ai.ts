@@ -430,7 +430,7 @@ export class AskAi {
       h('button', { type: 'button', class: 'plan-title', id: `ai-see-${id}`, title: all.length > 1 ? 'Show me where (click again for the next one)' : 'Show me where', disabled: !fresh || !!s.needs, onClick: () => this.show(all.length > 1 ? all[(all.findIndex((x) => x.id === this.focus) + 1) % all.length] : s) }, title),
       s.detail && h('span', { class: 'muted', text: s.detail }),
       s.needs && h('span', { class: 'needs', text: s.needs }),
-      s.needs && (s.action.op === 'captions' || s.action.op === 'cut_pauses') && button('Open the Transcript tool', () => this.store.setTool('transcript'), 'ghost small'))
+      s.needs && (s.action.op === 'captions' || s.action.op === 'cut_pauses' || s.action.op === 'cut_ums') && button('Open the Transcript tool', () => this.store.setTool('transcript'), 'ghost small'))
     return h('div', { class: `plan-step${s.needs ? ' off' : ''}${this.focus === s.id ? ' focus' : ''}`, 'data-op': s.action.op }, tick, text)
   }
 

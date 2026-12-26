@@ -14,6 +14,7 @@ const { aiSettingsSuite } = require('./ai-settings-suite.cjs')
 const { aiVideoSuite } = require('./ai-video-suite.cjs')
 const { aiLookSuite, lookPage, stripes, SECRET } = require('./ai-look-suite.cjs')
 const { aiShotSuite } = require('./ai-shot-suite.cjs')
+const { wordsSuite } = require('./words-suite.cjs')
 const { uprightSuite } = require('./upright-suite.cjs')
 const { guideSuite } = require('./guide-suite.cjs')
 const { windowSuite, WINDOWS } = require('./window-suite.cjs')
@@ -583,11 +584,14 @@ async function save(app, editor, name) {
   // A file server standing in for the speech-model download, and a stand-in speech program: only for runs from source. The packaged
   // Windows app uses the real engine (built into it) and the real model (downloaded from the Hugging Face Hub).
   const modelServer = http.createServer((req, res) => {
-    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': 4096 })
-    res.end(Buffer.alloc(4096, 7))
+    // (E2E_WHISPER and E2E_MODEL: the real speech engine and its real model, for running that part here too)
+    const model = process.env.E2E_MODEL
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': model ? fs.statSync(model).size : 4096 })
+    if (model) fs.createReadStream(model).pipe(res)
+    else res.end(Buffer.alloc(4096, 7))
   })
   await new Promise((r) => modelServer.listen(0, '127.0.0.1', r))
-  const speechEnv = isWin ? {} : { SCREEN_SNAP_AI_TESTLOCK: '1', SCREEN_SNAP_WHISPER: path.join(ROOT, 'test', 'e2e', 'fake-whisper.cjs'), SCREEN_SNAP_MODEL_URL: `http://127.0.0.1:${modelServer.address().port}/ggml-base.bin` }
+  const speechEnv = isWin ? {} : { SCREEN_SNAP_AI_TESTLOCK: '1', SCREEN_SNAP_WHISPER: process.env.E2E_WHISPER || path.join(ROOT, 'test', 'e2e', 'fake-whisper.cjs'), SCREEN_SNAP_MODEL_URL: `http://127.0.0.1:${modelServer.address().port}/ggml-base.bin` }
 
   const flags = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--user-data-dir=${userData}`]
   const launch = target
@@ -1315,7 +1319,7 @@ async function save(app, editor, name) {
       await editor.click('#add-music')
       await editor.waitForFunction(() => window.__editor.store.project.sounds.length === 1, null, { timeout: 15000 })
       const media = await editor.evaluate(() => window.__editor.store.project.sounds[0].media)
-      const lines = () => editor.evaluate(() => [...document.querySelectorAll('#tr-lines .ln')].map((l) => ({ time: l.querySelector('time').textContent, text: l.querySelector('.ln-text').textContent })))
+      const lines = () => editor.evaluate(() => [...document.querySelectorAll('#tr-lines .ln')].map((l) => ({ time: l.querySelector('time').textContent, text: l.querySelector('.ln-text, .ln-words').textContent.trim() })))
       const stored = () => editor.evaluate((m) => window.__editor.store.project.transcripts?.[m]?.segments.map((x) => x.text) ?? null, media)
       await editor.click('#tool-transcript')
       await editor.waitForSelector('#tr-sources-section', { timeout: 10000 })
@@ -1345,6 +1349,7 @@ async function save(app, editor, name) {
       const at = await editor.evaluate(() => window.__editor.store.playhead)
       check('Transcript: clicking a time jumps the video to it', at > 0.5 || got.length === 1, `${at.toFixed(2)}s`)
       // correct a line: click the words, type, Enter
+      if (await editor.isVisible('#tr-mode-correct')) await editor.click('#tr-mode-correct')
       const first = editor.locator('#tr-lines .ln .ln-text').first()
       await first.click()
       await editor.keyboard.press('Control+a')
@@ -1383,6 +1388,8 @@ async function save(app, editor, name) {
       const out = await save(app, editor, 'Transcript video')
       check('Transcript: a video with captions can be saved', fs.existsSync(out) && fs.statSync(out).size > 10000, out)
     }
+
+    if (only('words')) await wordsSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, save, setSettings, answerPicker, FFMPEG, ROOT })
 
     // 7d) Ask AI in the video editor
     if (only('aivideo')) {

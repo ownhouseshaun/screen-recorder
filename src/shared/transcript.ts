@@ -1,7 +1,9 @@
 import {
-  clipLength, clipTrack, newId, RECORDING_MIC, RECORDING_PC, soundOn, tidy,
+  clipLength, clipTrack, newId, RECORDING_MIC, RECORDING_PC, soundAt, soundOn, tidy, wraps,
   type Overlay, type Project, type TextOverlay
 } from './project.ts'
+
+import { respell, written, type Word } from './words.ts'
 
 /**
  * Words in the video, written down. A transcript belongs to one *sound file* (the recording's microphone, the face camera's voice,
@@ -16,6 +18,8 @@ export interface Segment {
   start: number
   end: number
   text: string
+  /** Every word with its own time (transcripts made by an earlier version don't have them). `text` is these, without the "ums". */
+  words?: Word[]
 }
 
 export interface Transcript {
@@ -61,7 +65,16 @@ export function speechUses(p: Project): SpeechUse[] {
       }
     }
   }
-  for (const s of p.sounds) if (soundOn(p, s.track)) out.push({ media: s.media, from: s.offset, start: s.start, length: s.length, speed: s.speed, owner: s.id })
+  for (const s of p.sounds) {
+    if (!soundOn(p, s.track)) continue
+    // (a sound that repeats says its words every time)
+    for (let done = 0; done < s.length - 1e-6; ) {
+      const from = soundAt(s, done * s.speed + 1e-6) - 1e-6
+      const length = wraps(s) ? Math.min(s.length - done, Math.max(0.01, (s.duration - from) / s.speed)) : s.length
+      out.push({ media: s.media, from: Math.max(0, Math.round(from * 1e5) / 1e5), start: s.start + done, length, speed: s.speed, owner: s.id })
+      done += length
+    }
+  }
   return out
 }
 
@@ -80,28 +93,82 @@ export interface Line {
   media: string
   start: number
   end: number
+  /** As it is written in captions and files: without the "ums". */
   text: string
+  /** The words that are heard, "ums" too, when their times are known. */
+  words?: LineWord[]
+}
+
+export interface LineWord extends Word {
+  /** Its number in the segment. */
+  i: number
+  /** Where it is heard in the finished video. */
+  start: number
+  end: number
+  /** The stretch of sound it is heard in. */
+  use: SpeechUse
 }
 
 /** Every line of every transcript whose sound plays in the video, in order of time, placed where it is heard. */
 export function transcriptLines(p: Project): Line[] {
   const out: Line[] = []
   const used = new Map<string, number>()
-  for (const u of speechUses(p)) {
+  const name = (seg: string): string => {
+    const n = used.get(seg) ?? 0
+    used.set(seg, n + 1)
+    return n ? `${seg}#${n}` : seg
+  }
+  /** The last line of each sound file, which goes on when only something in the middle of it was cut out. */
+  const open = new Map<string, Line>()
+  for (const u of speechUses(p).sort((a, b) => a.start - b.start)) {
     const tr = p.transcripts?.[u.media]
     if (!tr) continue
     const to = u.from + u.length * u.speed
+    const at = (t: number): number => Math.min(u.start + u.length, Math.max(u.start, u.start + (t - u.from) / u.speed))
     for (const seg of tr.segments) {
+      if (seg.end <= u.from || seg.start >= to) continue
+      if (seg.words) {
+        const words = seg.words.flatMap((w, i): LineWord[] => {
+          const mid = (w.a + w.b) / 2
+          return mid < u.from || mid >= to ? [] : [{ ...w, i, start: at(w.a), end: Math.max(at(w.a) + 0.02, at(w.b)), use: u }]
+        })
+        if (!words.length) continue
+        const last = open.get(u.media)
+        const before = last?.words?.[last.words.length - 1]
+        if (last && before && last.segment === seg.id && before.i < words[0].i && Math.abs(before.use.start + before.use.length - u.start) < 1e-3) {
+          last.words!.push(...words)
+          last.end = words[words.length - 1].end
+          last.text = textOf(seg.words, last.words!)
+        } else {
+          const line = { id: name(seg.id), segment: seg.id, media: u.media, start: words[0].start, end: words[words.length - 1].end, text: textOf(seg.words, words), words }
+          open.set(u.media, line)
+          out.push(line)
+        }
+        continue
+      }
       const mid = (seg.start + seg.end) / 2
       if (mid < u.from || mid >= to || !seg.text.trim()) continue
-      const at = (t: number): number => Math.min(u.start + u.length, Math.max(u.start, u.start + (t - u.from) / u.speed))
-      const n = used.get(seg.id) ?? 0
-      used.set(seg.id, n + 1)
-      out.push({ id: n ? `${seg.id}#${n}` : seg.id, segment: seg.id, media: u.media, start: at(seg.start), end: Math.max(at(seg.start) + 0.1, at(seg.end)), text: seg.text.trim() })
+      out.push({ id: name(seg.id), segment: seg.id, media: u.media, start: at(seg.start), end: Math.max(at(seg.start) + 0.1, at(seg.end)), text: seg.text.trim() })
     }
   }
   return out.sort((a, b) => a.start - b.start || a.end - b.end)
 }
+
+/** How the words that are heard are written. An "um" that was cut out still says that a sentence began or ended there. */
+function textOf(all: Word[], heard: LineWord[]): string {
+  const out: Array<Pick<Word, 'w' | 'um'>> = []
+  let next = heard[0].i
+  while (next > 0 && all[next - 1].um) next--
+  for (const w of heard) {
+    for (; next < w.i; next++) if (all[next].um) out.push(all[next])
+    out.push(w)
+    next = w.i + 1
+  }
+  return written(out)
+}
+
+/** The lines that say something (a line can be nothing but "um"). */
+export const spokenLines = (p: Project): Line[] => transcriptLines(p).filter((l) => l.text)
 
 // ---------- editing ----------
 
@@ -120,7 +187,22 @@ export function setSegmentText(p: Project, media: string, segment: string, text:
   const tr = p.transcripts?.[media]
   if (!tr) return p
   const clean = text.replace(/\s+/g, ' ').trim()
+  const timed = tr.segments.find((s) => s.id === segment)?.words
+  if (timed) return correctWords(p, media, segment, timed.map((_, i) => i), clean)
   const segments = clean ? tr.segments.map((s) => (s.id === segment ? { ...s, text: clean } : s)) : tr.segments.filter((s) => s.id !== segment)
+  return putTranscript(p, { ...tr, segments })
+}
+
+/** Corrects how some of the words of a segment (by number) are written: what a line shows after cuts can be a part of the segment. */
+export function correctWords(p: Project, media: string, segment: string, which: number[], text: string): Project {
+  const tr = p.transcripts?.[media]
+  const seg = tr?.segments.find((s) => s.id === segment)
+  if (!tr || !seg?.words || !which.length) return p
+  const some = new Set(which)
+  const first = seg.words.findIndex((_, i) => some.has(i))
+  const fresh = respell(seg.words.filter((_, i) => some.has(i)), text)
+  const words = [...seg.words.slice(0, first), ...fresh, ...seg.words.slice(first).filter((_, i) => !some.has(i + first))].sort((a, b) => a.a - b.a)
+  const segments = words.length ? tr.segments.map((s) => (s.id === segment ? { ...s, words, text: written(words) } : s)) : tr.segments.filter((s) => s.id !== segment)
   return putTranscript(p, { ...tr, segments })
 }
 
@@ -164,7 +246,24 @@ export function toText(lines: Line[]): string {
 // ---------- captions on the picture ----------
 
 /** A segment cut into pieces short enough for two lines on screen, each with its share of the time. */
-export function chunkLine(l: { start: number; end: number; text: string }, maxChars = 84): Array<{ start: number; end: number; text: string }> {
+export function chunkLine(l: Pick<Line, 'start' | 'end' | 'text' | 'words'>, maxChars = 84): Array<{ start: number; end: number; text: string }> {
+  if (l.words) {
+    // every piece when its words are heard; it stays until the next one, or for a moment when there is a pause
+    const said = l.words.filter((w) => !w.um)
+    const texts = l.text.split(' ')
+    if (texts.length === said.length) {
+      const out: Array<{ start: number; end: number; text: string }> = []
+      said.forEach((w, i) => {
+        const last = out[out.length - 1]
+        if (last && last.text.length + 1 + texts[i].length <= maxChars && w.start - last.end < 1.5) {
+          last.text += ` ${texts[i]}`
+          last.end = w.end
+        } else out.push({ start: w.start, end: w.end, text: texts[i] })
+      })
+      out.forEach((x, i) => (x.end = Math.min(x.end + 0.5, out[i + 1]?.start ?? Math.max(x.end, l.end))))
+      return out
+    }
+  }
   const words = l.text.split(/\s+/).filter(Boolean)
   const pieces: string[] = []
   let cur = ''
@@ -205,11 +304,18 @@ export function captionOverlays(lines: Line[]): TextOverlay[] {
   return out
 }
 
-/** Puts the transcript on the picture as captions (any captions made earlier are replaced; the person's own comments stay). */
+/** Puts the transcript on the picture as captions (any captions made earlier are replaced, by ones that look like them; the person's own comments stay). */
 export function withCaptions(p: Project): Project {
   const kept: Overlay[] = p.overlays.filter((o) => !o.caption)
-  return tidy({ ...p, overlays: [...kept, ...captionOverlays(transcriptLines(p))] })
+  const old = p.overlays.find((o): o is TextOverlay => !!o.caption && o.kind === 'text')
+  const look = old && { size: old.size, color: old.color, bg: old.bg, font: old.font, align: old.align, x: old.x, w: old.w }
+  // (moved up or down: that too, measured from the bottom, as a caption of two rows is higher)
+  const low = old ? old.y + captionHeight(old.text, old.size) : 0.95
+  const fresh = captionOverlays(spokenLines(p)).map((o) => (look ? { ...o, ...look, y: Math.max(0, low - captionHeight(o.text, look.size)) } : o))
+  return tidy({ ...p, overlays: [...kept, ...fresh] })
 }
+
+const captionHeight = (text: string, size: number): number => ((text.length > 62 ? 2 : 1) * size * 1.3 + size * 0.2) / 1080
 
 export const hasCaptions = (p: Project): boolean => p.overlays.some((o) => o.caption)
 export const withoutCaptions = (p: Project): Project => ({ ...p, overlays: p.overlays.filter((o) => !o.caption) })

@@ -4,6 +4,7 @@ import {
 } from './project.ts'
 import type { Look as Still } from './ai-look.ts'
 import { transcriptLines, withCaptions } from './transcript.ts'
+import { spansOf, speechSpans, takeOut, umsIn } from './word-cuts.ts'
 
 /**
  * The "Ask AI" helper. The AI never edits anything itself: it answers with a *plan* (a short list of steps written as JSON), the app checks
@@ -33,6 +34,7 @@ export type TitleStyle = 'dark' | 'gradient' | 'brand'
 export type VideoAction =
   | { op: 'cut'; from: number; to: number }
   | { op: 'cut_pauses'; minGap: number }
+  | { op: 'cut_ums' }
   | { op: 'title'; text: string; subtitle: string; seconds: number; at: 'start' | 'end'; style: TitleStyle }
   | { op: 'captions' }
   | { op: 'look'; preset: string | null; look: Look }
@@ -192,21 +194,13 @@ export function mergeSpans(spans: Array<[number, number]>): Array<[number, numbe
 
 /** The pauses between lines of speech: [from, to] stretches to take out, leaving PAUSE_KEEP seconds of the quiet. */
 export function pauseSpans(p: Project, minGap: number, duration: number): Array<[number, number]> {
-  const lines = transcriptLines(p)
+  const said = speechSpans(transcriptLines(p))
   const out: Array<[number, number]> = []
-  let heard = 0
-  let seen = false
-  for (const l of lines) {
-    if (seen) {
-      const gap = l.start - heard
-      if (gap >= minGap) {
-        const a = heard + PAUSE_KEEP / 2
-        const b = Math.min(duration, l.start - PAUSE_KEEP / 2)
-        if (b - a >= MIN_CUT) out.push([a, b])
-      }
-    }
-    heard = Math.max(heard, l.end)
-    seen = true
+  for (let i = 1; i < said.length; i++) {
+    const [heard, next] = [said[i - 1][1], said[i][0]]
+    if (next - heard < minGap) continue
+    const [a, b] = [heard + PAUSE_KEEP / 2, Math.min(duration, next - PAUSE_KEEP / 2)]
+    if (b - a >= MIN_CUT) out.push([a, b])
   }
   return out
 }
@@ -239,6 +233,14 @@ function checkVideoStep(raw: Record<string, unknown>, p: Project, ctx: VideoCont
       if (!spans.length) return { note: `There are no pauses longer than ${minGap} seconds between the words, so nothing needs cutting.` }
       const n = spans.length
       return step({ op: 'cut_pauses', minGap }, `Cut ${n} long pause${n === 1 ? '' : 's'} (saves ${saved(total(spans))})`, { spans, saves: total(spans) })
+    }
+    case 'cut_ums': {
+      const lines = transcriptLines(p)
+      if (!lines.some((l) => l.words)) return step({ op: 'cut_ums' }, 'Take out the “ums”', { needs: lines.length ? 'This transcript was made before words could be cut: transcribe the sound again.' : NEEDS_TRANSCRIPT })
+      const ums = umsIn(lines)
+      if (!ums.length) return { note: 'No “um” or “uh” was heard, so there is nothing to take out.' }
+      const spans = spansOf(p, ums)
+      return step({ op: 'cut_ums' }, `Take out ${ums.length} “um${ums.length === 1 ? '' : 's'}” (saves ${saved(total(spans))})`, { spans, saves: total(spans) })
     }
     case 'title': {
       const text = str(raw.text, 80)
@@ -476,7 +478,7 @@ export interface ApplyContext extends VideoContext {
 }
 
 /** The finished video's order of work: cuts and comments use times in the video as it is now, so they come first; captions follow the cuts; titles go in last. */
-const ORDER: Array<VideoAction['op']> = ['split', 'comment', 'hide', 'zoom', 'step', 'point', 'outline', 'spotlight', 'cut', 'cut_pauses', 'look', 'speed', 'camera', 'captions', 'title']
+const ORDER: Array<VideoAction['op']> = ['split', 'comment', 'hide', 'zoom', 'step', 'point', 'outline', 'spotlight', 'cut', 'cut_ums', 'cut_pauses', 'look', 'speed', 'camera', 'captions', 'title']
 
 type Pt = [number, number]
 
@@ -604,9 +606,15 @@ export function applyVideoPlan(p: Project, plan: Plan, chosen: ReadonlySet<strin
   }
   const marks = steps.map((s) => s.action).filter(isMarking)
   if (marks.length) next = placeMarks(next, marks, ctx)
-  const spans = mergeSpans([...by('cut'), ...by('cut_pauses')].flatMap((s) => s.spans ?? []))
-  // the latest stretch first, so the times of the earlier ones are still right
-  for (const [a, b] of [...spans].reverse()) if (b > a) next = removeSpan(next, a, Math.min(b, totalDuration(next) + 1e-6))
+  // the latest stretch first, so the times of the earlier ones are still right; between words the music plays on
+  const parts = by('cut').flatMap((s) => s.spans ?? [])
+  const spans = mergeSpans([...parts, ...by('cut_ums').flatMap((s) => s.spans ?? []), ...by('cut_pauses').flatMap((s) => s.spans ?? [])])
+  const media = Object.keys(p.transcripts ?? {})
+  for (const [a, b] of [...spans].reverse()) {
+    if (b <= a) continue
+    const to = Math.min(b, totalDuration(next) + 1e-6)
+    next = parts.some((x) => x[0] < b && x[1] > a) ? removeSpan(next, a, to) : takeOut(next, [[a, to]], media)
+  }
   for (const s of by('look')) {
     const a = s.action as Extract<VideoAction, { op: 'look' }>
     next = { ...next, clips: next.clips.map((c) => (c.kind !== 'image' && !isFloating(c) ? { ...c, look: a.look } : c)) }

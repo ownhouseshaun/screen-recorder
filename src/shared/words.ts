@@ -1,0 +1,233 @@
+/** A word as it is heard in a sound file: from and to in seconds of the file. */
+export interface Word {
+  w: string
+  a: number
+  b: number
+  /** An "um" or "uh": shown in the list, never in captions or files. */
+  um?: true
+}
+
+const bare = (w: string): string => w.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, '')
+/** Sounds that say nothing (English, and how German, French, Dutch, Afrikaans and Spanish write theirs). "Oh", "ah" and "mm-hmm" say something. */
+const UMS = new Set(['um', 'umm', 'ummm', 'uh', 'uhh', 'uhhh', 'uhm', 'uhmm', 'erm', 'ehm', 'hm', 'hmm', 'hmmm', 'äh', 'ähm', 'öh', 'öhm', 'euh', 'heu', 'eeh', 'eh'])
+export const isUm = (w: string): boolean => UMS.has(bare(w))
+
+/** What the engine says about a piece of a word: its text (bytes as characters 0–255) and the moment it is sure about, in seconds. */
+export interface Token {
+  bytes: string
+  at: number
+}
+
+/** A word with the moments the engine gives for its first and its last part, and how many letters the first part has. */
+export interface Heard {
+  w: string
+  first: number
+  last: number
+  lead: number
+}
+
+const decode = (bytes: string): string => new TextDecoder().decode(Uint8Array.from(bytes, (c) => c.charCodeAt(0)))
+/** Writing without spaces between words (Chinese, Japanese, Thai…): every sign counts as a word. */
+const NO_SPACES = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff]/
+
+/** Puts the engine's pieces together to words. A letter can be cut in two between pieces, so they are joined as bytes first. */
+export function heardWords(tokens: Token[]): Heard[] {
+  const out: Heard[] = []
+  let bytes = ''
+  let times: number[] = []
+  let lead = 0
+  const done = (): void => {
+    const w = decode(bytes).trim()
+    if (w) {
+      if (!/[\p{L}\p{N}]/u.test(w) && out.length) out[out.length - 1].w += w // punctuation on its own belongs to the word before
+      else out.push({ w, first: times[0], last: times[times.length - 1], lead })
+    }
+    bytes = ''
+    times = []
+    lead = 0
+  }
+  for (const t of tokens) {
+    if (t.bytes.startsWith(' ') || (bytes && NO_SPACES.test(decode(bytes)) && !decode(bytes).includes('\ufffd'))) done()
+    bytes += t.bytes
+    // (a comma or full stop has a moment of its own, in the quiet after the word)
+    if (/[^\s\p{P}]/u.test(decode(t.bytes)) || !times.length) times.push(t.at)
+    if (times.length === 1 && !lead) lead = bare(decode(t.bytes)).length
+  }
+  done()
+  return out
+}
+
+/** How loud the sound is in every hundredth of a second (dB; only differences matter). `pcm`: 16 000 samples a second. */
+export function loudness(pcm: Int16Array): Float32Array {
+  const n = Math.floor(pcm.length / 160)
+  const out = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    let e = 0
+    for (let k = i * 160; k < (i + 1) * 160; k++) e += pcm[k] * pcm[k]
+    out[i] = 10 * Math.log10(e / 160 + 1)
+  }
+  return out
+}
+
+/** Quiet = this much below how loud the speech round it is. */
+const BELOW = 30
+/** A quiet stretch this long (hundredths of a second) is a pause; a shorter one is part of speaking (before a t or k, say). */
+const PAUSE = 9
+/** A place a hundredth of a second further from where the border should be has to be this much quieter to be taken (dB). */
+const NEAR = 0.6
+/** How far round the estimate the quietest moment is looked for (seconds). */
+const ROUND = 0.03
+
+/**
+ * Where the words begin and end. The moment the engine gives is where a word (or a part of it) ends, give or take a few hundredths of a second
+ * (measured against another speech model). So the border between two words is just after the moment of the first, and as long before the moment
+ * of the next as its first part takes to say (by its letters); there it is the quietest moment. If there is a pause between them, all of it is.
+ */
+export function timeWords(given: Heard[], db: Float32Array): Word[] {
+  const len = db.length / 100
+  const f = (t: number): number => Math.min(db.length - 1, Math.max(0, Math.round(t * 100)))
+  // how loud speech is, for every five seconds
+  const loud: number[] = []
+  for (let i = 0; i < db.length; i += 500) loud.push([...db.slice(Math.max(0, i - 500), i + 1000)].sort((x, y) => x - y).at(-1 - Math.floor(Math.min(1500, db.length) * 0.05)) ?? 0)
+  const quiet = (i: number): boolean => db[i] < (loud[Math.floor(i / 500)] ?? 0) - BELOW
+  /** The longest pause in [lo, hi): [from, to) in seconds. */
+  const pause = (lo: number, hi: number): [number, number] | null => {
+    let best: [number, number] | null = null
+    for (let i = lo; i < hi; i++) {
+      if (!quiet(i)) continue
+      let j = i
+      while (j < hi && quiet(j)) j++
+      if (j - i >= PAUSE && (!best || j - i > best[1] - best[0])) best = [i, j]
+      i = j
+    }
+    return best && [best[0] / 100, best[1] / 100]
+  }
+  /** The quietest moment in [lo, hi], and rather one near `want`. */
+  const lowest = (lo: number, hi: number, want: number): number => {
+    let best = lo
+    let least = Infinity
+    for (let i = lo; i <= hi; i++) {
+      const v = ((db[i - 1] ?? db[i]) + 2 * db[i] + (db[i + 1] ?? db[i])) / 4 + Math.abs(i - want) * NEAR
+      if (v < least) [best, least] = [i, v]
+    }
+    return (best + 0.5) / 100
+  }
+  // Now and then the engine gives several words in a row the same moment (that of the last one). They share the speech since the word before, by their length.
+  const heard = given.map((h) => ({ ...h }))
+  for (let i = 1; i < heard.length; i++) {
+    let j = i
+    while (j + 1 < heard.length && heard[j + 1].last - heard[i].last < 0.03) j++
+    if (j === i) continue
+    const speech: number[] = []
+    for (let k = f(heard[i - 1].last + 0.03); k <= f(heard[j].last); k++) if (!quiet(k)) speech.push(k / 100)
+    const size = heard.slice(i, j + 1).map((h) => bare(h.w).length + 1)
+    const all = size.reduce((a, b) => a + b, 0)
+    let done = 0
+    for (let k = i; k <= j && speech.length; k++) {
+      const from = done
+      done += size[k - i]
+      heard[k].last = speech[Math.min(speech.length - 1, Math.round((done / all) * (speech.length - 1)))]
+      heard[k].first = Math.min(heard[k].last, speech[Math.round((from / all) * (speech.length - 1))] + 0.03 + 0.03 * Math.min(8, heard[k].lead))
+    }
+    i = j
+  }
+  const out: Word[] = heard.map(({ w }) => ({ w, a: 0, b: 0, ...(isUm(w) ? { um: true as const } : {}) }))
+  heard.forEach((h, i) => {
+    const next = heard[i + 1]
+    if (!i) {
+      const p = pause(f(h.first - 1), f(h.first - 0.04))
+      out[0].a = p ? p[1] : Math.max(0, h.first - 0.3)
+    }
+    if (!next) {
+      const p = pause(f(h.last - 0.08), f(h.last + 1.2))
+      out[i].b = p ? p[0] : Math.min(len, h.last + 0.12)
+      return
+    }
+    const p = pause(f(h.last - 0.12), f(Math.max(h.last, next.first - 0.05)))
+    const left = h.last + 0.05
+    const right = next.first - 0.055 - 0.03 * Math.min(8, next.lead)
+    const want = left * 0.65 + right * 0.35
+    out[i].b = p ? p[0] : lowest(f(want - ROUND), f(want + ROUND), f(want))
+    out[i + 1].a = p ? p[1] : out[i].b
+  })
+  // always in order, and never without any length
+  let at = 0
+  for (const w of out) {
+    w.a = Math.max(at, w.a)
+    w.b = Math.max(w.a + 0.02, w.b)
+    at = w.b
+  }
+  return out.map((w) => ({ ...w, a: Math.round(w.a * 1000) / 1000, b: Math.round(w.b * 1000) / 1000 }))
+}
+
+/** The words as they are written: without the "ums", and with the commas, full stops and capitals that belong there then. */
+export function written(words: Array<Pick<Word, 'w' | 'um'>>): string {
+  const out: string[] = []
+  let capital = false
+  for (const x of words) {
+    if (x.um) {
+      const end = /[.?!…]+["”’)]*$/.exec(x.w)?.[0]
+      const last = out.length - 1
+      if (end && last >= 0 && !/[.?!…]["”’)]*$/.test(out[last])) out[last] = out[last].replace(/[,;:–-]*$/, '') + end
+      if (/^\p{Lu}/u.test(x.w)) capital = true
+      continue
+    }
+    out.push(capital ? x.w.replace(/^\p{Ll}/u, (c) => c.toUpperCase()) : x.w)
+    capital = false
+  }
+  return out.join(NO_SPACES.test(out[0] ?? '') ? '' : ' ').trim()
+}
+
+/** The words after the person corrected how they are written: a word that is still there keeps its time, new ones share the time of what they replace. */
+export function respell(words: Word[], text: string): Word[] {
+  const next = text.split(/\s+/).filter(Boolean)
+  const old = words.filter((x) => !x.um)
+  const n = old.length
+  const m = next.length
+  const same = (i: number, j: number): boolean => bare(old[i].w) === bare(next[j])
+  // the longest common part, from the back
+  const best = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1))
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) best[i][j] = same(i, j) ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1])
+  const out: Word[] = []
+  let [i, j] = [0, 0]
+  while (i < n || j < m) {
+    if (i < n && j < m && same(i, j)) {
+      out.push({ ...old[i++], w: next[j++] })
+      continue
+    }
+    const [i0, j0] = [i, j]
+    while ((i < n || j < m) && !(i < n && j < m && same(i, j) && best[i][j] === best[i + 1][j + 1] + 1)) {
+      if (j >= m || (i < n && best[i + 1][j] >= best[i][j + 1])) i++
+      else j++
+    }
+    const fresh = next.slice(j0, j)
+    if (!fresh.length) continue
+    const a = i > i0 ? old[i0].a : (out[out.length - 1]?.b ?? old[i]?.a ?? 0)
+    const b = i > i0 ? old[i - 1].b : Math.max(a, old[i]?.a ?? a)
+    const total = fresh.reduce((s, w) => s + w.length, 0)
+    let at = a
+    for (const w of fresh) {
+      const to = at + ((b - a) * w.length) / total
+      out.push({ w, a: at, b: to })
+      at = to
+    }
+  }
+  return [...out, ...words.filter((x) => x.um)].sort((x, y) => x.a - y.a || x.b - y.b)
+}
+
+/** The pause that is left where words are cut out: never longer than it was, and at most this (seconds). */
+const LEFT = 0.3
+
+/** What has to go from the sound file to be rid of the words `from`…`to` (by number): [seconds, seconds). `min`, `max`: how far the sound goes on, before the first word and after the last. */
+export function cutOf(words: Word[], from: number, to: number, min = 0, max = Infinity): [number, number] {
+  const before = words[from - 1]?.b
+  const after = words[to + 1]?.a
+  const lo = before === undefined || before < min ? null : before
+  const hi = after === undefined || after > max ? null : after
+  // at the very beginning or end the quiet there stays as it is
+  if (lo === null || hi === null) return [lo === null ? words[from].a : lo + Math.min(LEFT / 2, words[from].a - lo), hi === null ? words[to].b : hi - Math.min(LEFT / 2, hi - words[to].b)]
+  const [front, back] = [words[from].a - lo, hi - words[to].b]
+  const keep = Math.min(LEFT, front + back)
+  const tail = Math.min(back, Math.max(keep / 2, keep - front))
+  return [lo + (keep - tail), hi - tail]
+}

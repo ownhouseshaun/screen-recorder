@@ -1,7 +1,8 @@
 import { clicksOnTimeline } from './auto-zoom.ts'
+import { goesOn } from './runs.ts'
 import { keyOverlays } from './key-labels.ts'
 import { clipEnd, isFloating, isFullBox, layerOf, newId, trackById, zoomTarget, type Clip, type Overlay, type Project, type TextOverlay } from './project.ts'
-import { chunkLine, transcriptLines } from './transcript.ts'
+import { chunkLine, spokenLines } from './transcript.ts'
 
 /** The upright version for TikTok, Reels and Shorts: always this size. */
 export const UPRIGHT = { width: 1080, height: 1920 } as const
@@ -49,7 +50,8 @@ function stretches(p: Project, total: number): Stretch[] {
     const mid = (from + to) / 2
     const clip = shown.filter((c) => c.start <= mid && clipEnd(c) > mid).sort((a, b) => layerOf(p, b.track) - layerOf(p, a.track))[0] ?? null
     const last = out[out.length - 1]
-    if (last && last.clip === clip) last.to = to
+    // (a word or a pause that was cut out is no new scene: the window goes on as if nothing had happened)
+    if (last && (last.clip === clip || (last.clip && clip && goesOn(last.clip, clip) && clip.in - last.clip.out < 2))) Object.assign(last, { to, clip })
     else out.push({ from, to, clip })
   }
   return out
@@ -103,7 +105,7 @@ const BOTTOM = 0.8
 
 /** The words as captions made for an upright picture: short, and never cut off at the sides. */
 export function uprightCaptions(p: Project): TextOverlay[] {
-  return transcriptLines(p).flatMap((l) => chunkLine(l, 46)).map((c) => {
+  return spokenLines(p).flatMap((l) => chunkLine(l, 46)).map((c) => {
     const rows = Math.max(1, Math.ceil(c.text.length / 25))
     const h = (rows * CAPTION * 1.3 + CAPTION * 0.2) / 1080
     return {

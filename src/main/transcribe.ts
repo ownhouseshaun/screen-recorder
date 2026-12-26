@@ -6,7 +6,7 @@ import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app, net } from 'electron'
 import { runFfmpeg } from './ffmpeg.ts'
-import { explainExit, parseWhisper, type TranscribeResult } from '../shared/whisper.ts'
+import { explainExit, languageHeard, parseWhisper, UM_HINT, type TranscribeResult } from '../shared/whisper.ts'
 
 /**
  * Speech to text, on this computer: the words never leave it. The engine is whisper.cpp (a small command-line program built by the
@@ -59,6 +59,8 @@ export class Transcriber {
   private child: ChildProcess | null = null
   private abort: AbortController | null = null
   private busy = false
+  /** The person pressed Stop. */
+  private stopped = false
 
   status(): TranscribeStatus {
     return { engine: existsSync(whisperPath()), model: this.hasModel(), modelBytes: MODEL.bytes, modelName: 'Base · many languages' }
@@ -77,6 +79,7 @@ export class Transcriber {
   }
 
   cancel(): void {
+    this.stopped = true
     this.abort?.abort()
     this.child?.kill()
   }
@@ -133,44 +136,30 @@ export class Transcriber {
     const bin = whisperPath()
     if (!existsSync(bin)) throw new Error('This copy of Screen Snap doesn’t include the speech engine.')
     this.busy = true
+    this.stopped = false
     const work = mkdtempSync(join(tmpdir(), 'snap-speech-'))
     try {
       await this.ensureModel(progress)
       progress({ phase: 'audio', percent: 0 })
       const wav = join(work, 'speech.wav')
       const cut = await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav], 30 * 60 * 1000)
+      if (this.stopped) throw new Error('Stopped.')
       if (!cut.ok || !existsSync(wav)) throw new Error('The sound couldn’t be read from that file.')
       progress({ phase: 'speech', percent: 0 })
-      const lang = /^[a-z]{2,3}$/.test(language) ? language : 'auto'
       const threads = Math.max(1, Math.min(8, availableParallelism() - 1))
+      const common = ['-m', modelPath(), '-f', wav, '-ng', '-t', String(threads)]
+      // which language comes first: what the engine is told beforehand depends on it
+      let lang = /^[a-z]{2,3}$/.test(language) && language !== 'auto' ? language : 'auto'
+      if (lang === 'auto') lang = languageHeard((await this.listen(bin, [...common, '-l', 'auto', '-dl'], () => undefined)).tail) ?? 'auto'
       const prefix = join(work, 'out')
-      const code = await new Promise<{ code: number | null; signal: string | null; tail: string }>((resolve, reject) => {
-        const child = (this.child = spawn(bin, ['-m', modelPath(), '-f', wav, '-l', lang, '-oj', '-of', prefix, '-pp', '-ng', '-t', String(threads)], { windowsHide: true }))
-        let tail = ''
-        let last = -1
-        child.stderr.on('data', (d: Buffer) => {
-          const s = d.toString()
-          tail = (tail + s).slice(-1500)
-          const m = /progress\s*=\s*(\d+)%/g
-          let x: RegExpExecArray | null
-          while ((x = m.exec(s))) {
-            const pct = Math.min(99, Number(x[1]))
-            if (pct !== last) {
-              last = pct
-              progress({ phase: 'speech', percent: pct })
-            }
-          }
-        })
-        child.stdout.resume()
-        child.once('error', (err) => reject(err))
-        child.once('close', (c, signal) => resolve({ code: c, signal, tail }))
-      })
-      this.child = null
+      // -ojf, -dtw: when every word is said, as exactly as the engine knows (that needs its plain way of paying attention, -nfa)
+      const args = [...common, '-l', lang, '-ojf', '-of', prefix, '-pp', '-nfa', '-dtw', MODEL.id, ...(lang === 'en' ? ['--prompt', UM_HINT, '--carry-initial-prompt'] : [])]
+      const code = await this.listen(bin, args, (percent) => progress({ phase: 'speech', percent }))
       if (code.code !== 0) throw new Error(explainExit(code.code, code.signal, code.tail))
       const json = `${prefix}.json`
       if (!existsSync(json)) throw new Error('The speech engine finished without writing anything.')
       progress({ phase: 'speech', percent: 100 })
-      return parseWhisper(readFileSync(json, 'utf8'))
+      return parseWhisper(readFileSync(json, 'latin1'), samplesOf(readFileSync(wav)))
     } finally {
       this.busy = false
       this.child = null
@@ -178,4 +167,41 @@ export class Transcriber {
       rmSync(work, { recursive: true, force: true })
     }
   }
+
+  /** Runs the speech program and waits for it, telling how far it is. */
+  private async listen(bin: string, args: string[], progress: (percent: number) => void): Promise<{ code: number | null; signal: string | null; tail: string }> {
+    const done = await new Promise<{ code: number | null; signal: string | null; tail: string }>((resolve, reject) => {
+      const child = (this.child = spawn(bin, args, { windowsHide: true }))
+      let tail = ''
+      let last = -1
+      child.stderr.on('data', (d: Buffer) => {
+        const s = d.toString()
+        tail = (tail + s).slice(-6000)
+        const m = /progress\s*=\s*(\d+)%/g
+        let x: RegExpExecArray | null
+        while ((x = m.exec(s))) {
+          const pct = Math.min(99, Number(x[1]))
+          if (pct !== last) {
+            last = pct
+            progress(pct)
+          }
+        }
+      })
+      child.stdout.resume()
+      child.once('error', (err) => reject(err))
+      child.once('close', (c, signal) => resolve({ code: c, signal, tail }))
+    })
+    this.child = null
+    if (this.stopped) throw new Error('Stopped.')
+    return done
+  }
+}
+
+/** The samples of a sound file as FFmpeg writes it (16-bit, one channel): what is in its "data" part. */
+export function samplesOf(wav: Buffer): Int16Array {
+  let at = 12
+  while (at + 8 <= wav.length && wav.toString('latin1', at, at + 4) !== 'data') at += 8 + wav.readUInt32LE(at + 4) + (wav.readUInt32LE(at + 4) % 2)
+  const from = Math.min(wav.length, at + 8)
+  const n = Math.floor(Math.min(wav.length - from, at + 8 <= wav.length ? wav.readUInt32LE(at + 4) : 0) / 2)
+  return new Int16Array(wav.buffer.slice(wav.byteOffset + from, wav.byteOffset + from + n * 2))
 }

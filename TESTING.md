@@ -66,6 +66,8 @@ If anything fails, send a screenshot plus the newest file from the logs folder. 
 ## Transcript
 
 - [ ] **First use:** open the **Transcript** tool (left). *Speech model* says *Not downloaded* (about 148 MB). Press **Transcribe** next to the microphone (or any sound). A bar shows the download, then *Listening… N%*. Next time there is no download.
+- [ ] **Cut by words:** record yourself talking for a minute, with a few “um”s and a long silence. Press **Transcribe**. The words appear with the “um”s marked. Click a word, drag over several, press **▶ Hear**, then **Delete**: that part of the video is gone and the rest runs on without a click in the sound. *Undo* brings it back. **Take out N “ums”** removes them all at once, **Shorten long pauses** the silences (not where you clicked something). **Fix spelling** changes what is written and not the video. Watch *Preview final video* and the saved file.
+- [ ] **Transcripts from before:** a recording that was transcribed with an earlier version still shows its lines, and says to press *Redo* to cut by words.
 - [ ] **Lines:** each line has a time. Clicking a time jumps the video there; the line being spoken is highlighted while playing. Click the words, change them, press Enter: the new words stay (Esc undoes). Cut or move the piece: the words follow it.
 - [ ] **Captions:** *Add as captions* puts the lines on the picture near the bottom, each while it is spoken. Save the video and play it: the captions are in it. *Update captions* replaces them (your own comments stay); *Remove captions* takes them away.
 - [ ] **Files:** *Save as…* → *Subtitles (.srt)* → open the file in a player next to the saved video: the words match the speech. *.txt* is plain text.

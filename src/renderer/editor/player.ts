@@ -1,6 +1,6 @@
 import {
   activeClips, cleanLook, envAt, clipEnd, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, isDrawn, isFloating, isFullBox, isNeutralLook, layerOf, lookMatrix,
-  overlayAlpha, soundOn, pixelGrid, zoomState, trackById, type BlurOverlay, type Clip, type Sound, type Click, type Project
+  overlayAlpha, soundAt, soundOn, pixelGrid, zoomState, trackById, type BlurOverlay, type Clip, type Sound, type Click, type Project
 } from '../../shared/project.ts'
 import { clickAt, clipClicks } from '../../shared/auto-zoom.ts'
 import { drawCard, drawOverlay, drawRing, frameFor, ringSide } from './draw.ts'
@@ -379,7 +379,7 @@ export class Player {
         continue
       }
       let pos = m.offset + rel * m.speed
-      if (m.loop && m.duration > 0) pos = m.offset + ((rel * m.speed) % Math.max(0.1, m.duration - m.offset))
+      if (m.loop) pos = soundAt(m, rel * m.speed)
       const fi = m.fadeIn > 0 ? clampNum(rel / m.fadeIn, 0, 1) : 1
       const fo = m.fadeOut > 0 ? clampNum((len - rel) / m.fadeOut, 0, 1) : 1
       a.volume = clampNum(m.volume * fi * fo * envAt(m.volEnv, rel) * (m.duck && voice ? 0.3 : 1), 0, 1)

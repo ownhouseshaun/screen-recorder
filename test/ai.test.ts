@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addCameraClip, isFloating, newProject, totalDuration, type Project } from '../src/shared/project.ts'
+import { addCameraClip, addSound, isFloating, newProject, totalDuration, type Project } from '../src/shared/project.ts'
 import { putTranscript, transcriptLines, type Transcript } from '../src/shared/transcript.ts'
 import {
   applyVideoPlan, cutsEverything, doable, finishedLength, extractJson, lengthAfter, MAX_STEPS, mergeSpans, pauseSpans, readRawPlan, resolveShotPlan, resolveVideoPlan, sentSize, clockText, ANTHROPIC_PICTURE, OTHER_PICTURE, groupShot, pictureTokens, shotActions, SHOT_MAX_STEPS,
@@ -261,4 +261,20 @@ test('cuts that would leave nothing of the video are noticed, one by one or toge
   const halves = plan(p, [{ op: 'cut', from: 0, to: 35 }, { op: 'cut', from: 30, to: 60 }])
   assert.equal(cutsEverything(p, halves, all(halves)), true)
   assert.equal(cutsEverything(p, halves, new Set(['s1'])), false)
+})
+
+test('“take out the ums”: every one is cut, music plays on, and it says why when it can’t', () => {
+  const words = [{ w: 'So', a: 1, b: 1.5 }, { w: 'um', a: 2, b: 2.5, um: true as const }, { w: 'yes', a: 3, b: 3.5 }]
+  let p: Project = { ...newProject({ duration: 20, width: 1920, height: 1080, hasAudio: true }) }
+  assert.match(plan(p, [{ op: 'cut_ums' }]).steps[0].needs ?? '', /transcri/i)
+  p = putTranscript(p, { media: 'recording', language: 'en', made: 1, segments: [{ id: 'a', start: 1, end: 3.5, text: 'So yes' }] })
+  assert.match(plan(p, [{ op: 'cut_ums' }]).steps[0].needs ?? '', /again/)
+  p = putTranscript(p, { media: 'recording', language: 'en', made: 1, segments: [{ id: 'a', start: 1, end: 3.5, text: 'So yes', words }] })
+  p = addSound(p, { id: 'm', origin: 'music', media: 'song', name: 'Song', duration: 100, offset: 0, start: 0, length: 20, speed: 1, volume: 1, fadeIn: 0, fadeOut: 0, loop: false, duck: false }).project
+  const pl = plan(p, [{ op: 'cut_ums' }])
+  assert.match(JSON.stringify(pl.steps[0]), /Take out 1 “um”/)
+  const out = applyVideoPlan(p, pl, all(pl), ctx(p))
+  assert.equal(transcriptLines(out)[0].words!.length, 2)
+  assert.equal(out.sounds.length, 1)
+  assert.ok(Math.abs(totalDuration(out) - 18.8) < 0.02, String(totalDuration(out)))
 })

@@ -6,7 +6,8 @@ import { usualBackdrop, zoomLevel, type Actions } from './actions.ts'
 import type { AskAi } from './ask-ai.ts'
 import { openBrandKit } from './brand.ts'
 import { CARD_STYLES, SYSTEM_FONTS } from './defaults.ts'
-import { audibleMedia, clock, hasCaptions, mediaOfPiece, transcriptLines, type Line } from '../../shared/transcript.ts'
+import { WordList } from './word-list.ts'
+import { audibleMedia, clock, hasCaptions, mediaOfPiece, spokenLines } from '../../shared/transcript.ts'
 import { button, foldSection, h, number, range, section, select, toggle } from './dom.ts'
 import { luminance } from './draw.ts'
 import { levelEditor } from './level.ts'
@@ -291,8 +292,7 @@ export class Panels {
 
   // ---------- transcript ----------
 
-  private lineData: Line[] = []
-  private lineEls = new Map<string, HTMLElement>()
+  private words: WordList | null = null
 
   /** What a sound file is called in the Transcript tool. */
   private speechName(media: string): string {
@@ -330,8 +330,9 @@ export class Panels {
   private markLine(): void {
     const t = this.store.playhead
     let now: string | null = null
-    for (const l of this.lineData) if (t >= l.start - 0.02 && t < l.end) now = l.id
-    for (const [id, el] of this.lineEls) {
+    if (!this.words) return
+    for (const l of this.words.lines) if (t >= l.start - 0.02 && t < l.end) now = l.id
+    for (const [id, el] of this.words.rows) {
       const on = id === now
       if (el.classList.contains('now') !== on) {
         el.classList.toggle('now', on)
@@ -346,7 +347,7 @@ export class Panels {
     const p = s.project
     const sp = a.speech
     const job = a.job
-    const lines = transcriptLines(p)
+    const lines = spokenLines(p)
     const mb = sp ? Math.round(sp.modelBytes / 1e6) : 148
     const progress = (id: string): HTMLElement =>
       h('div', { class: 'tr-job', id }, h('div', { class: 'tr-job-row' }, h('span', { id: 'tr-job-label', text: 'Starting…' }), button('Stop', () => a.cancelTranscribe(), 'ghost small', { id: 'tr-stop' })), h('div', { class: 'tr-progress', id: 'tr-bar' }, h('i', { style: `width:${job?.percent ?? 0}%` })))
@@ -371,41 +372,21 @@ export class Panels {
         button(running ? 'Working…' : have(media) ? 'Redo' : 'Transcribe', () => void a.transcribe(media), have(media) ? 'ghost small' : 'primary small', { 'data-act': 'transcribe', disabled: !!job || (sp ? !sp.engine : true) }))
     })
     const lang = select(LANGUAGES, a.transcribeLanguage, (v) => { a.transcribeLanguage = v }, 'tr-language')
-    const sourcesFold = foldSection('tr-sources', 'What to transcribe', `${sources.length} with sound`, true,
+    const sourcesFold = foldSection('tr-sources', 'What to transcribe', `${sources.length} with sound`, !lines.length || !!job,
       ...(rows.length ? rows : [h('p', { class: 'tip', text: 'Nothing in the video has sound yet.' })]),
       h('div', { class: 'tr-lang' }, h('span', { class: 'muted', text: 'Language' }), lang),
       ...(job && job.phase !== 'model' ? [progress('tr-job')] : []))
 
     // the words, as they fall in the finished video
-    this.lineData = lines
-    this.lineEls = new Map()
-    const list = h('div', { class: 'tr-lines', id: 'tr-lines' })
-    for (const l of lines) {
-      const text = h('span', { class: 'ln-text', contenteditable: 'plaintext-only', spellcheck: 'false', text: l.text })
-      let before = l.text
-      text.addEventListener('focus', () => { before = text.textContent ?? l.text })
-      text.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); text.blur() }
-        if (e.key === 'Escape') { text.textContent = before; text.blur() }
-        e.stopPropagation()
-      })
-      text.addEventListener('blur', () => {
-        const now = (text.textContent ?? '').replace(/\s+/g, ' ').trim()
-        if (now !== l.text) a.setLine(l.media, l.segment, now)
-      })
-      const row = h('div', { class: 'ln', 'data-id': l.id }, h('time', { text: clock(l.start), title: 'Jump here', onClick: () => { s.setPlaying(false); s.seek(l.start) } }), text)
-      this.lineEls.set(l.id, row)
-      list.append(row)
-    }
+    this.words ??= new WordList(s, (text) => a.onNote(text))
+    const wordsShown = this.words.render(() => this.renderDrawer())
     const caps = hasCaptions(p)
     const save = select([['', 'Save as…'], ['txt', 'Text (.txt)'], ['srt', 'Subtitles (.srt)'], ['vtt', 'Subtitles (.vtt)']], '', (v) => {
       if (v) void a.saveTranscript(v as 'txt' | 'srt' | 'vtt')
       save.value = ''
     }, 'tr-save')
     const linesFold = foldSection('tr-lines', 'Transcript', `${lines.length} line${lines.length === 1 ? '' : 's'}`, true,
-      ...(lines.length
-        ? [list, h('p', { class: 'tip', text: 'Click a time to jump there. Click the words to correct them (Enter to keep, Esc to undo).' })]
-        : [h('p', { class: 'tip', text: 'Nothing yet: press Transcribe on a sound above and the words appear here.' })]),
+      ...wordsShown,
       h('div', { class: 'tr-actions' },
         button(caps ? 'Update captions' : 'Add as captions', () => a.addCaptions(), 'primary small', { id: 'tr-captions', disabled: !lines.length, title: 'Put the words on the picture as captions (comments you can still move and change)' }),
         ...(caps ? [button('Remove captions', () => a.removeCaptions(), 'ghost small', { id: 'tr-captions-off' })] : []),

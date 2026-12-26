@@ -1,5 +1,5 @@
 import { clipEnd, isFloating, totalDuration, trackById, type Project } from './project.ts'
-import { transcriptLines } from './transcript.ts'
+import { spokenLines } from './transcript.ts'
 import { EYES_MAX_STEPS, MAX_STEPS, PAUSE_KEEP, SHOT_MAX_STEPS, type SentPicture } from './ai.ts'
 import type { Look } from './ai-look.ts'
 
@@ -45,7 +45,7 @@ export function buildVideoDigest(p: Project, info: DigestInfo): string {
   }
   if (texts.some((o) => o.caption)) lines.push('Captions are already on the video.')
   if (info.brandFonts.length) lines.push(`The person's own fonts: ${info.brandFonts.slice(0, 5).join(', ')}.`)
-  const said = transcriptLines(p)
+  const said = spokenLines(p)
   if (!said.length) lines.push(`Transcript: none yet (the person has not written down what is said).${p.clips.some((c) => c.hasAudio) ? ' The video does have sound.' : ''}`)
   else {
     lines.push('Transcript (start–end in seconds, as heard in the video now):')
@@ -95,6 +95,7 @@ ${format(eyes === 'seen' ? EYES_MAX_STEPS : MAX_STEPS)}${eyes === 'ask' ? `\n${M
 
 All times are seconds in the video as it is NOW (before any step of your plan). The steps you may use (these are all of them):
 - {"op":"cut","from":12.5,"to":18}  take that stretch out; everything after it moves earlier. Use it to shorten the video, remove a mistake or a part the person names.
+- {"op":"cut_ums"}  take out every "um" and "uh" (the editor finds them; they are not in the transcript you see). Use it when the person asks for that, or asks to make the speech cleaner or tighter. Only when a transcript is there.
 - {"op":"cut_pauses","min_gap":1.5}  take out the silences between spoken lines (the editor finds them from the transcript and leaves about ${PAUSE_KEEP} s). Only when a transcript exists. min_gap is the shortest pause to cut, in seconds.
 - {"op":"title","text":"Quarterly demo","subtitle":"optional","seconds":3,"at":"start","style":"dark"}  a title card; at is "start" or "end"; style is "dark", "gradient" or "brand".
 - {"op":"captions"}  put the transcript on the picture as captions. Only when a transcript exists.
@@ -107,7 +108,7 @@ All times are seconds in the video as it is NOW (before any step of your plan). 
 How to work:
 - To make the video a target length, work out how many seconds must go and choose cuts: long pauses first, then the least important parts, judged from the transcript. Say in "summary" how long the result will be.
 - Never cut inside a sentence unless the person asked; cut between transcript lines.
-- Words cannot be cut one by one (the editor only knows whole lines), so "remove the ums" is something you must put in "cannot".
+- You cannot cut single words (you only see whole lines): put that in "cannot", and say that the person can mark words in the Transcript tool and delete them. Only for "um" and "uh" there is cut_ums.
 - If the request needs something that is not in the list above (for example adding music or a picture, or changing a voice), put it in "cannot" and plan what you can.${eyes === 'seen' ? PLACE_RULES : eyes === 'words' ? CANNOT_SEE : ''}
 
 ${SAFETY}`

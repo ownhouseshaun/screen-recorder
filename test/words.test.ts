@@ -1,0 +1,70 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { cutOf, heardWords, isUm, loudness, respell, timeWords, written, type Word } from '../src/shared/words.ts'
+import { languageHeard, parseWhisper } from '../src/shared/whisper.ts'
+
+const bytes = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s))
+const W = (list: Array<[string, number, number]>): Word[] => list.map(([w, a, b]) => ({ w, a, b, ...(isUm(w) ? { um: true as const } : {}) }))
+
+test('the engine’s pieces become words, with commas on the word before, also when a letter is cut in two', () => {
+  const t = (s: string, at: number): { bytes: string; at: number } => ({ bytes: s, at })
+  assert.deepEqual(heardWords([t(' Unf', 1), t('air', 1.2), t(',', 1.6), t(' uh', 2), t('.', 2.4)]).map((x) => [x.w, x.first, x.last, x.lead]), [['Unfair,', 1, 1.2, 3], ['uh.', 2, 2, 2]])
+  const cut = bytes(' één') // é is two bytes
+  assert.deepEqual(heardWords([t(cut.slice(0, 2), 1), t(cut.slice(2), 1.1), t(bytes(' “ja”'), 2)]).map((x) => x.w), ['één', '“ja”'])
+  assert.deepEqual(heardWords([t(bytes('你'), 1), t(bytes('好'), 2)]).map((x) => x.w), ['你', '好'])
+})
+
+test('only sounds that say nothing are “ums”', () => {
+  for (const w of ['um', 'Um,', 'uh...', 'UHM', 'ähm']) assert.ok(isUm(w), w)
+  for (const w of ['oh', 'umbrella', 'a', 'mm-hmm', 'ah', 'human', '']) assert.ok(!isUm(w), w)
+})
+
+test('a word begins and ends where the sound does', () => {
+  // three words of noise: 0.50–0.90, right after it 0.94–1.10, and after a pause 2.00–2.40
+  const pcm = new Int16Array(16000 * 3)
+  let r = 1
+  for (const [a, b] of [[0.5, 0.9], [0.94, 1.1], [2, 2.4]]) for (let i = Math.round(a * 16000); i < b * 16000; i++) pcm[i] = ((r = (r * 16807) % 2147483647) % 12000) - 6000
+  const words = timeWords([{ w: 'one', first: 0.89, last: 0.89, lead: 3 }, { w: 'two', first: 1.09, last: 1.09, lead: 3 }, { w: 'three', first: 2.37, last: 2.37, lead: 5 }], loudness(pcm))
+  const near = (x: number, y: number): void => assert.ok(Math.abs(x - y) <= 0.03, `${x} is not ${y}`)
+  near(words[0].a, 0.5); near(words[0].b, 0.92); near(words[1].a, 0.92); near(words[1].b, 1.1); near(words[2].a, 2); near(words[2].b, 2.4)
+  // the same moment for several words in a row: they share the speech, in order
+  const pile = timeWords([{ w: 'one', first: 0.6, last: 0.6, lead: 3 }, { w: 'two', first: 2.4, last: 2.4, lead: 3 }, { w: 'three', first: 2.4, last: 2.4, lead: 5 }], loudness(pcm))
+  assert.ok(pile[1].b < 2.2 && pile.every((w, i) => w.b > w.a && (!i || w.a >= pile[i - 1].b)), JSON.stringify(pile))
+  assert.deepEqual(timeWords([], loudness(pcm)), [])
+})
+
+test('what is written has no “ums”, and reads as if they never were there', () => {
+  assert.equal(written(W([['Uh,', 0, 1], ['actually,', 1, 2], ['um,', 2, 3], ['one', 3, 4], ['thing,', 4, 5], ['uh.', 5, 6]])), 'Actually, one thing.')
+  assert.equal(written(W([['Um.', 0, 1]])), '')
+})
+
+test('a cut leaves a natural pause, never a longer one than there was, and nothing of the words', () => {
+  const w = W([['a', 0, 1], ['um', 1.5, 2], ['b', 3, 4], ['c', 4, 5]])
+  const [a, b] = cutOf(w, 1, 1)
+  assert.ok(a >= 1 && a <= 1.5 && b >= 2 && b <= 3 && Math.abs(a - 1 + (3 - b) - 0.3) < 1e-9, `${a} ${b}`)
+  const [c, d] = cutOf(w, 2, 2) // no pause after it: then all that is kept is in front
+  assert.ok(Math.abs(d - 4) < 1e-9 && Math.abs(c - 2.3) < 1e-9, `${c} ${d}`)
+  assert.deepEqual(cutOf(w, 0, 0).map((x) => Math.round(x * 100) / 100), [0, 1.35])
+  assert.deepEqual(cutOf(w, 3, 3), [4, 5])
+})
+
+test('a corrected line keeps the time of every word that is still there', () => {
+  const w = W([['I', 0, 1], ['um', 1, 2], ['love', 2, 3], ['peppers', 3, 5], ['a', 5, 6], ['lot', 6, 7]])
+  const r = respell(w, 'I love papyrus and reeds a lot!')
+  assert.deepEqual(r.map((x) => x.w), ['I', 'um', 'love', 'papyrus', 'and', 'reeds', 'a', 'lot!'])
+  assert.ok(r[3].a === 3 && Math.abs(r[5].b - 5) < 1e-9 && r[7].a === 6 && r[1].um)
+  assert.deepEqual(respell(w, 'I love a lot').map((x) => x.w), ['I', 'um', 'love', 'a', 'lot'])
+  assert.deepEqual(respell(w, '').map((x) => x.w), ['um'])
+})
+
+test('what the engine wrote is read with its words, and which language it heard', () => {
+  const j = JSON.stringify({ result: { language: 'en' }, transcription: [
+    { offsets: { from: 0, to: 2000 }, text: ' Uh, hello.', tokens: [{ text: '[_BEG_]', t_dtw: -1 }, { text: ' Uh', t_dtw: 60 }, { text: ',', t_dtw: 70 }, { text: ' hello', t_dtw: 150 }, { text: '.', t_dtw: 160 }] },
+    { offsets: { from: 2000, to: 4000 }, text: ' [BLANK_AUDIO]', tokens: [{ text: ' [BLANK_AUDIO]', t_dtw: 300 }] }
+  ] })
+  const r = parseWhisper(j, new Int16Array(16000 * 4))
+  assert.deepEqual(r.segments.map((s) => [s.text, s.words?.map((w) => [w.w, !!w.um])]), [['Hello.', [['Uh,', true], ['hello.', false]]]])
+  assert.equal(parseWhisper(j).segments[0].words, undefined)
+  assert.equal(languageHeard('x\nwhisper_full_with_state: auto-detected language: af (p = 0.83)\n'), 'af')
+  assert.equal(languageHeard('nothing'), null)
+})

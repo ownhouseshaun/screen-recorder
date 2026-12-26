@@ -1,0 +1,115 @@
+'use strict'
+// Cutting the video by its words. With the real speech engine (on Windows, or where E2E_WHISPER says it is) on real speech with real "uh"s: they are taken
+// out, the video is saved, and the engine listens to what was saved. Without it a stand-in makes the words up.
+const fs = require('node:fs')
+const path = require('node:path')
+const { spawnSync } = require('node:child_process')
+
+async function wordsSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, save, setSettings, answerPicker, FFMPEG, ROOT }) {
+  log('--- cutting by words ---')
+  const real = isWin || !!process.env.E2E_WHISPER
+  await setSettings(main, { micEnabled: false, systemAudio: false, autoZoom: false, clickRings: false, keepProjects: false })
+  const { editor } = await record(app, main, 'words', { seconds: 16 })
+  await editor.click('#tool-music')
+  await answerPicker(app, [path.join(ROOT, 'test', 'fixtures', 'ums.flac')])
+  await editor.click('#add-music')
+  await editor.waitForFunction(() => window.__editor.store.project.sounds.length === 1, null, { timeout: 15000 })
+  const media = await editor.evaluate(() => window.__editor.store.project.sounds[0].media)
+  await editor.click('#tool-transcript')
+  await editor.waitForSelector(`#tr-src-${media} [data-act="transcribe"]:not([disabled])`, { timeout: 15000 })
+  await editor.click(`#tr-src-${media} [data-act="transcribe"]`)
+  await editor.waitForFunction((m) => !!window.__editor.store.project.transcripts?.[m], media, { timeout: real ? 480000 : 60000 })
+  await editor.waitForSelector('#tr-lines .w', { timeout: 10000 }).catch(() => undefined)
+  const state = () => editor.evaluate(() => {
+    const s = window.__editor.store
+    return { words: [...document.querySelectorAll('#tr-lines .w')].map((w) => w.textContent), ums: [...document.querySelectorAll('#tr-lines .w.um')].length, d: s.duration, clips: s.project.clips.length, sounds: s.project.sounds.length, t: s.playhead }
+  })
+  const start = await state()
+  await shot(editor, 'words')
+  const least = real ? 4 : 1
+  check('Words: every word is in the list, and the “ums” are marked', start.words.length > 12 && start.ums >= least && start.ums <= 6, JSON.stringify({ n: start.words.length, ums: start.ums, words: start.words.join(' ') }))
+
+  // mark words with the mouse, look, change one's mind
+  const word = (i) => editor.locator('#tr-lines .w').nth(i)
+  await word(3).click()
+  const one = await editor.evaluate(() => ({ on: document.querySelectorAll('.w.on').length, bar: document.getElementById('cut-bar').textContent }))
+  check('Words: a click marks a word and goes to it, and says how much it is', one.on === 1 && /^1 word · [\d.]+ s/.test(one.bar) && (await state()).t > 0.3, JSON.stringify(one))
+  const [a, b] = [await word(4).boundingBox(), await word(6).boundingBox()]
+  await editor.mouse.move(a.x + 4, a.y + a.height / 2)
+  await editor.mouse.down()
+  await editor.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 })
+  await editor.mouse.up()
+  check('Words: dragging marks several', (await editor.locator('.w.on').count()) === 3, String(await editor.locator('.w.on').count()))
+  await editor.keyboard.press('Escape')
+  check('Words: Esc takes the marks away', (await editor.locator('.w.on').count()) === 0 && (await editor.isHidden('#cut-bar')))
+  await editor.keyboard.press('Delete')
+  check('Words: Delete with nothing marked deletes nothing', JSON.stringify((await state()).clips) === '1' && (await state()).d === start.d)
+
+  // cut two words
+  await word(4).click()
+  await word(5).click({ modifiers: ['Shift'] })
+  const marked = await editor.$$eval('.w.on', (w) => w.map((x) => x.textContent))
+  await editor.keyboard.press('Delete')
+  await sleep(400)
+  const cut = await state()
+  check('Words: Delete takes the marked words out of the video', marked.length === 2 && cut.words.length === start.words.length - 2 && cut.words.join(' ') === start.words.filter((_, i) => i !== 4 && i !== 5).join(' ') && cut.d < start.d - 0.1 && cut.clips === 2 && cut.sounds === 2, JSON.stringify({ marked, before: start.d, after: cut.d, clips: cut.clips, sounds: cut.sounds }))
+  await editor.keyboard.press('Control+z')
+  await sleep(300)
+  check('Words: Undo brings them back', JSON.stringify((await state()).words) === JSON.stringify(start.words) && Math.abs((await state()).d - start.d) < 1e-6)
+
+  // correcting changes what is written, not the video
+  await editor.click('#tr-mode-correct')
+  const text = editor.locator('#tr-lines .ln-text').first()
+  const was = await text.textContent()
+  check('Words: to correct them, the lines are shown as they are written: without the “ums”', !/\buh?m?\b/i.test(was.replace(/[,.]/g, ' ')), was)
+  await text.click()
+  await editor.keyboard.press('Control+End')
+  await editor.keyboard.type(' indeed')
+  await editor.keyboard.press('Enter')
+  await sleep(300)
+  await editor.click('#tr-mode-cut')
+  const fixed = await state()
+  check('Words: a corrected line has its new word in the list too, and the video has not changed', fixed.words.length === start.words.length + 1 && fixed.d === start.d && fixed.ums === start.ums, JSON.stringify(fixed.words.join(' ').slice(0, 160)))
+  await editor.evaluate(() => window.__editor.store.undo())
+  await sleep(300)
+
+  // all the “ums”, then the long pause
+  check('Words: the button says how many “ums” there are', new RegExp(start.ums === 1 ? 'the “um”' : `Take out ${start.ums} “ums”`).test(await editor.textContent('#cut-ums')), await editor.textContent('#cut-ums'))
+  await editor.click('#cut-ums')
+  await sleep(500)
+  const clean = await state()
+  check('Words: one press takes all of them out', clean.ums === 0 && clean.words.length === start.words.length - start.ums && clean.d < start.d - 0.15 * start.ums && (await editor.isDisabled('#cut-ums')), JSON.stringify({ before: start.d, after: clean.d, words: clean.words.join(' ') }))
+  if (real) {
+    check('Words: the long pause is found', /long pause/.test(await editor.textContent('#cut-pauses')) && (await editor.isEnabled('#cut-pauses')), await editor.textContent('#cut-pauses'))
+    await editor.click('#cut-pauses')
+    await sleep(500)
+    const short = await state()
+    check('Words: and shortened', short.d < clean.d - 1.5 && short.words.length === clean.words.length, JSON.stringify({ before: clean.d, after: short.d }))
+  }
+  const last = await state()
+  await shot(editor, 'words-after')
+  // plays through the cuts
+  await editor.evaluate(() => { window.__editor.store.seek(0); window.__editor.store.setPlaying(true) })
+  await sleep(4000)
+  const played = (await state()).t
+  await editor.evaluate(() => window.__editor.store.setPlaying(false))
+  check('Words: the preview plays on through the cuts', played > 2.2 && played < 4.6, `${played.toFixed(2)} s in 4 s`)
+
+  const out = await save(app, editor, 'Words video')
+  const said = spawnSync(FFMPEG, ['-hide_banner', '-i', out], { encoding: 'utf8' }).stderr
+  const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(said)
+  check('Words: the saved video is as long as the edit', !!m && Math.abs(Number(m[2]) * 60 + Number(m[3]) - last.d) < 0.15, `${m?.[0]} for ${last.d.toFixed(2)} s`)
+  if (!real) return
+  // what does the engine hear in the saved video?
+  const exe = process.env.E2E_WHISPER || (await app.evaluate(({ app: x }) => (x.isPackaged ? `${process.resourcesPath}\\whisper\\whisper-cli.exe` : `${x.getAppPath()}\\resources\\whisper\\win\\whisper-cli.exe`)))
+  const wav = path.join(outDir, 'words.wav')
+  spawnSync(FFMPEG, ['-v', 'error', '-y', '-i', out, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav])
+  const r = spawnSync(exe, ['-m', path.join(userData, 'models', 'ggml-base.bin'), '-f', wav, '-l', 'en', '-ng', '-nt', '-np', '--prompt', 'Um, so, uh, I was like, um, you know, uh, hmm, let me think... Uh, okay, um.'], { encoding: 'utf8', timeout: 240000, windowsHide: true })
+  const heard = r.stdout.toLowerCase().replace(/[^a-z' ]+/g, ' ').split(' ').filter(Boolean)
+  const ums = heard.filter((w) => /^(u+h+m*|u+m+)$/.test(w)).length
+  const want = ['this', 'year', 'hot', 'sunny', 'really', 'quite', 'amazing', 'really', 'like', 'vivaldi', 'definitely', 'one', 'top']
+  const missing = want.filter((w) => !heard.includes(w))
+  check('Words: listening to the saved video: the “ums” are gone, the words are all there', ums === 0 && missing.length <= 1, `${ums} ums, missing: ${missing.join(' ') || 'none'} — ${r.stdout.replace(/\s+/g, ' ').trim()}`)
+}
+
+module.exports = { wordsSuite }

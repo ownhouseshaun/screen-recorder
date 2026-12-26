@@ -1,6 +1,6 @@
 import type { Quality, Rect, VideoFormat } from '../shared/types.ts'
 import {
-  pixelGrid, cleanLook, clipEnd, clipLength, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, FADE_SECONDS, isFloating, isFullBox, isNeutralLook, paintOrder, soundEnd, soundOn,
+  pixelGrid, cleanLook, clipEnd, clipLength, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, FADE_SECONDS, isFloating, isFullBox, isNeutralLook, paintOrder, soundEnd, soundOn, wraps,
   totalDuration, WARMTH_LEVELS, zoomState, zoomTarget, type BlurOverlay, type Click, type Clip, type EnvPoint, type Fade, type Look, type Overlay, type Project, type ZoomOverlay
 } from '../shared/project.ts'
 import { BACKDROP_PICTURE, backdropLayout } from '../shared/backdrop.ts'
@@ -85,6 +85,9 @@ export function cropPixels(crop: Rect | null, w: number, h: number): Rect | null
   return { x, y, width: cw, height: ch }
 }
 
+/** A sound this long (seconds) that repeats is kept in memory (at most about 230 MB); a longer one is opened once for every time it plays. */
+const MOST_REPEATED = 600
+
 /** A stretch of a file in a run: from where in the file (seconds), where in the video it starts, and for how long. */
 interface Part {
   from: number
@@ -95,7 +98,7 @@ interface Part {
   env?: EnvPoint[]
 }
 
-/** Which steps (frames, or thousandths of a second: `rate` a second) of a run's file are used: [first, end) each. No step is lost or used twice, so nothing drifts however many pieces there are. */
+/** Which steps (frames, or samples of sound: `rate` a second) of a run's file are used: [first, end) each. No step is lost or used twice, so nothing drifts however many pieces there are. */
 export function keptSteps(parts: Array<Pick<Part, 'from' | 'start' | 'length' | 'speed'>>, rate: number): Array<[number, number]> {
   const out: Array<[number, number]> = []
   const [t0, f0] = [parts[0].start, parts[0].from]
@@ -284,23 +287,37 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
     const e = envExpr(env, 't', at)
     return e ? [`volume='${e}':eval=frame`] : []
   }
-  /** The sound of a run, from its input to the level it has: only what is used, at its speed and level, starting at 0. */
-  const soundOf = (parts: Part[], pre: string, first: 'volume' | 'length'): string[] => {
+  /** The sound of a run, from an input to the level it has, as the beginning of a line of the graph: only what is used, at its speed and level, starting at 0. */
+  const soundOf = (input: string, parts: Part[], pre: string, first: 'volume' | 'length'): string => {
     const one = parts[0]
     const len = parts[parts.length - 1].start + parts[parts.length - 1].length - one.start
     const loud = (v: number): string => `volume=${num(clamp(v, 0, 2))}`
-    const order = (v: string): string[] => (first === 'volume' ? [v, `atrim=duration=${num(len)}`] : [`atrim=duration=${num(len)}`, v])
-    if (parts.length === 1) return [pre, ...tempo(one.speed), ...order(loud(one.volume)), ...levelOver(one.env)]
-    // in steps of a thousandth of a second; where something is left out the sound dips for a moment, or it would click
-    const kept = keptSteps(parts, 1000)
-    const keep = keepExpr(kept)
-    const cut = keep
-      ? [
-          'asetnsamples=n=48:p=0',
-          `volume='${pickExpr('n', [0, ...kept.flat()], ['0', ...kept.flatMap(([a, b], i) => [`clip(min(${i ? `n-${a}` : 9},${i < kept.length - 1 ? `${b - 1}-n` : 9})/5,0,1)`, '0'])])}':eval=frame`,
-          `aselect='${keep}'`, 'asetpts=N/SR/TB'
-        ]
-      : []
+    const head = [pre, ...tempo(one.speed)]
+    if (parts.length === 1) {
+      const order = [loud(one.volume), `atrim=duration=${num(len)}`]
+      return `[${input}]${[...head, ...(first === 'volume' ? order : order.reverse()), ...levelOver(one.env)].join(',')}`
+    }
+    const kept = keptSteps(parts, AUDIO_RATE)
+    let from = `[${input}]${head.join(',')}`
+    if (kept.length > 1 || kept[0][0] > 0) {
+      // taken apart exactly at the cuts and put together again without what is left out; at a cut the sound goes down and up within a few thousandths of a second, or it would click
+      const marks = kept.flat().slice(kept[0][0] === 0 ? 1 : 0, -1)
+      const names = [...marks, 0].map(() => g.label('sg'))
+      g.add(`${from},asegment=samples=${marks.join('|')}${names.map((x) => `[${x}]`).join('')}`)
+      const joined: string[] = []
+      names.forEach((x, i) => {
+        const k = kept[0][0] === 0 ? (i % 2 ? null : i / 2) : i % 2 ? (i - 1) / 2 : null
+        if (k === null) return g.add(`[${x}]anullsink`)
+        const d = (kept[k][1] - kept[k][0]) / AUDIO_RATE
+        const soft = Math.min(0.005, d / 2)
+        const y = g.label('sk')
+        g.add(`[${x}]asetpts=PTS-STARTPTS${k ? `,afade=t=in:st=0:d=${num6(soft)}` : ''}${k < kept.length - 1 ? `,afade=t=out:st=${num6(d - soft)}:d=${num6(soft)}` : ''}[${y}]`)
+        joined.push(`[${y}]`)
+      })
+      const whole = g.label('sw')
+      g.add(`${joined.join('')}concat=n=${joined.length}:v=0:a=1[${whole}]`)
+      from = `[${whole}]asetpts=PTS-STARTPTS`
+    }
     const top = Math.max(...parts.map((x) => x.volume))
     const level = parts.some((x) => x.env?.length || x.volume !== top)
       ? parts.flatMap((x): EnvPoint[] => {
@@ -308,7 +325,7 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
           return x.env?.length ? x.env.filter((q) => q.t >= 0 && q.t <= x.length).map((q) => ({ t: at + q.t, v: q.v * k })) : [{ t: at, v: k }, { t: at + x.length, v: k }]
         })
       : undefined
-    return [pre, ...tempo(one.speed), ...cut, loud(top), `atrim=duration=${num(len)}`, ...levelOver(level)]
+    return `${from},${[loud(top), `atrim=duration=${num(len)}`, ...levelOver(level)].join(',')}`
   }
   const partOf = (c: Clip): Part => ({ from: c.in, start: c.start, length: clipLength(c), speed: c.speed, volume: c.volume, env: c.volEnv })
   /** How a run's pictures are read: at its speed, every frame at its time, and only the frames that are used. */
@@ -620,8 +637,9 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
       const label = g.label('a')
       const fi = Math.min(c.fadeIn.dur, len / 2)
       const fo = Math.min(last.fadeOut.dur, len / 2)
+      const sound = soundOf(`${clipInput.get(c.id)}:a`, run.map(partOf), pre, 'volume')
       g.add(
-        `[${clipInput.get(c.id)}:a]${soundOf(run.map(partOf), pre, 'volume').join(',')}` +
+        sound +
           (fi > 0.02 ? `,afade=t=in:st=0:d=${num(fi)}` : '') +
           (fo > 0.02 ? `,afade=t=out:st=${num(len - fo)}:d=${num(fo)}` : '') +
           `,adelay=${ms(c.start)}|${ms(c.start)}[${label}]`
@@ -633,7 +651,8 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
       const len = Math.min(last.start + last.length - v.start, Math.max(0.1, T - v.start))
       const idx = g.file(['-ss', num(v.from), '-t', num((run.length === 1 ? len * v.speed : last.from + last.length * last.speed - v.from) + 0.1)], mediaOf(v.media).path)
       const label = g.label('tp')
-      g.add(`[${idx}:a]${soundOf(run.length === 1 ? [{ ...v, length: len }] : run, pre, 'volume').join(',')},adelay=${ms(v.start)}|${ms(v.start)}[${label}]`)
+      const sound = soundOf(`${idx}:a`, run.length === 1 ? [{ ...v, length: len }] : run, pre, 'volume')
+      g.add(`${sound},adelay=${ms(v.start)}|${ms(v.start)}[${label}]`)
       voiceParts.push(label)
     }
     let voice = g.label('vx')
@@ -653,14 +672,35 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
       const room = Math.max(0.1, T - m.start)
       const len = Math.min(room, Math.max(MIN_LEN, run.length === 1 ? m.length : soundEnd(last) - m.start))
       const need = run.length === 1 ? len * m.speed : last.offset + last.length * last.speed - m.offset
-      const idx = m.loop
-        ? g.file(['-stream_loop', '-1', ...(m.offset > 0.001 ? ['-ss', num(m.offset)] : []), '-t', num(need)], file.path)
-        : g.file(['-ss', num(m.offset), '-t', num(need)], file.path)
+      const plain = (from: number, secs: number): string => `${g.file(['-ss', num(from), '-t', num(secs)], file.path)}:a`
+      let source: string
+      let begin = pre
+      if (run.length === 1 && wraps({ ...m, length: len })) {
+        // A sound that repeats goes through its file from where it is to the end, and then from where it goes back to, again and again.
+        // (Not with FFmpeg's own -stream_loop: it can wait for itself for ever when the video ends where the file does, and it starts at the wrong place.)
+        const back = Math.min(m.loopFrom ?? m.offset, m.duration - 0.1)
+        const round = m.duration - back
+        if (round <= MOST_REPEATED) {
+          source = plain(back, round)
+          begin = `${pre},atrim=end=${num(round)},aloop=loop=-1:size=${Math.round(round * AUDIO_RATE)},atrim=start=${num(m.offset - back)},asetpts=PTS-STARTPTS`
+        } else {
+          const parts = [plain(m.offset, m.duration - m.offset)]
+          for (let done = m.duration - m.offset; done < need; done += round) parts.push(plain(back, round))
+          source = g.label('lp')
+          const each = parts.map((x) => {
+            const label = g.label('lx')
+            g.add(`[${x}]${pre}[${label}]`)
+            return `[${label}]`
+          })
+          g.add(`${each.join('')}concat=n=${each.length}:v=0:a=1[${source}]`)
+        }
+      } else source = plain(m.offset, need)
       const fi = clamp(m.fadeIn, 0, len / 2)
       const fo = clamp(last.fadeOut, 0, len / 2)
       const ml = g.label('m')
+      const sound = soundOf(source, run.map((x) => ({ from: x.offset, start: x.start, length: run.length === 1 ? len : x.length, speed: x.speed, volume: x.volume, env: x.volEnv })), begin, 'length')
       g.add(
-        `[${idx}:a]${soundOf(run.map((x) => ({ from: x.offset, start: x.start, length: run.length === 1 ? len : x.length, speed: x.speed, volume: x.volume, env: x.volEnv })), pre, 'length').join(',')}` +
+        sound +
           (fi > 0.02 ? `,afade=t=in:st=0:d=${num(fi)}` : '') +
           (fo > 0.02 ? `,afade=t=out:st=${num(len - fo)}:d=${num(fo)}` : '') +
           `,adelay=${ms(m.start)}|${ms(m.start)}[${ml}]`

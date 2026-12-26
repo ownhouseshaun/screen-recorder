@@ -1,4 +1,4 @@
-import { clipEnd, soundEnd, type Clip, type Sound } from './project.ts'
+import { clipEnd, soundEnd, wraps, type Clip, type Sound } from './project.ts'
 
 /**
  * Pieces that follow each other and play the same file onwards, with only a bit of it left out in between (a word, a pause), can be made as one
@@ -23,7 +23,7 @@ export function goesOn(a: Clip, b: Clip): boolean {
 }
 
 export const soundGoesOn = (a: Sound, b: Sound): boolean =>
-  a.media === b.media && a.track === b.track && a.speed === b.speed && a.volume === b.volume && !a.loop && !b.loop && a.duck === b.duck && a.fadeOut <= 0.02 && b.fadeIn <= 0.02 &&
+  a.media === b.media && a.track === b.track && a.speed === b.speed && a.volume === b.volume && a.loop === b.loop && !wraps(a) && !wraps(b) && a.duck === b.duck && a.fadeOut <= 0.02 && b.fadeIn <= 0.02 &&
   onwards({ out: a.offset + a.length * a.speed, end: soundEnd(a) }, { from: b.offset, start: b.start })
 
 /** Puts a list (in order of time) into runs. */

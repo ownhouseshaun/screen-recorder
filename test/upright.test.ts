@@ -46,6 +46,14 @@ test('it follows the cuts, and jumps with them instead of gliding', () => {
   assert.ok(Math.abs(windowAt(g, 9.99) - S / 2) < 1e-6 && Math.abs(windowAt(g, 10.01) - (1 - S / 2)) < 1e-6)
 })
 
+test('a word that is cut out makes no jump', () => {
+  const p = removeSpan(removeSpan(project([c(3, 0.1), c(20, 0.9)]), 12, 12.4), 8, 8.3)
+  const g = path(p)
+  sound(g, 39.3)
+  assert.equal(g.filter((x) => x.a !== x.b).length, 1) // one glide, on the way to the second click
+  assert.ok(Math.abs(windowAt(g, 13) - S / 2) < 1e-6)
+})
+
 test('a picture that is upright already is shown whole', () => {
   assert.ok(windowShare(500, 1000) < 1 === false)
   assert.deepEqual(uprightPath(project([c(3, 0.1)]), 40, 1.2, true), [{ from: 0, to: 40, a: 0.5, b: 0.5 }])

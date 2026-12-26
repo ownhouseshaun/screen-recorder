@@ -465,6 +465,8 @@ export interface Sound {
   fadeOut: number
   /** Repeat the file to fill its length. */
   loop: boolean
+  /** Where in the file it goes back to when it repeats, when that isn't `offset`: the later part of a sound that was split goes on like the whole one did. */
+  loopFrom?: number
   /** Turn it down whenever the video has sound (a voice). */
   duck: boolean
   /** Its level over time (see EnvPoint): dip the music under a voice, bring it back later. */
@@ -768,13 +770,24 @@ export function splitClipAt(c: Clip, t: number): [Clip, Clip] {
   return [first, second]
 }
 
+/** Does this sound come to the end of its file, and go back? */
+export const wraps = (s: Sound): boolean => s.loop && s.duration > 0 && s.offset + s.length * s.speed > s.duration + 0.01
+
+/** Where in the file a sound is after `adv` seconds of it (in seconds of the file). */
+export function soundAt(s: Sound, adv: number): number {
+  if (!s.loop || s.duration <= 0 || s.offset + adv < s.duration) return s.offset + adv
+  const back = Math.min(s.loopFrom ?? s.offset, s.duration - 0.1)
+  return back + ((s.offset + adv - s.duration) % (s.duration - back))
+}
+const soundFrom = (s: Sound, adv: number): Pick<Sound, 'offset' | 'loopFrom'> => ({ offset: soundAt(s, adv), ...(s.loop ? { loopFrom: s.loopFrom ?? s.offset } : {}) })
+
 export function splitSoundAt(s: Sound, t: number): [Sound, Sound] {
   const rel = t - s.start
   const [envA, envB] = envSplit(s.volEnv, rel)
   const first: Sound = { ...s, length: rel, fadeOut: 0, volEnv: envA }
   const adv = rel * s.speed
   const second: Sound = {
-    ...s, id: newId('s'), start: t, length: s.length - rel, offset: s.loop && s.duration > 0 ? (s.offset + adv) % s.duration : s.offset + adv, fadeIn: 0, volEnv: envB
+    ...s, id: newId('s'), start: t, length: s.length - rel, ...soundFrom(s, adv), fadeIn: 0, volEnv: envB
   }
   return [first, second]
 }
