@@ -177,7 +177,8 @@ export interface EditorApi {
   /** Saves one piece (a stretch of a file: its picture alone or its sound alone) as a file of its own. */
   saveAsset(spec: AssetSave): Promise<{ path?: string; error?: string }>
   /** Saves the edit so far next to the recording (called as the person works), so the recording can be opened again later. */
-  saveProject(req: { project: Project; fileName: string }): Promise<boolean>
+  /** `of`: the recording it is the edit of (`EditorSource.name`). */
+  saveProject(req: { project: Project; fileName: string; of?: string }): Promise<boolean>
   /** The app is about to restart: write down the latest changes. */
   onFlush(cb: () => Promise<void>): void
   /** Is speech recognition part of this build, and is its model on this computer? */

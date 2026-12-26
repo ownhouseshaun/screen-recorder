@@ -7,7 +7,7 @@ import { buildCopyArgs, buildProxyArgs, TRACK_NAMES } from './args.ts'
 import { chooseEncoder, ffmpegPath, needsBasicTuning, runFfmpeg, runFfmpegBinary } from './ffmpeg.ts'
 import { mediaUrl, addedMediaUrl } from './media-protocol.ts'
 import { ProgressParser, parseMediaInfo } from './parse.ts'
-import { cameraFileFor, cameraInfoFor, clicksFileFor, isKept, keysFileFor, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
+import { cameraFileFor, cameraInfoFor, clicksFileFor, isKept, keysFileFor, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, resolvePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
 import { buildProjectArgs, shortCommand, cropPixels, type ExportMedia, type ExportPicture } from './project-export.ts'
 import { findChanges, findEdge, takePicture } from './look.ts'
 import { Transcriber } from './transcribe.ts'
@@ -65,6 +65,8 @@ export class EditorController {
   private multiTrack = false
   /** Something has been saved from this recording; the recording itself stays until the person finishes. */
   private savedOnce = false
+  /** The recording a video is being made of right now. The editor can go on to a new recording in the meantime. */
+  private saving: string | null = null
   private readonly savedPaths = new Set<string>()
   /** Background FFmpeg jobs that read the recording to draw the timeline; they must not still be running when it is moved or deleted. */
   private readonly previewJobs = new Set<ChildProcess>()
@@ -128,7 +130,7 @@ export class EditorController {
     })
     ipcMain.handle('editor:save-text', (e, spec: { name: string; ext: 'txt' | 'srt' | 'vtt'; content: string }) => (this.owns(e.sender) ? this.saveText(spec) : {}))
     ipcMain.handle('editor:flushed', (e) => this.owns(e.sender) && this.flushed())
-    ipcMain.handle('editor:save-project', (e, req: { project: Project; fileName: string }) => (this.owns(e.sender) ? this.saveProject(req) : false))
+    ipcMain.handle('editor:save-project', (e, req: { project: Project; fileName: string; of?: string }) => (this.owns(e.sender) ? this.saveProject(req) : false))
     // looking at the video for the AI helper: everything here stays on this computer; only pressing Ask sends pictures
     ipcMain.handle('editor:look-changes', async (e, spec: { media: string; crop: Rect | null }) => {
       const src = this.owns(e.sender) && typeof spec?.media === 'string' ? this.pathOf(spec.media) : null
@@ -452,7 +454,18 @@ export class EditorController {
   private async save(req: SaveRequest): Promise<{ ok: boolean; path?: string; error?: string }> {
     const file = this.file
     const win = this.win
-    if (!file || !win || this.exportProc) return { ok: false }
+    if (!file || !win) return { ok: false }
+    if (this.saving && this.saving !== file) return { ok: false, error: 'The video you made before this one is still being saved. Try again when that is done.' }
+    if (this.exportProc || this.saving) return { ok: false }
+    this.saving = file
+    try {
+      return await this.saveVideo(req, file, win)
+    } finally {
+      this.saving = null
+    }
+  }
+
+  private async saveVideo(req: SaveRequest, file: string, win: BrowserWindow): Promise<{ ok: boolean; path?: string; error?: string }> {
     await this.stopPreviewJobs()
     const meta = await probeMedia(file)
     if (!meta) return { ok: false, error: 'Could not read the recording.' }
@@ -503,8 +516,11 @@ export class EditorController {
 
     // The editor stays open: the recording is kept until the person chooses Finish, so a mistake can still be put right.
     // (An upright copy shows only a part of the picture: with nothing but that saved, the recording is not to be cleared away.)
-    if (!req.upright) this.savedOnce = true
-    this.savedPaths.add(target)
+    // (And when a new recording has been made in the meantime, it is not that one that was saved.)
+    if (this.file === file) {
+      if (!req.upright) this.savedOnce = true
+      this.savedPaths.add(target)
+    }
     this.deps.onSaved(target)
     return { ok: true, path: target }
   }
@@ -735,13 +751,17 @@ export class EditorController {
   /** A file that came from the person (an added video, picture or sound, or a freeze-frame picture), by its id. */
   private static readonly OWN = /^m\d+$/
 
-  /** Writes the edit and the files it uses next to the recording (files added from elsewhere are copied in, so they can't go missing). */
-  private async saveProject(req: { project: Project; fileName: string }): Promise<boolean> {
-    const file = this.file
+  /**
+   * Writes the edit and the files it uses next to the recording (files added from elsewhere are copied in, so they can't go missing). `of` says which recording:
+   * when the editor has just gone on to a new one, the last changes to the one before still come in.
+   */
+  private async saveProject(req: { project: Project; fileName: string; of?: string }): Promise<boolean> {
+    const before = !!req.of && (!this.file || req.of !== basename(this.file))
+    const file = before ? resolvePending(req.of!) : this.file
     if (!file || !existsSync(file) || !req.project || !Array.isArray(req.project.clips)) return false
     const dir = mediaDirFor(file)
-    const media: Array<{ info: MediaInfo; file: string }> = []
-    for (const [id, a] of this.added) {
+    const media: Array<{ info: MediaInfo; file: string }> = before ? this.mediaOf(file) : []
+    for (const [id, a] of before ? [] : [...this.added]) {
       if (!EditorController.OWN.test(id) || !existsSync(a.path)) continue
       if (!a.path.startsWith(dir + sep)) {
         mkdirSync(dir, { recursive: true })
@@ -766,6 +786,16 @@ export class EditorController {
     } catch {
       rmSync(tmp, { force: true })
       return false
+    }
+  }
+
+  /** The files that were written down with the edit of a recording. */
+  private mediaOf(file: string): Array<{ info: MediaInfo; file: string }> {
+    try {
+      const j = JSON.parse(readFileSync(projectFileFor(file), 'utf8')) as { media?: Array<{ info: MediaInfo; file: string }> }
+      return Array.isArray(j.media) ? j.media : []
+    } catch {
+      return []
     }
   }
 
@@ -967,6 +997,7 @@ export class EditorController {
   /** Runs FFmpeg with progress reporting to the review window; rejects on failure or cancel. */
   private async run(args: string[], seconds: number): Promise<void> {
     const total = Math.max(0.1, seconds)
+    const of = this.saving ?? this.file
     this.cancelled = false
 
     await new Promise<void>((resolve, reject) => {
@@ -975,7 +1006,8 @@ export class EditorController {
       const parser = new ProgressParser()
       let stderr = ''
       proc.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-        for (const p of parser.push(chunk)) this.win?.webContents.send('editor:progress', Math.min(1, p.outTimeUs / 1e6 / total))
+        // (the page of another recording has nothing to do with it)
+        for (const p of parser.push(chunk)) if (this.file === of) this.win?.webContents.send('editor:progress', Math.min(1, p.outTimeUs / 1e6 / total))
       })
       proc.stderr.setEncoding('utf8').on('data', (c: string) => (stderr = (stderr + c).slice(-2000)))
       proc.once('error', reject)

@@ -432,7 +432,8 @@ async function init(): Promise<void> {
   let persistTimer = 0
   persistNow = async (): Promise<void> => {
     window.clearTimeout(persistTimer)
-    await api.saveProject({ project: store.project, fileName: nameInput.value }).catch(() => false)
+    persistTimer = 0
+    await api.saveProject({ project: store.project, fileName: nameInput.value, of: src.name }).catch(() => false)
   }
   const persistSoon = (): void => {
     window.clearTimeout(persistTimer)
@@ -444,6 +445,8 @@ async function init(): Promise<void> {
   nameInput.addEventListener('input', persistSoon)
   void persistNow()
   api.onFlush(() => persistNow())
+  // (a new recording can take the place of this one at any moment)
+  window.addEventListener('pagehide', () => persistTimer && void persistNow())
 
   player = new Player(store, { frame, layers: $('layers'), pips: $('pips'), canvas: $<HTMLCanvasElement>('overlay-canvas') })
   player.recordingUrl = src.url

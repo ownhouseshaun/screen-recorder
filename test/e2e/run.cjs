@@ -18,6 +18,7 @@ const { shareSuite } = require('./share-suite.cjs')
 const { pretendDrive } = require('./pretend-drive.cjs')
 const { wordsSuite } = require('./words-suite.cjs')
 const { playSuite } = require('./play-suite.cjs')
+const { switchSuite } = require('./switch-suite.cjs')
 const { uprightSuite } = require('./upright-suite.cjs')
 const { guideSuite } = require('./guide-suite.cjs')
 const { windowSuite, WINDOWS } = require('./window-suite.cjs')
@@ -421,13 +422,15 @@ async function record(app, main, label, { seconds, region, checkAffinity, pauses
     }
   }
   const finalElapsed = (await main.evaluate(() => window.api.getStatus())).elapsed
+  // (an editor that is still open goes on to the new recording once that is ready: until then it shows the one before)
+  for (const w of app.windows()) if (!w.isClosed() && w.url().includes('editor.html')) await w.evaluate(() => { window.__before = true }).catch(() => undefined)
   // Stop exactly as a user would: the bar's Stop button, or (when the bar is hidden) the hotkey/tray command.
   if (barInfo.visible) await bar.click('#stop')
   else await main.evaluate(() => window.api.toggleRecording())
 
   const editor = await waitForWindow(app, 'editor.html', 120000)
   await editor.waitForFunction(
-    () => document.querySelector('#info')?.textContent || !document.querySelector('#stage-msg')?.hidden,
+    () => !window.__before && (document.querySelector('#info')?.textContent || !document.querySelector('#stage-msg')?.hidden),
     null, { timeout: 120000 }
   )
   const loadError = await editor.$eval('#stage-msg', (e) => (e.hidden || /^It zooms in where you clicked/.test(e.textContent) ? '' : e.textContent))
@@ -1398,7 +1401,8 @@ async function save(app, editor, name) {
       check('Transcript: a video with captions can be saved', fs.existsSync(out) && fs.statSync(out).size > 10000, out)
     }
 
-    if (only('play')) await playSuite({ app, main, outDir, check, log, sleep, shot, record, setSettings, answerPicker, FFMPEG })
+    if (only('play')) await playSuite({ app, main, outDir, check, log, sleep, shot, record, setSettings, answerPicker, waitGone, FFMPEG })
+    if (only('switch')) await switchSuite({ app, main, userData, outDir, check, log, sleep, shot, record, setSettings, waitGone, FFMPEG })
     if (only('words')) await wordsSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, save, setSettings, answerPicker, FFMPEG, ROOT })
 
     // 7d) Ask AI in the video editor

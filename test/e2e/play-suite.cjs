@@ -15,7 +15,7 @@ async function playSuite(o) {
   }
 }
 
-async function playSuiteInner({ app, main, outDir, check, log, sleep, shot, record, answerPicker, FFMPEG }) {
+async function playSuiteInner({ app, main, outDir, check, log, shot, record, answerPicker, waitGone, FFMPEG }) {
   log('--- playing a video that is cut in many places ---')
   const { editor } = await record(app, main, 'play', { seconds: 3 })
   fs.mkdirSync(outDir, { recursive: true })
@@ -93,7 +93,9 @@ async function playSuiteInner({ app, main, outDir, check, log, sleep, shot, reco
     check(`Playing a cut video ${name}: what was cut out is not heard`, outside < 25 && Math.max(...r.got.map((g) => g.outside)) < 120, `${outside.toFixed(0)} ms at a cut`)
     check(`Playing a cut video ${name}: it goes on without stopping at the cuts`, r.took < r.long * 1.25 + 1.5, `${r.took.toFixed(1)} s for ${r.long.toFixed(1)} s`)
   }
-  await sleep(100)
+  await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })
+  await editor.click('#discard', { noWaitAfter: true }).catch(() => undefined)
+  await waitGone(app, 'editor.html', 30000)
 }
 
 module.exports = { playSuite }
