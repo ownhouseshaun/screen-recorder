@@ -3211,11 +3211,11 @@ button.accent {
   flex: 1;
 }
 
-.ask-card {
+.words-question {
   width: min(480px, calc(100vw - 32px));
 }
 
-.ask-what {
+.words-asked {
   margin: 0;
   font-size: 16px;
   overflow-wrap: anywhere;

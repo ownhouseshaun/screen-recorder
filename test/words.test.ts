@@ -88,6 +88,11 @@ test('what the engine wrote is read with its words, and which language it heard'
   assert.equal(languageHeard('nothing'), null)
 })
 
+test('a line is written exactly as the person typed it, whatever was there before', () => {
+  const w = W([['Hello', 0, 1], ['and', 1, 2], ['um,', 2, 3], ['welcome', 3, 4], ['to', 4, 5], ['the', 5, 6], ['demo.', 6, 7]])
+  for (const text of ['Edited words here', 'welcome to the demo', 'Hello', 'hello and welcome, all of you, to the one and only demo?', 'x']) assert.equal(written(respell(w, text)), text)
+})
+
 test('taken out or only written another way?', () => {
   const w = W([['I', 0, 1], ['um', 1, 2], ['really', 2, 3], ['love', 3, 4], ['peppers', 4, 6], ['a', 6, 7], ['lot', 7, 8]])
   assert.deepEqual(takenOut(w, 'I really love peppers a lot'), [])

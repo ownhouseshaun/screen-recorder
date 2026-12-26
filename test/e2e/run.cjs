@@ -1339,7 +1339,7 @@ async function save(app, editor, name) {
       await editor.waitForFunction((m) => !!window.__editor.store.project.transcripts?.[m], media, { timeout: isWin ? 480000 : 60000 })
       await sleep(600)
       const got = await lines()
-      if (isWin) check('Transcript: the real engine heard the speech ("…ask what you can do for your country")', got.length >= 1 && /fellow Americans/i.test(got.map((g) => g.text).join(' ')) && /for your country/i.test((await stored()).join(' ')), JSON.stringify([got, await stored()])) // (the list has what is heard in the video, which is shorter than the speech)
+      if (isWin || process.env.E2E_WHISPER) check('Transcript: the real engine heard the speech ("…ask what you can do for your country")', got.length >= 1 && /fellow Americans/i.test(got.map((g) => g.text).join(' ')) && /for your country/i.test((await stored()).join(' ')), JSON.stringify([got, await stored()])) // (the list has what is heard in the video, which is shorter than the speech)
       else {
         // the song is longer than the video, so only the lines that fall inside the video are listed; the whole transcript is kept
         check('Transcript: the lines appear (sound tags such as [BLANK_AUDIO] are left out of the transcript)', got.length >= 2 && /welcome/.test(got[0].text) && !got.some((g) => /BLANK|music/.test(g.text)) && (await stored())?.length === 4, `${JSON.stringify(got)} / ${JSON.stringify(await stored())}`)
@@ -1360,6 +1360,8 @@ async function save(app, editor, name) {
       await editor.keyboard.press('Control+a')
       await editor.keyboard.type('Edited words here')
       await editor.keyboard.press('Enter')
+      // (fewer words than before: it asks whether the others go from the audio too)
+      if (await editor.waitForSelector('#ask-text', { timeout: 1500 }).then(() => true, () => false)) await editor.click('#ask-text')
       await sleep(400)
       check('Transcript: the words of a line can be corrected', (await stored())?.[0].startsWith('Edited words here'), JSON.stringify(await stored()))
       check('Transcript: the corrected words show in the list', (await lines())[0].text === 'Edited words here')

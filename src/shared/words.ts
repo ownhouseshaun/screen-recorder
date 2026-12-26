@@ -273,7 +273,7 @@ function match(before: string[], after: string[]): Array<number | null> | null {
 /** Which words (by number) the person took out of a line, and not only wrote another way. "Ums" aren't in the text to begin with, so they don't count. */
 export function takenOut(words: Word[], text: string): number[] {
   const now = respell(words, text)
-  return words.flatMap((w, i) => (isWritten(w) && now.some((x) => x.off && x.a === w.a && x.b === w.b && x.w === w.w) ? [i] : []))
+  return words.flatMap((w, i) => (isWritten(w) && now.some((x) => x.off && x.a === w.a && x.b === w.b) ? [i] : []))
 }
 
 /**
@@ -288,7 +288,8 @@ export function respell(words: Word[], text: string): Word[] {
     const [was, fresh] = [old.slice(...i), next.slice(...j)]
     const pairs = same ? was.map((_, k) => k) : was.length ? match(was.map((x) => bare(x.w)), fresh.map(bare)) : null
     if (pairs) {
-      out.push(...was.map((x, k): Word => (pairs[k] === null ? { ...x, off: true } : { ...x, w: fresh[pairs[k]!] })))
+      // (without its full stop and capital: the text stays exactly as the person typed it)
+      out.push(...was.map((x, k): Word => (pairs[k] === null ? { ...x, w: bare(x.w), off: true } : { ...x, w: fresh[pairs[k]!] })))
       continue
     }
     const a = was.length ? was[0].a : (out[out.length - 1]?.b ?? old[i[1]]?.a ?? 0)

@@ -125,9 +125,9 @@ export class WordList {
         } else if (e.key === 'Delete' || e.key === 'Backspace') e.preventDefault()
       }
       const back = h('div', { class: 'modal', id: 'ask-words', role: 'dialog', 'aria-label': 'Remove from the audio too?' },
-        h('div', { class: 'modal-card ask-card' },
+        h('div', { class: 'modal-card words-question' },
           h('h2', { text: words.length === 1 ? 'Remove this word from the audio too?' : `Remove these ${words.length} words from the audio too?` }),
-          h('p', { class: 'ask-what', text: `“${what}”` }),
+          h('p', { class: 'words-asked', text: `“${what}”` }),
           h('p', { class: 'muted', text: `If you say yes, ${seconds(lengthOf(spans))} of the video goes with ${words.length === 1 ? 'it' : 'them'}, so sound and picture stay together. Undo brings it back.` }),
           h('div', { class: 'modal-actions' },
             button('Cancel', () => done(null), 'ghost', { id: 'ask-cancel' }), button('Only from the transcript', () => done('text'), 'ghost', { id: 'ask-text' }), yes)))
