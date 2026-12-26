@@ -37,7 +37,7 @@ test('how much softer the voice became is told where the person speaks', () => {
 })
 
 test('somebody softer who talks a lot is a second person and stays in, unless one asks to leave them out', () => {
-  const { chance, db } = say([[50, 300, 65], [340, 600, 48], [640, 950, 66]])
+  const { chance, db } = say([[50, 200, 65], [240, 700, 48], [740, 950, 66]])
   assert.equal(findVoice(chance, db, 'auto').parts.length, 3)
   assert.deepEqual([findVoice(chance, db, 'auto').others, findVoice(chance, db, 'auto').softer], [0, true])
   assert.equal(findVoice(chance, db, 'out').parts.length, 2)

@@ -350,7 +350,7 @@ export class Actions {
       s.edit((p) => ({ ...p, clean: { ...p.clean, [m]: r.how } }))
     }
     this.onNote(
-      talk ? 'The background noise is taken out. There is a second, softer voice in it: that was left in.'
+      talk ? 'The background noise is taken out. There is a second, softer voice that talks a lot: that was left in. If it is a TV, switch “Also a TV or people further away” on.'
         : others >= 0.5 ? `The background noise is taken out, and ${others < 1.5 ? 'a second' : `${Math.round(others)} seconds`} of soft voices behind you. Should they be heard? Switch “Also a TV or people further away” off.`
           : 'The background noise is taken out. Your recording itself has not changed: switch it off and the sound is as it was.'
     )

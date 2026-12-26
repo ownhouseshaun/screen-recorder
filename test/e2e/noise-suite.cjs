@@ -68,13 +68,22 @@ async function noiseSuiteInner({ app, main, userData, outDir, check, log, sleep,
   await sleep(1500)
   const kept = added().map((f) => [f, print(path.join(pending, f))])
 
+  // stopped halfway: as if nothing had happened
+  await editor.click('#noise-on')
+  await editor.waitForSelector('#noise-stop', { timeout: 15000 })
+  await editor.click('#noise-stop')
+  await editor.waitForFunction(() => !document.querySelector('#noise-stop'), null, { timeout: 15000 })
+  check('Background noise: Stop leaves everything as it was', !(await state()).clean && !(await editor.isChecked('#noise-on')), JSON.stringify(await state()))
+
   await editor.click('#noise-on')
   const working = await editor.waitForSelector('#noise-stop', { timeout: 15000 }).then(() => editor.textContent('#noise-section'), () => '')
   await editor.waitForFunction((m) => !!window.__editor.store.project.clean?.[m], media, { timeout: 120000 })
   await sleep(500)
   check('Background noise: while it is taken out a bar tells how far it is', /Cleaning the sound… \d+%/.test(working), working)
+  const told = await editor.evaluate(() => document.body.innerText)
   const on = await state()
   await shot(editor, 'noise')
+  check('Background noise: it tells that soft voices were taken out, and what to do when they should be heard', /\d+ seconds of soft voices behind you\. Should they be heard\?/.test(told), (/The background noise is taken out[^\n]*/.exec(told) ?? ['nothing'])[0])
   check('Background noise: then the cleaned sound is played, and the film’s own is off', on.src.some((x) => x.includes(`clean-${media}-normal-others`)) && on.film.every(Boolean), JSON.stringify(on))
   check('Background noise: the files themselves have not changed', kept.length > 0 && kept.every(([f, h]) => print(path.join(pending, f)) === h), kept.map(([f]) => f).join(', '))
   // to compare, also while it plays
@@ -103,6 +112,16 @@ async function noiseSuiteInner({ app, main, userData, outDir, check, log, sleep,
   await editor.click('#noise-on')
   await editor.waitForFunction((m) => !!window.__editor.store.project.clean?.[m], media, { timeout: 30000 })
   check('Background noise: and on again at once', Date.now() - t0 < 4000, `${Date.now() - t0} ms`)
+
+  // closed and opened again: it is still taken out
+  await editor.evaluate(() => { window.__before = true })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('editor.html')).webContents.reload())
+  await editor.waitForFunction(() => !window.__before && !!window.__editor?.store?.project, null, { timeout: 30000 })
+  await editor.click('#tool-music')
+  await editor.waitForSelector('#noise-on', { timeout: 10000 })
+  await sleep(600)
+  const again = await state()
+  check('Background noise: after closing and opening the video again it is still taken out', !!again.clean && again.src.some((x) => x.includes(`clean-${media}-normal-others`)) && again.film.every(Boolean) && (await editor.isChecked('#noise-on')), JSON.stringify(again))
 
   const out = await save(app, editor, 'Without noise')
   const is = levels(out)

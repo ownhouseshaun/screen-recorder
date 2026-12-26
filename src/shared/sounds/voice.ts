@@ -11,8 +11,8 @@ const GAP = 25
 const CLICK = 6
 /** This much softer than the voice usually is (dB): that is somebody else, further away. */
 const FARTHER = 14
-/** When softer voices are more than this part of all the speaking, it is a conversation and not a TV: then nobody is taken out unasked. */
-const CONVERSATION = 0.3
+/** When softer voices do more than this part of all the speaking, it can be a conversation and not a TV: then nobody is taken out unasked. */
+const CONVERSATION = 0.5
 /** The same within a stretch of speaking (a TV that runs right into the first word), but only when it goes on for longer than a last word that trails off. */
 const LONG = 80
 /** The sound is opened a little before each word and closed a little after it, so that no word loses its edge. */
