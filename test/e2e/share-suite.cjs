@@ -26,6 +26,7 @@ async function shareSuiteInner({ app, main, userData, isWin, drive, check, log, 
     return editor.getAttribute('#saved-path', 'title')
   }
   const packaged = await app.evaluate(({ app: x }) => x.isPackaged)
+  log(packaged ? 'an installed app: only whether sharing is offered' : 'from the code: everything, with pretend services')
   if (packaged) {
     const out = await keepOpen('Not shared')
     const st = await editor.evaluate(() => window.editor.shareStatus())

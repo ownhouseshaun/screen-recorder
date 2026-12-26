@@ -15,7 +15,7 @@ jobs:
       matrix:
         # split over several computers, so the answer is there sooner ([windows] [clicks] = only the part about clicks).
         # "all" = everything in one go, the way the live build does it: parts can get in each other's way
-        parts: ${{ fromJSON(contains(github.event.head_commit.message, '[clicks]') && '["clicks,whole"]' || contains(github.event.head_commit.message, '[new]') && '["transcript,words,share"]' || '["all","clicks,whole","backdrop,keys,window,guide,upright,share","studio,region,cancel,updates,maximum,transcript,words,discard","pause,camera,quality,long,speed","formats,screenshots,aishot,ai,panel","ailook,aivideo,edit,saveas,projects"]') }}
+        parts: ${{ fromJSON(contains(github.event.head_commit.message, '[clicks]') && '["clicks,whole"]' || contains(github.event.head_commit.message, '[new]') && '["share"]' || '["all","clicks,whole","backdrop,keys,window,guide,upright,share","studio,region,cancel,updates,maximum,transcript,words,discard","pause,camera,quality,long,speed","formats,screenshots,aishot,ai,panel","ailook,aivideo,edit,saveas,projects"]') }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -73,3 +73,12 @@ jobs:
         env:
           E2E_ONLY: ${{ matrix.parts }}
         run: node test/e2e/run.cjs "dist/win-unpacked/Screen Snap.exe"
+
+      # An installed app only ever talks to the real Google and Microsoft. Run straight from the code it takes pretend ones, so that signing in,
+      # sending and the link are tried on Windows too (with Windows' own lock for the sign-in).
+      - name: Sharing, with pretend services
+        if: contains(matrix.parts, 'share')
+        shell: bash
+        env:
+          E2E_ONLY: share
+        run: node test/e2e/run.cjs
