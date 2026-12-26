@@ -4,9 +4,9 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 
-async function uprightSuite({ app, main, userData, outDir, check, log, sleep, shot, record, setSettings, FFMPEG }) {
+async function uprightSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, FFMPEG }) {
   log('--- upright version ---')
-  await setSettings(main, { autoZoom: false, clickRings: false, showKeys: false, keepProjects: false, countdown: 1, micEnabled: true })
+  await setSettings(main, { autoZoom: false, clickRings: false, showKeys: false, keepProjects: false, countdown: 1, micEnabled: true, systemAudio: isWin })
   // the screen: a light one with four coloured squares; what matters below is where they are in the saved video
   const D = await app.evaluate(async ({ BrowserWindow, screen }) => {
     const b = screen.getPrimaryDisplay().bounds
@@ -26,7 +26,8 @@ async function uprightSuite({ app, main, userData, outDir, check, log, sleep, sh
     s.edit((p) => ({
       ...p, clicks: { at: [{ t: 1.5, x: 0.08, y: 0.5 }, { t: 4, x: 0.92, y: 0.5 }, { t: 6.5, x: 0.1, y: 0.5 }], ring: true, color: '#fbbf24' },
       overlays: [...p.overlays, { id: 'z1', kind: 'zoom', start: 3, end: 5, fade: false, x: 0.4, y: 0.4, w: 0.2, h: 0.2, ease: 0.5 }],
-      transcripts: { recording: { media: 'recording', language: 'en', made: 1, segments: [{ id: 's1', start: 3.2, end: 5.2, text: 'These words have to fit on a telephone' }] } }
+      // (with the computer's sound on, the voice is a sound track of its own)
+      transcripts: Object.fromEntries(['recording', 'recording-mic'].map((media) => [media, { media, language: 'en', made: 1, segments: [{ id: 's1', start: 3.2, end: 5.2, text: 'These words have to fit on a telephone' }] }]))
     }))
     return s.duration
   })

@@ -9,7 +9,7 @@ Screen Snap records your screen, and optionally your computer's sound and your m
 - **Screen:** only the screen or area you choose, and only while a recording is running.
 - **Microphone:** only if you turn the microphone on, and only while recording or when you press *Test*.
 - **Computer sound:** only if you turn it on, and only while recording or testing.
-- **Mouse clicks (Windows):** where and when you click while a recording is running, so the video can zoom in there. You can turn this off.
+- **Mouse clicks (Windows):** where and when you click while a recording is running, so the video can zoom in there and a written guide can have a step for it. Each use can be turned off; with all of them off, the app doesn't look at the mouse.
 - **Keyboard shortcuts (Windows, off by default):** if you turn on *Show the shortcuts I press*, the app notices shortcuts such as Ctrl + C and the F keys while a recording is running, so the video can show them. What you type is not noticed, stored or shown. While it is off, the app doesn't listen to the keyboard for this at all.
 - **Names of what you click (Windows):** the name of the button, link or box you click while a recording is running (for example “Save”), so a written guide can say it. Never what is in a box, and nothing about password boxes but that it was one. You can turn this off.
 - **Names of open windows (Windows):** when you choose *One window*, to show you which window you are picking. They are not stored.

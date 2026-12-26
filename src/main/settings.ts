@@ -5,6 +5,7 @@ import { AI_PROVIDERS, AI_TIERS } from '../shared/ai-providers.ts'
 import { IMAGE_FORMATS, VIDEO_FORMATS } from '../shared/formats.ts'
 import { DEFAULT_PAUSE_HOTKEY, DEFAULT_RECORD_HOTKEY, DEFAULT_SHOT_HOTKEY } from '../shared/hotkeys.ts'
 import { basename } from 'node:path'
+import { carryOver } from './old-settings.ts'
 import type { Brand, Settings } from '../shared/types.ts'
 
 const file = (): string => join(app.getPath('userData'), 'settings.json')
@@ -107,12 +108,7 @@ let current: Settings | null = null
 export function getSettings(): Settings {
   if (!current) {
     try {
-      const saved = JSON.parse(readFileSync(file(), 'utf8'))
-      // Earlier versions used micDevice: null to mean "no microphone".
-      if (saved.micEnabled === undefined && 'micDevice' in saved) {
-        saved.micEnabled = saved.micDevice !== null
-        saved.micDevice = saved.micDevice ?? 'default'
-      }
+      const saved = carryOver(JSON.parse(readFileSync(file(), 'utf8')))
       current = sanitize({ ...defaults(), ...saved })
     } catch {
       current = defaults()

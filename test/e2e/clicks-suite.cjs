@@ -232,13 +232,13 @@ async function clicksSuite(c) {
   check('Clicks: deleting the recording deletes the clicks with it', !pend().some((f) => /clicks/.test(f)), pend().join(', '))
 
   // switched off in Settings: nobody looks at the mouse, and an untouched recording is saved exactly as it was recorded
-  await setSettings(main, { autoZoom: false, clickRings: false, keepProjects: false })
+  await setSettings(main, { autoZoom: false, clickRings: false, clickNames: false, keepProjects: false })
   await openTarget()
   let quiet = 0
   const { editor: ed2 } = await record(app, main, 'clicks-off', { seconds: 1.5, during: async () => { quiet = helpers(); await click(A); await sleep(1500) } })
   await closeTarget()
   const off = await ed2.evaluate(() => { const p = window.__editor.store.project; return { overlays: p.overlays.length, clicks: p.clicks?.at.length ?? 0 } })
-  check('Clicks: with both switches off nothing listens and there are no zooms or rings', quiet === 0 && off.overlays === 0 && off.clicks === 0 && !pend().some((f) => /clicks/.test(f)), JSON.stringify({ quiet, off }))
+  check('Clicks: with the switches off nothing listens and there are no zooms or rings', quiet === 0 && off.overlays === 0 && off.clicks === 0 && !pend().some((f) => /clicks/.test(f)), JSON.stringify({ quiet, off }))
   await ed2.fill('#name', 'No zooms')
   await ed2.click('#save')
   await finishSaved(app, ed2, 60000)
