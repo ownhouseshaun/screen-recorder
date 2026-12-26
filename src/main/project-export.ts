@@ -1,10 +1,11 @@
 import type { Quality, Rect, VideoFormat } from '../shared/types.ts'
 import {
-  pixelGrid, cleanLook, clipEnd, clipLength, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, FADE_SECONDS, isFloating, isFullBox, isNeutralLook, paintOrder, soundOn,
+  pixelGrid, cleanLook, clipEnd, clipLength, clipPlaysOwnSound, clipVoiceParts, DISSOLVE, FADE_SECONDS, isFloating, isFullBox, isNeutralLook, paintOrder, soundEnd, soundOn,
   totalDuration, WARMTH_LEVELS, zoomState, zoomTarget, type BlurOverlay, type Click, type Clip, type EnvPoint, type Fade, type Look, type Overlay, type Project, type ZoomOverlay
 } from '../shared/project.ts'
 import { BACKDROP_PICTURE, backdropLayout } from '../shared/backdrop.ts'
 import { onWindow, UPRIGHT, uprightBox, windowShare, type Glide } from '../shared/upright.ts'
+import { goesOn, inRuns, soundGoesOn } from '../shared/runs.ts'
 import { clipClicks, RING_FRAMES, RING_PICTURE, RING_SECONDS } from '../shared/auto-zoom.ts'
 import {
   audioEncodeArgs, AUDIO_RATE, COLOR_TAGS, effectiveEncoder, encoderArgs, even, GIF_MAX_FPS, GIF_MAX_WIDTH, is444, pixelFormatFor, SWS_FLAGS
@@ -82,6 +83,39 @@ export function cropPixels(crop: Rect | null, w: number, h: number): Rect | null
   const ch = Math.min(even(Math.round(crop.height * h)), even(h - y))
   if (cw >= even(w) && ch >= even(h)) return null
   return { x, y, width: cw, height: ch }
+}
+
+/** A stretch of a file in a run: from where in the file (seconds), where in the video it starts, and for how long. */
+interface Part {
+  from: number
+  start: number
+  length: number
+  speed: number
+  volume: number
+  env?: EnvPoint[]
+}
+
+/** Which steps (frames, or thousandths of a second: `rate` a second) of a run's file are used: [first, end) each. No step is lost or used twice, so nothing drifts however many pieces there are. */
+export function keptSteps(parts: Array<Pick<Part, 'from' | 'start' | 'length' | 'speed'>>, rate: number): Array<[number, number]> {
+  const out: Array<[number, number]> = []
+  const [t0, f0] = [parts[0].start, parts[0].from]
+  let used = 0
+  for (const x of parts) {
+    const n = Math.round((x.start + x.length - t0) * rate) - Math.round((x.start - t0) * rate)
+    if (n <= 0) continue
+    const a = Math.max(used, Math.round(((x.from - f0) / x.speed) * rate))
+    const last = out[out.length - 1]
+    if (last && last[1] === a) last[1] = a + n
+    else out.push([a, a + n])
+    used = a + n
+  }
+  return out
+}
+
+/** 1 for the steps that are used, 0 for the others. Null when that is all of them from the start. */
+function keepExpr(kept: Array<[number, number]>): string | null {
+  if (kept.length === 1 && kept[0][0] === 0) return null
+  return pickExpr('n', [0, ...kept.flat()], ['0', ...kept.flatMap(() => ['1', '0'])])
 }
 
 /** The size of the finished video: the recording (cropped, if asked), made even. */
@@ -227,6 +261,15 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
     const pts = (env ?? []).filter((q) => Number.isFinite(q.t) && Number.isFinite(q.v)).sort((a, b) => a.t - b.t)
     if (!pts.length || pts.every((q) => Math.abs(q.v - 1) < 1e-4)) return null
     const x = at ? `(${tv}+${num(at)})` : tv
+    if (pts.length > 30) {
+      // (FFmpeg gives up on more than a hundred levels, so many points become a tree)
+      const level = (q: EnvPoint): number => clamp(q.v, 0, 1)
+      const spans = pts.slice(1).map((b, i) => {
+        const a = pts[i]
+        return b.t - a.t < 1e-4 ? num(level(b)) : `${num(level(a))}+(${num(level(b) - level(a))})*(${x}-${num(a.t)})/${num(b.t - a.t)}`
+      })
+      return pickExpr(x, [0, ...pts.map((q) => q.t)], [num(level(pts[0])), ...spans, num(level(pts[pts.length - 1]))])
+    }
     let expr = num(clamp(pts[pts.length - 1].v, 0, 1))
     for (let i = pts.length - 1; i >= 1; i--) {
       const a = pts[i - 1]
@@ -240,6 +283,38 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
   const levelOver = (env: EnvPoint[] | undefined, at = 0): string[] => {
     const e = envExpr(env, 't', at)
     return e ? [`volume='${e}':eval=frame`] : []
+  }
+  /** The sound of a run, from its input to the level it has: only what is used, at its speed and level, starting at 0. */
+  const soundOf = (parts: Part[], pre: string, first: 'volume' | 'length'): string[] => {
+    const one = parts[0]
+    const len = parts[parts.length - 1].start + parts[parts.length - 1].length - one.start
+    const loud = (v: number): string => `volume=${num(clamp(v, 0, 2))}`
+    const order = (v: string): string[] => (first === 'volume' ? [v, `atrim=duration=${num(len)}`] : [`atrim=duration=${num(len)}`, v])
+    if (parts.length === 1) return [pre, ...tempo(one.speed), ...order(loud(one.volume)), ...levelOver(one.env)]
+    // in steps of a thousandth of a second; where something is left out the sound dips for a moment, or it would click
+    const kept = keptSteps(parts, 1000)
+    const keep = keepExpr(kept)
+    const cut = keep
+      ? [
+          'asetnsamples=n=48:p=0',
+          `volume='${pickExpr('n', [0, ...kept.flat()], ['0', ...kept.flatMap(([a, b], i) => [`clip(min(${i ? `n-${a}` : 9},${i < kept.length - 1 ? `${b - 1}-n` : 9})/5,0,1)`, '0'])])}':eval=frame`,
+          `aselect='${keep}'`, 'asetpts=N/SR/TB'
+        ]
+      : []
+    const top = Math.max(...parts.map((x) => x.volume))
+    const level = parts.some((x) => x.env?.length || x.volume !== top)
+      ? parts.flatMap((x): EnvPoint[] => {
+          const [at, k] = [x.start - one.start, top > 0 ? x.volume / top : 0]
+          return x.env?.length ? x.env.filter((q) => q.t >= 0 && q.t <= x.length).map((q) => ({ t: at + q.t, v: q.v * k })) : [{ t: at, v: k }, { t: at + x.length, v: k }]
+        })
+      : undefined
+    return [pre, ...tempo(one.speed), ...cut, loud(top), `atrim=duration=${num(len)}`, ...levelOver(level)]
+  }
+  const partOf = (c: Clip): Part => ({ from: c.in, start: c.start, length: clipLength(c), speed: c.speed, volume: c.volume, env: c.volEnv })
+  /** How a run's pictures are read: at its speed, every frame at its time, and only the frames that are used. */
+  const paceOf = (run: Clip[]): string[] => {
+    const keep = run.length > 1 ? keepExpr(keptSteps(run.map(partOf), fps)) : null
+    return [run[0].speed === 1 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(run[0].speed)}`, `fps=${fps}`, ...(keep ? [`select='${keep}'`, `setpts=N/(${fps}*TB)`] : [])]
   }
   const fadeVideo = (f: Fade, dir: 'in' | 'out', len: number): string => {
     const d = Math.min(f.dur, len / 2)
@@ -283,11 +358,17 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
   let video = canvas
   /** Which FFmpeg input each piece was opened as (its sound comes from the same one). */
   const clipInput = new Map<string, number>()
+  /** The pieces of a row that are shown, as runs that are each made in one go. */
+  const runsOn = (track: string, wanted: (c: Clip) => boolean): Clip[][] =>
+    inRuns(p.clips.filter((x) => x.track === track && x.start < T - 0.02 && wanted(x)).sort((a, b) => a.start - b.start), goesOn)
+  const shownRuns: Clip[][] = []
   for (const tr of paintOrder(p)) {
     if (tr.hidden) continue
-    for (const c of p.clips.filter((x) => x.track === tr.id).sort((a, b) => a.start - b.start)) {
-      if (c.start >= T - 0.02 || floating(c)) continue
-      const len = clipLength(c)
+    for (const run of runsOn(tr.id, (x) => !floating(x))) {
+      const c = run[0]
+      const last = run[run.length - 1]
+      const len = run.length === 1 ? clipLength(c) : clipEnd(last) - c.start
+      shownRuns.push(run)
       const n = frames(len)
       const filters: string[] = []
       let idx: number
@@ -302,8 +383,8 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
         filters.push('setpts=PTS-STARTPTS')
       } else {
         const m = mediaOf(c.media)
-        idx = g.file([...(c.in > 0.001 ? ['-ss', num(c.in)] : []), '-t', num(len * c.speed + 0.5)], m.path)
-        filters.push(c.speed === 1 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(c.speed)}`, `fps=${fps}`)
+        idx = g.file([...(c.in > 0.001 ? ['-ss', num(c.in)] : []), '-t', num((run.length === 1 ? len * c.speed : last.out - c.in) + 0.5)], m.path)
+        filters.push(...paceOf(run))
         if (c.kind === 'recording' && crop) filters.push(`crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`)
         sw = c.kind === 'recording' ? (crop?.width ?? even(o.recording.width)) : c.width
         sh = c.kind === 'recording' ? (crop?.height ?? even(o.recording.height)) : c.height
@@ -326,10 +407,10 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
         x = clamp(Math.round(c.box.x * W), 0, Math.max(0, W - pw - frame * 2))
         y = clamp(Math.round(c.box.y * H), 0, Math.max(0, H - ph - frame * 2))
       }
-      const dissolves = (c.fadeIn.color === DISSOLVE && c.fadeIn.dur > 0.02) || (c.fadeOut.color === DISSOLVE && c.fadeOut.dur > 0.02)
+      const dissolves = (c.fadeIn.color === DISSOLVE && c.fadeIn.dur > 0.02) || (last.fadeOut.color === DISSOLVE && last.fadeOut.dur > 0.02)
       filters.push('setsar=1', `format=${dissolves ? alphaFormat : wf}`, `trim=end_frame=${n}`, 'setpts=PTS-STARTPTS')
       const label = g.label('v')
-      const taps = clipClicks(p, c)
+      const taps = run.flatMap((x) => clipClicks(p, x).map((k) => (x === c ? k : { ...k, t: k.t + x.start - c.start })))
       const strip = taps.length ? o.pictures[RING_PICTURE] : undefined
       if (strip) {
         // the ring at every click: one strip of little pictures, of which the right one is shown at the right place
@@ -351,11 +432,11 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
         filters.splice(0, filters.length - 4)
         source = mixed
       }
-      const fades = `${fadeVideo(c.fadeIn, 'in', len)}${fadeVideo(c.fadeOut, 'out', len)}`
+      const fades = `${fadeVideo(c.fadeIn, 'in', len)}${fadeVideo(last.fadeOut, 'out', len)}`
       // the fade filter forgets which colour matrix the picture uses; say so again or the colours shift
       g.add(`[${source}]${filters.join(',')}${fades}${fades ? ',setparams=range=tv:colorspace=bt709' : ''},setpts=PTS+${num(c.start)}/TB[${label}]`)
       const nv = g.label('vl')
-      g.add(`[${video}][${label}]overlay=${x}:${y}:eof_action=pass:format=${overlayFormat}:enable='between(t,${num(c.start)},${num(Math.min(T, clipEnd(c)))})'[${nv}]`)
+      g.add(`[${video}][${label}]overlay=${x}:${y}:eof_action=pass:format=${overlayFormat}:enable='between(t,${num(c.start)},${num(Math.min(T, clipEnd(last)))})'[${nv}]`)
       video = nv
     }
   }
@@ -448,9 +529,11 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
   // ---- round / rounded / square windows (the face camera): on top of everything else, front-most track last ----
   for (const tr of paintOrder(p)) {
     if (tr.hidden) continue
-    for (const c of p.clips.filter((x) => x.track === tr.id && floating(x)).sort((a, b) => a.start - b.start)) {
-      if (c.start >= T - 0.02) continue
-      const len = clipLength(c)
+    for (const run of runsOn(tr.id, floating)) {
+      const c = run[0]
+      const last = run[run.length - 1]
+      const len = run.length === 1 ? clipLength(c) : clipEnd(last) - c.start
+      if (c.kind !== 'image') shownRuns.push(run)
       const m = c.kind === 'image' ? null : mediaOf(c.media)
       const box = o.upright ? uprightBox(c.box, W / H) : c.box
       const D = evenPx(box.w * FW)
@@ -470,26 +553,29 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
             : `(max(${hx},${hy})-1)`
       const ring = bw ? `gte(${dist},${num((-2 * bw) / full)})` : '0'
       const shaped = c.shape !== 'square'
-      const show = envExpr(c.showEnv, 'T', 0)
+      const showEnv = run.length === 1 || !run.some((x) => x.showEnv?.length)
+        ? c.showEnv
+        : run.flatMap((x): EnvPoint[] => (x.showEnv?.length ? x.showEnv.map((q) => ({ t: q.t + x.start - c.start, v: q.v })) : [{ t: x.start - c.start, v: 1 }, { t: clipEnd(x) - c.start, v: 1 }]))
+      const show = envExpr(showEnv, 'T', 0)
       const base = shaped ? `255*clip(0.5-${dist}*${num(full / 2)},0,1)` : '255'
       const geq =
         `geq=lum='if(${ring},235,lum(X,Y))':cb='if(${ring},128,cb(X,Y))':cr='if(${ring},128,cr(X,Y))'` + `:a='${show ? `(${base})*(${show})` : base}'`
       const idx = m
-        ? g.file([...(c.in > 0.001 ? ['-ss', num(c.in)] : []), '-t', num(len * c.speed + 0.5)], m.path)
+        ? g.file([...(c.in > 0.001 ? ['-ss', num(c.in)] : []), '-t', num((run.length === 1 ? len * c.speed : last.out - c.in) + 0.5)], m.path)
         : g.file(['-loop', '1', '-framerate', String(fps), '-t', num(len)], mediaOf(c.media).path)
       clipInput.set(c.id, idx)
       const label = g.label('win')
       const d1 = Math.min(c.fadeIn.dur, len / 2)
-      const d2 = Math.min(c.fadeOut.dur, len / 2)
+      const d2 = Math.min(last.fadeOut.dur, len / 2)
       const fadeIn = d1 > 0.02 ? `,fade=t=in:st=0:d=${num(d1)}:alpha=1` : ''
       const fadeOut = d2 > 0.02 ? `,fade=t=out:st=${num(len - d2)}:d=${num(d2)}:alpha=1` : ''
-      const pace = m ? [c.speed === 1 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(c.speed)}`, `fps=${fps}`, 'tpad=stop_mode=clone:stop_duration=1'] : ['setpts=PTS-STARTPTS']
+      const pace = m ? [...paceOf(run), 'tpad=stop_mode=clone:stop_duration=1'] : ['setpts=PTS-STARTPTS']
       g.add(
         `[${idx}:v]${pace.join(',')},crop='min(iw,ih)':'min(iw,ih)',scale=${full}:${full}:${SWS_FLAGS}:out_color_matrix=bt709:out_range=tv,${[...lookFilters(c.look), 'setsar=1'].join(',')},` +
           `format=${alphaFormat},${geq}${fadeIn}${fadeOut},trim=duration=${num(len)},setpts=PTS+${num(c.start)}/TB[${label}]`
       )
       const nv = g.label('vo')
-      g.add(`[${video}][${label}]overlay=${x}:${y}:eof_action=pass:format=${overlayFormat}:enable='between(t,${num(c.start)},${num(Math.min(T, clipEnd(c)))})'[${nv}]`)
+      g.add(`[${video}][${label}]overlay=${x}:${y}:eof_action=pass:format=${overlayFormat}:enable='between(t,${num(c.start)},${num(Math.min(T, clipEnd(last)))})'[${nv}]`)
       video = nv
     }
   }
@@ -514,34 +600,40 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
   }
 
   // ---- sound: every piece's own (the camera's voice is the sound of its clip), the recording's own tracks, then every sound on the audio tracks ----
-  const ownClips = p.clips.filter((c) => clipPlaysOwnSound(p, c) && !!o.media[c.media]?.hasAudio && c.start < T - 0.02 && clipInput.has(c.id))
+  const ownRuns = shownRuns.filter(([c]) => clipPlaysOwnSound(p, c) && !!o.media[c.media]?.hasAudio && clipInput.has(c.id))
   // the computer sound or the microphone alone, taken out of the recording
-  const trackParts = clipVoiceParts(p).filter((v) => o.media[v.media]?.hasAudio && v.start < T - 0.02)
+  const trackRuns = inRuns(
+    p.tracks.flatMap((t) => p.clips.filter((c) => c.track === t.id).sort((a, b) => a.start - b.start)).flatMap((c) => clipVoiceParts({ ...p, clips: [c] }).map((v) => ({ c, v }))).filter(({ v }) => o.media[v.media]?.hasAudio && v.start < T - 0.02),
+    (a, b) => goesOn(a.c, b.c)
+  ).map((run) => run.map(({ v }) => v))
   const sounds = p.sounds.filter((x) => soundOn(p, x.track) && o.media[x.media]?.hasAudio && o.media[x.media].kind === 'video' && x.start < T - 0.05)
-  const anySound = o.format !== 'gif' && (ownClips.length > 0 || trackParts.length > 0 || sounds.length > 0)
+  const anySound = o.format !== 'gif' && (ownRuns.length > 0 || trackRuns.length > 0 || sounds.length > 0)
   let audio: string | null = null
   if (anySound) {
     const pre = `aresample=${AUDIO_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS`
     const ms = (s: number): number => Math.max(0, Math.round(s * 1000))
     const voiceParts: string[] = []
-    for (const c of ownClips) {
-      const len = clipLength(c)
+    for (const run of ownRuns) {
+      const c = run[0]
+      const last = run[run.length - 1]
+      const len = run.length === 1 ? clipLength(c) : clipEnd(last) - c.start
       const label = g.label('a')
       const fi = Math.min(c.fadeIn.dur, len / 2)
-      const fo = Math.min(c.fadeOut.dur, len / 2)
+      const fo = Math.min(last.fadeOut.dur, len / 2)
       g.add(
-        `[${clipInput.get(c.id)}:a]${[pre, ...tempo(c.speed), `volume=${num(clamp(c.volume, 0, 2))}`, `atrim=duration=${num(len)}`, ...levelOver(c.volEnv)].join(',')}` +
+        `[${clipInput.get(c.id)}:a]${soundOf(run.map(partOf), pre, 'volume').join(',')}` +
           (fi > 0.02 ? `,afade=t=in:st=0:d=${num(fi)}` : '') +
           (fo > 0.02 ? `,afade=t=out:st=${num(len - fo)}:d=${num(fo)}` : '') +
           `,adelay=${ms(c.start)}|${ms(c.start)}[${label}]`
       )
       voiceParts.push(label)
     }
-    for (const v of trackParts) {
-      const len = Math.min(v.length, Math.max(0.1, T - v.start))
-      const idx = g.file(['-ss', num(v.from), '-t', num(len * v.speed + 0.1)], mediaOf(v.media).path)
+    for (const run of trackRuns) {
+      const [v, last] = [run[0], run[run.length - 1]]
+      const len = Math.min(last.start + last.length - v.start, Math.max(0.1, T - v.start))
+      const idx = g.file(['-ss', num(v.from), '-t', num((run.length === 1 ? len * v.speed : last.from + last.length * last.speed - v.from) + 0.1)], mediaOf(v.media).path)
       const label = g.label('tp')
-      g.add(`[${idx}:a]${[pre, ...tempo(v.speed), `volume=${num(clamp(v.volume, 0, 2))}`, `atrim=duration=${num(len)}`, ...levelOver(v.env)].join(',')},adelay=${ms(v.start)}|${ms(v.start)}[${label}]`)
+      g.add(`[${idx}:a]${soundOf(run.length === 1 ? [{ ...v, length: len }] : run, pre, 'volume').join(',')},adelay=${ms(v.start)}|${ms(v.start)}[${label}]`)
       voiceParts.push(label)
     }
     let voice = g.label('vx')
@@ -553,19 +645,22 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
     }
     const voiceHeard = voiceParts.length > 0
     const mixIn: string[] = []
-    for (const m of sounds) {
+    const soundRuns = inRuns(p.tracks.flatMap((t) => sounds.filter((x) => x.track === t.id).sort((a, b) => a.start - b.start)), soundGoesOn)
+    for (const run of soundRuns) {
+      const m = run[0]
+      const last = run[run.length - 1]
       const file = mediaOf(m.media)
       const room = Math.max(0.1, T - m.start)
-      const len = Math.min(room, Math.max(MIN_LEN, m.length))
-      const need = len * m.speed
+      const len = Math.min(room, Math.max(MIN_LEN, run.length === 1 ? m.length : soundEnd(last) - m.start))
+      const need = run.length === 1 ? len * m.speed : last.offset + last.length * last.speed - m.offset
       const idx = m.loop
         ? g.file(['-stream_loop', '-1', ...(m.offset > 0.001 ? ['-ss', num(m.offset)] : []), '-t', num(need)], file.path)
         : g.file(['-ss', num(m.offset), '-t', num(need)], file.path)
       const fi = clamp(m.fadeIn, 0, len / 2)
-      const fo = clamp(m.fadeOut, 0, len / 2)
+      const fo = clamp(last.fadeOut, 0, len / 2)
       const ml = g.label('m')
       g.add(
-        `[${idx}:a]${[pre, ...tempo(m.speed), `atrim=duration=${num(len)}`, `volume=${num(clamp(m.volume, 0, 2))}`, ...levelOver(m.volEnv)].join(',')}` +
+        `[${idx}:a]${soundOf(run.map((x) => ({ from: x.offset, start: x.start, length: run.length === 1 ? len : x.length, speed: x.speed, volume: x.volume, env: x.volEnv })), pre, 'length').join(',')}` +
           (fi > 0.02 ? `,afade=t=in:st=0:d=${num(fi)}` : '') +
           (fo > 0.02 ? `,afade=t=out:st=${num(len - fo)}:d=${num(fo)}` : '') +
           `,adelay=${ms(m.start)}|${ms(m.start)}[${ml}]`
