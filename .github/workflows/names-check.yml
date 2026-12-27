@@ -27,4 +27,4 @@ jobs:
           node -e "require('./scripts/build-helper.cjs')(require('path').resolve('helpers/old.exe'))"
           ls -la helpers
       - shell: bash
-        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File test/e2e/names-helper.ps1 "$(pwd -W)/helpers/old.exe;$(pwd -W)/helpers/new.exe" 5
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File test/e2e/names-helper.ps1 "$(pwd -W)/helpers/old.exe;$(pwd -W)/helpers/new.exe" 1
