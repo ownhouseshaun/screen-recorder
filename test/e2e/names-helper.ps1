@@ -9,6 +9,8 @@ public static class N {
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
   static volatile bool busy;
+  // the last thing that was said about a click, to see what is wrong when it isn't what was expected
+  public static string Last = "";
   public static void Busy(bool on) {
     busy = on;
     if (on) for (int i = 0; i < Environment.ProcessorCount * 2; i++) { Thread t = new Thread(() => { while (busy) { } }); t.IsBackground = true; t.Start(); }
@@ -19,7 +21,7 @@ public static class N {
     long came = -1; Stopwatch w = new Stopwatch(); ManualResetEvent got = new ManualResetEvent(false), hears = new ManualResetEvent(false);
     SetCursorPos(x - 60, y + 90);
     using (Process p = Process.Start(i)) {
-      p.OutputDataReceived += (s, e) => { if (e.Data == null) return; hears.Set(); if (e.Data.StartsWith("what ") && e.Data.EndsWith(expect)) { came = w.ElapsedMilliseconds; got.Set(); } };
+      p.OutputDataReceived += (s, e) => { if (e.Data == null) return; hears.Set(); Last = e.Data; if (e.Data.StartsWith("what ") && e.Data.EndsWith(expect)) { came = w.ElapsedMilliseconds; got.Set(); } };
       p.BeginOutputReadLine();
       Thread.Sleep(wait);
       SetCursorPos(x, y); Thread.Sleep(20); w.Start();
@@ -43,7 +45,7 @@ try {
     foreach ($h in $helpers.Split(';')) {
       $all = foreach ($wait in 500, 900, 1500) { for ($i = 0; $i -lt $times; $i++) { "$wait>" + [N]::Try($h, $wait, [int]$at[0], [int]$at[1], 'edit Customer') } }
       $heard = @($all | Where-Object { $_ -notmatch '>-2$' }); $named = @($heard | Where-Object { $_ -notmatch '>-1$' })
-      "$([IO.Path]::GetFileName($h))$(if ($busy) { ', busy computer' }): $($named.Count) of $($heard.Count) named | $($all -join ' ')"
+      "$([IO.Path]::GetFileName($h))$(if ($busy) { ', busy computer' }): $($named.Count) of $($heard.Count) named | $($all -join ' ') | last: $([N]::Last)"
     }
   }
 } finally { [N]::Busy($false); $f.StandardInput.WriteLine(); $f.StandardInput.Close(); if (-not $f.WaitForExit(3000)) { $f.Kill() } }
