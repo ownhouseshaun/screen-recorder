@@ -40,12 +40,16 @@ Step 'click, az' { [K]::Click(502, 450); Now; [K]::Press($A); [K]::Press($Z) }
 Step 'click, a while, z' { [K]::Click(503, 450); Now; Start-Sleep -Milliseconds 2300; [K]::Press($Z) }
 Step 'click, Z held down' { [K]::Click(504, 450); Now; [K]::Hold($Z, 25) }
 Step 'click, capital Z' { [K]::Click(505, 450); Now; [K]::Press(0x10, $Z) }
-$h.StandardInput.Write('0'); $h.StandardInput.Flush(); Start-Sleep -Milliseconds 300
+Step 'click, paused, z' { [K]::Click(509, 450); Now; $h.StandardInput.Write('0'); $h.StandardInput.Flush(); Start-Sleep -Milliseconds 300; [K]::Press($Z) }
 Step 'paused: click, z' { [K]::Click(506, 450); Now; [K]::Press($Z) }
 $h.StandardInput.Write('1'); $h.StandardInput.Flush(); Start-Sleep -Milliseconds 300
 Step 'going on: click, Z' { [K]::Click(507, 450); Now; [K]::Press($Z) }
 $h.StandardInput.Close(); [void]$h.WaitForExit(3000)
 Step 'helper gone: click, z' { [K]::Click(508, 450); Now; [K]::Press($Z) }
+$h.StartInfo.Arguments = "mouse zoom $($f.Handle.ToInt64())"; [void]$h.Start(); $own = $h.StandardOutput.ReadToEndAsync(); Start-Sleep 1
+Step 'on the bar: click, z' { [K]::Click(500, 450); Now; [K]::Press($Z) }
+$h.StandardInput.Close(); [void]$h.WaitForExit(3000)
+"zoomed on the bar: " + @($own.Result -split "`n" | Where-Object { $_ -like 'zoom *' }).Count
 "zoomed at: " + ((@($read.Result -split "`n" | Where-Object { $_ -like 'zoom *' }) | ForEach-Object { ($_.Trim() -split ' ')[2..3] -join ',' }) -join ' ')
 "anything else said: " + ((@($read.Result -split "`n" | Where-Object { $_.Trim() -and $_ -notmatch '^(zoom|down|up|ready)' }) | ForEach-Object { $_.Trim() }) -join ' | ')
 $f.Close()

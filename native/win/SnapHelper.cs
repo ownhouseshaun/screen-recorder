@@ -22,7 +22,7 @@
 //       name and the kind of the thing under the mouse, the way a screen reader does: never for what is in a box, and nothing about a password
 //       box but that it is one.
 //
-//   snap-helper mouse zoom
+//   snap-helper mouse zoom <number of the window with Pause and Stop>
 //       A click with the left button and then Z means "zoom in there": it prints "zoom <ms since 1970> <x> <y>", with the place of the click. For
 //       two seconds after a click the Z key is its own, so that no "z" is typed; when any other key goes down first it is an ordinary letter again.
 //       Only for that, and only in those two seconds, the keyboard is listened to. Nothing that is typed is printed, kept or counted. "0" and "1" on
@@ -67,7 +67,7 @@ static class Program {
       if (args.Length > 0 && args[0] == "displays") { Console.Out.Write(Displays.List()); return 0; }
       if (args.Length > 0 && args[0] == "windows") return Windows.List(args.Length > 1 ? uint.Parse(args[1]) : 0);
       if (args.Length > 1 && args[0] == "front") return Windows.Front(new IntPtr(long.Parse(args[1])));
-      if (args.Length > 0 && args[0] == "mouse") return Mouse.Listen(Array.IndexOf(args, "keys") > 0, Array.IndexOf(args, "names") > 0, Array.IndexOf(args, "zoom") > 0);
+      if (args.Length > 0 && args[0] == "mouse") return Mouse.Listen(Array.IndexOf(args, "keys") > 0, Array.IndexOf(args, "names") > 0, Array.IndexOf(args, "zoom"), args);
       if (args.Length > 0 && args[0] == "update") return new Update(args).Run();
       string self = Process.GetCurrentProcess().MainModule.FileName;
       if (!string.Equals(Path.GetFileName(self), "snap-helper.exe", StringComparison.OrdinalIgnoreCase)) return StandIn.Clicked();
@@ -143,6 +143,9 @@ static class Mouse {
   [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window, int id);
   [DllImport("user32.dll")] static extern IntPtr SetTimer(IntPtr window, IntPtr id, uint ms, IntPtr call);
   [DllImport("user32.dll")] static extern bool KillTimer(IntPtr window, IntPtr id);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr a, IntPtr b);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint which);
 
   const int WM_INPUT = 0x00FF, WM_HOTKEY = 0x0312, WM_TIMER = 0x0113;
   const uint RID_INPUT = 0x10000003, RIDEV_INPUTSINK = 0x100, RIDEV_REMOVE = 1;
@@ -201,6 +204,8 @@ static class Mouse {
     Point spot;
 
     void Wait(Point p) {
+      // (the app's own bar with Pause and Stop is not what the recording is about)
+      if (bar != 0 && GetAncestor(WindowFromPoint(p), 2).ToInt64() == bar) { Forget(); return; }
       spot = p;
       zoomed = false;
       SetTimer(Handle, new IntPtr(1), AfterClick, IntPtr.Zero);
@@ -277,12 +282,15 @@ static class Mouse {
   static bool shortcuts;
   // (off while the recording is paused)
   static volatile bool zoom;
+  static long bar;
 
   internal static void Tell(string line) { Listener.Print(line); }
 
-  public static int Listen(bool keys, bool what, bool z) {
+  public static int Listen(bool keys, bool what, int zoomAt, string[] args) {
+    bool z = zoomAt > 0;
     shortcuts = keys;
     zoom = z;
+    if (z && zoomAt + 1 < args.Length) long.TryParse(args[zoomAt + 1], out bar);
     if (what) try { names = new Names(); } catch { }
     window = new Listener();
     // a window that only gets messages: it is never on the screen
@@ -301,6 +309,8 @@ static class Mouse {
         while ((got = input.Read(some, 0, some.Length)) > 0) {
           // "0": a Z is just a Z for now; "1": zoom again
           for (int i = 0; i < got; i++) if (z && (some[i] == '0' || some[i] == '1')) zoom = some[i] == '1';
+          // (also when it was waiting for one just now: as if the time was over)
+          if (z && !zoom) PostMessage(window.Handle, WM_TIMER, new IntPtr(1), IntPtr.Zero);
         }
       } catch { }
       Environment.Exit(0);

@@ -14,8 +14,8 @@ export class ClickWatcher {
   private pressed: RawKey[] = []
   private zooms: RawClick[] = []
 
-  /** `skip`: is this place on one of the app's own controls (the bar with Stop)? */
-  start(skip: (x: number, y: number) => boolean, note: (text: string) => void, { keys, names, zoom }: { keys: boolean; names: boolean; zoom: boolean }, zoomed: (count: number) => void): void {
+  /** `skip`: is this place on one of the app's own controls (the bar with Stop)? `bar`: the number Windows has for that bar. */
+  start(skip: (x: number, y: number) => boolean, note: (text: string) => void, { keys, names, zoom, bar }: { keys: boolean; names: boolean; zoom: boolean; bar: string }, zoomed: (count: number) => void): void {
     this.stop()
     this.paused = false
     this.seen = []
@@ -28,7 +28,7 @@ export class ClickWatcher {
     try {
       const proc = pretend
         ? spawn(process.execPath, [pretend], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
-        : spawn(helper!, ['mouse', ...(keys ? ['keys'] : []), ...(names ? ['names'] : []), ...(zoom ? ['zoom'] : [])], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+        : spawn(helper!, ['mouse', ...(keys ? ['keys'] : []), ...(names ? ['names'] : []), ...(zoom ? ['zoom', bar] : [])], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
       this.proc = proc
       let rest = ''
       let skipped = false

@@ -88,7 +88,8 @@ async function clicksSuite(c) {
     check('Click and Z: it is noticed, at the place of the click, and no “z” is typed', typed('click, Z') === '' && typed('going on: click, Z') === '' && /^zoomed at: 500,450 501,450 504,450 507,450\r?$/m.test(k.stdout), all)
     check('Click and Z: held down it is one zoom, and still nothing is typed', typed('click, Z held down') === '', all)
     check('Click and Z: at any other time a Z is just a letter: later, after another key, as a capital, the next ones', typed('click, a while, z') === 'z' && typed('click, az') === 'az' && typed('click, capital Z') === 'Z' && typed('click, Z, and then zz') === 'zz', all)
-    check('Click and Z: while the recording is paused, and after it, a Z is just a letter too', typed('paused: click, z') === 'z' && typed('helper gone: click, z') === 'z', all)
+    check('Click and Z: while the recording is paused, and after it, a Z is just a letter too', typed('paused: click, z') === 'z' && typed('click, paused, z') === 'z' && typed('helper gone: click, z') === 'z', all)
+    check('Click and Z: a click on the app’s own bar is not a spot to zoom in on, and a Z after it is a letter', typed('on the bar: click, z') === 'z' && /^zoomed on the bar: 0\r?$/m.test(k.stdout), all)
     check('Click and Z: nothing that is typed is passed on', /^anything else said: *\r?$/m.test(k.stdout), all)
   }
 

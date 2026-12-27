@@ -1033,7 +1033,7 @@ async function startRecording(): Promise<void> {
     if (s.autoZoom || s.clickRings || s.showKeys || s.clickNames) {
       clickArea = toPhysical(dipRect)
       recorder.update({ zooms: 0 })
-      clicks.start(onOwnControls, (t) => recorder.addNote(t), { keys: s.showKeys, names: s.clickNames, zoom: s.autoZoom }, (zooms) => recorder.update({ zooms }))
+      clicks.start(onOwnControls, (t) => recorder.addNote(t), { keys: s.showKeys, names: s.clickNames, zoom: s.autoZoom, bar: windowNumber(bar) }, (zooms) => recorder.update({ zooms }))
     }
     if (cameraReady && clockAtLaunch) {
       const connected = audio.nextConnect(20000)
@@ -1057,6 +1057,15 @@ async function startRecording(): Promise<void> {
 /** Notices the clicks while recording; `clickArea` = the part of the desktop being recorded (null = clicks aren't wanted). */
 const clicks = new ClickWatcher()
 let clickArea: Rect | null = null
+
+/** The number Windows has for a window ('0': there is none). */
+function windowNumber(w: BrowserWindow | null): string {
+  try {
+    return process.platform === 'win32' && w && !w.isDestroyed() ? w.getNativeWindowHandle().readBigInt64LE().toString() : '0'
+  } catch {
+    return '0'
+  }
+}
 
 /** The bar and the camera window aren't in the video, so a click on them isn't either. */
 function onOwnControls(x: number, y: number): boolean {
