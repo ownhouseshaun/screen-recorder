@@ -1,0 +1,30 @@
+name: Names check
+# Compares the helper with the one of the live app: does it say what was clicked, also right after it was started and on a busy computer?
+on:
+  push:
+    branches: [editor-v3]
+permissions:
+  contents: read
+jobs:
+  names:
+    if: contains(github.event.head_commit.message, '[names]')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 100
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - shell: bash
+        run: |
+          mkdir -p helpers
+          node -e "require('./scripts/build-helper.cjs')(require('path').resolve('helpers/new.exe'))"
+          git checkout -q ba2a982 -- native/win/SnapHelper.cs
+          node -e "require('./scripts/build-helper.cjs')(require('path').resolve('helpers/old.exe'))"
+          ls -la helpers
+      - shell: bash
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File test/e2e/names-helper.ps1 "$(pwd -W)/helpers/old.exe;$(pwd -W)/helpers/new.exe" 5

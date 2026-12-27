@@ -344,19 +344,21 @@ class Names {
   }
 
   void Work() {
-    // the first question takes the longest: get that over with before there is a click
-    try { AutomationElement.RootElement.Current.Name.ToString(); } catch { }
+    // the first question takes the longest, as everything it needs is loaded then: get that over with before there is a click (the answer goes nowhere)
+    try { System.Drawing.Point p = System.Windows.Forms.Cursor.Position; Of(AutomationElement.FromPoint(new System.Windows.Point(p.X, p.Y))); } catch { }
     while (true) {
       more.WaitOne();
       while (true) {
         Click c;
         lock (asked) { if (asked.Count == 0) break; c = asked.Dequeue(); }
-        // what is there now is no longer what was clicked
-        if ((DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds - c.Time > 1500) continue;
-        try {
-          string what = Of(AutomationElement.FromPoint(new System.Windows.Point(c.X, c.Y)));
-          if (what != null) Mouse.Tell("what " + c.Time + " " + what);
-        } catch { }
+        // (after a second and a half, what is there is no longer what was clicked; until then a program that is too busy to answer is asked again)
+        while ((DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds - c.Time <= 1500) {
+          try {
+            string what = Of(AutomationElement.FromPoint(new System.Windows.Point(c.X, c.Y)));
+            if (what != null) Mouse.Tell("what " + c.Time + " " + what);
+            break;
+          } catch { Thread.Sleep(80); }
+        }
       }
     }
   }
