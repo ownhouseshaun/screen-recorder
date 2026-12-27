@@ -1,6 +1,6 @@
 # Does the helper say what was clicked, also when the click comes right after it was started, and when the computer is busy? Clicks with a real mouse
-# on a small program of its own (guide-form.ps1), and prints for every program that is given: how often the name came, and how long it took (ms).
-param([string]$helpers, [int]$times = 2, [int[]]$waits = @(500, 900, 1500))
+# at `x`, `y` (the box of guide-form.ps1, which names-helper.cjs opens), and prints for every program that is given: how often the name came, and how long it took (ms).
+param([string]$helpers, [int]$x, [int]$y, [int]$times = 2)
 $ErrorActionPreference = 'Stop'
 Add-Type -ReferencedAssemblies System -TypeDefinition @'
 using System; using System.Diagnostics; using System.Runtime.InteropServices; using System.Threading; using System.Collections.Generic;
@@ -35,17 +35,13 @@ public static class N {
 }
 '@
 [void][N]::SetProcessDPIAware()
-$f = New-Object System.Diagnostics.Process
-$f.StartInfo.FileName = 'powershell.exe'; $f.StartInfo.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot 'guide-form.ps1') + '"'
-$f.StartInfo.UseShellExecute = $false; $f.StartInfo.RedirectStandardInput = $true; $f.StartInfo.RedirectStandardOutput = $true; $f.StartInfo.CreateNoWindow = $true
-[void]$f.Start(); $at = $f.StandardOutput.ReadLine().Trim().Split(' ')[2].Split(',')
 try {
   foreach ($busy in $false, $true) {
     [N]::Busy($busy)
     foreach ($h in $helpers.Split(';')) {
-      $all = foreach ($wait in $waits) { for ($i = 0; $i -lt $times; $i++) { "$wait>" + [N]::Try($h, $wait, [int]$at[0], [int]$at[1], 'edit Customer') } }
+      $all = foreach ($wait in 500, 900, 1500) { for ($i = 0; $i -lt $times; $i++) { "$wait>" + [N]::Try($h, $wait, $x, $y, 'edit Customer') } }
       $heard = @($all | Where-Object { $_ -notmatch '>-2$' }); $named = @($heard | Where-Object { $_ -notmatch '>-1$' })
       "$([IO.Path]::GetFileName($h))$(if ($busy) { ', busy computer' }): $($named.Count) of $($heard.Count) named | $($all -join ' ') | last: $([N]::Last)"
     }
   }
-} finally { [N]::Busy($false); $f.StandardInput.WriteLine(); $f.StandardInput.Close(); if (-not $f.WaitForExit(3000)) { $f.Kill() } }
+} finally { [N]::Busy($false) }
