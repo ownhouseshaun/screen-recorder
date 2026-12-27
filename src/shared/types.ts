@@ -1,5 +1,5 @@
 import type { AiProvider, AiTier } from './ai-providers.ts'
-import type { Click, Project } from './project.ts'
+import type { CleanSound, Click, Project } from './project.ts'
 import type { Glide } from './upright.ts'
 export type Quality = 'high' | 'veryhigh' | 'maximum' | 'studio' | 'lossless'
 export type CaptureMode = 'fullscreen' | 'region' | 'window'
@@ -216,7 +216,7 @@ export interface EditorSource {
   /** The shortcuts pressed while recording (only for a new recording, and only when that is switched on). */
   keys: Array<{ t: number; text: string }>
   /** The edit saved earlier (a recording that is opened again), with the files added to it. */
-  saved?: { project: Project; media: MediaInfo[]; fileName: string }
+  saved?: { project: Project; media: MediaInfo[]; fileName: string; again?: Array<[string, CleanSound]> }
 }
 
 /** A recording kept as a project, as listed on the home panel. */

@@ -55,10 +55,16 @@ export function updateButton(s: UpdateStatus): UpdateButton | null {
   return null
 }
 
+/** No internet for a moment (the computer has only just woken up, say): it looks again after this long, each time a little later (ms). */
+export const LOOK_AGAIN = [20_000, 90_000, 600_000]
+const UNREACHABLE = 'couldn’t reach the update server (check your internet connection)'
+/** When to look again by itself after a check: ms from now, or null (it went well, it is something else, or it was tried often enough). */
+export const lookAgainIn = (s: UpdateStatus, failed: number): number | null => (s.state === 'error' && s.detail === UNREACHABLE ? (LOOK_AGAIN[failed] ?? null) : null)
+
 /** A readable reason for a failed check. */
 export function friendlyUpdateError(message: string): string {
   const m = message.toLowerCase()
-  if (/enotfound|econnrefused|etimedout|econnreset|network|socket|getaddrinfo|err_internet|err_name_not_resolved/.test(m)) return 'couldn’t reach the update server (check your internet connection)'
+  if (/enotfound|econnrefused|etimedout|econnreset|network|socket|getaddrinfo|err_internet|err_name_not_resolved/.test(m)) return UNREACHABLE
   if (/404|not found|cannot find latest|no published versions/.test(m)) return 'no update has been published yet'
   if (/403|401|unauthor|forbidden/.test(m)) return 'the update server refused the request'
   const first = message.split('\n')[0].replace(/^Error:\s*/i, '').trim()

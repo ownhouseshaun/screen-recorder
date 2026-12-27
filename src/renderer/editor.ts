@@ -614,6 +614,7 @@ async function init(): Promise<void> {
   store.emit('tool')
   clampNum(0, 0, 1)
   ;(window as unknown as { __editor: unknown }).__editor = { store, player, actions }
+  if (reopened && initial === reopened && src.saved?.again?.length) void actions.cleanAgain(src.saved.again)
 }
 
 void init()

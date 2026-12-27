@@ -78,7 +78,7 @@ function pretend(sounds: Array<[string, number]>, soft: number[] = []): { fits: 
   })
   return { fits, pcm }
 }
-const SOUND_UM_RIGHT: Array<[string, number]> = [['SIL', 30], ['S', 8], ['AW', 14], ['N', 6], ['D', 5], ['SIL', 12], ['AH', 22], ['M', 20], ['SIL', 25], ['R', 7], ['AY', 14], ['T', 6], ['SIL', 40]]
+const SOUND_UM_RIGHT: Array<[string, number]> = [['SIL', 30], ['S', 8], ['AW', 14], ['N', 6], ['D', 5], ['SIL', 12], ['UM', 42], ['SIL', 25], ['R', 7], ['AY', 14], ['T', 6], ['SIL', 40]]
 const SOUND_RIGHT: Heard[] = [{ w: 'sound', first: 0.62, last: 0.62, lead: 5 }, { w: 'right.', first: 1.62, last: 1.62, lead: 5 }]
 
 test('an “um” the engine did not write down is found by its sound', () => {
@@ -89,20 +89,34 @@ test('an “um” the engine did not write down is found by its sound', () => {
   assert.ok(Math.abs(laid[0]!.b - 0.63) < 0.03 && Math.abs(laid[1]!.a - 1.42) < 0.03, JSON.stringify(laid))
 })
 
-test('…but not a TV that is much softer, a word the engine missed, or somebody breathing', () => {
-  const none = (sounds: Array<[string, number]>, soft: number[] = [], change?: (pcm: Int16Array) => void): void => {
+test('…but not a TV that is much softer, somebody breathing, or something endless; what is not an “um” but is said stays, and is no pause', () => {
+  const found = (sounds: Array<[string, number]>, soft: number[] = [], change?: (pcm: Int16Array) => void): ReturnType<typeof layAll> => {
     const { fits, pcm } = pretend(sounds, soft)
     change?.(pcm)
-    assert.deepEqual(layAll(SOUND_RIGHT, isUm, sayings, fits, pcm, loudness(pcm)).missed, [])
+    return layAll([SOUND_RIGHT[0], { ...SOUND_RIGHT[1], first: 1.62 + (sounds[6][1] - 42) / 100, last: 1.62 + (sounds[6][1] - 42) / 100 }], isUm, sayings, fits, pcm, loudness(pcm))
   }
-  none(SOUND_UM_RIGHT, [6, 7])
-  none([...SOUND_UM_RIGHT.slice(0, 6), ['B', 8], ['EH', 10], ['T', 7], ['ER', 17], ...SOUND_UM_RIGHT.slice(8)])
+  const tv = found(SOUND_UM_RIGHT, [6])
+  assert.deepEqual([tv.missed, tv.unknown], [[], []])
+  // a word the engine left out: not an "um", but it is there
+  const word = found([...SOUND_UM_RIGHT.slice(0, 6), ['B', 8], ['EH', 10], ['T', 7], ['ER', 17], ...SOUND_UM_RIGHT.slice(7)] as Array<[string, number]>)
+  assert.deepEqual(word.missed, [])
   let seed = 3
-  none(SOUND_UM_RIGHT, [], (pcm) => {
+  const breath = found(SOUND_UM_RIGHT, [], (pcm) => {
     for (let x = 75 * 160; x < 117 * 160; x++) pcm[x] = (((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1) * 8000
   })
-  // and in real speech without any there are none
+  assert.deepEqual(breath.missed, [])
+  const endless = found(SOUND_UM_RIGHT.map(([w, n], i) => [w, i === 6 ? 300 : n]))
+  assert.deepEqual(endless.missed, [])
+  assert.ok(endless.unknown.length === 1 && endless.unknown[0].b - endless.unknown[0].a > 2.5)
   assert.equal(voiced(new Int16Array(16000), 0.1, 0.9), 0)
+})
+
+test('an “um” the engine wrote down but nobody said is left out, and the words next to it stay whole', () => {
+  const { fits, pcm } = pretend(SOUND_UM_RIGHT.filter(([w]) => w !== 'UM'))
+  const heard: Heard[] = [SOUND_RIGHT[0], { w: 'um,', first: 0.8, last: 0.8, lead: 2 }, { ...SOUND_RIGHT[1], first: 1.2, last: 1.2 }]
+  const { laid, unsaid } = layAll(heard, isUm, sayings, fits, pcm, loudness(pcm))
+  assert.deepEqual([...unsaid], [1])
+  assert.ok(Math.abs(laid[0]!.b - 0.63) < 0.03 && Math.abs(laid[2]!.a - 1.0) < 0.03, JSON.stringify(laid))
 })
 
 test('real speech without “ums”: none are found', async () => {
@@ -124,7 +138,7 @@ test('what was found is put between the words of the transcript, as an “um”'
 })
 
 test('how words are said: from the dictionary, numbers written out, and by their letters when nobody knows them', () => {
-  const say = (w: string): string[] => sayings.of(w, false).map((x) => x.map((i) => SOUNDS[i]).join(' '))
+  const say = (w: string): string[] => sayings.of(w).map((x) => x.map((i) => SOUNDS[i]).join(' '))
   assert.ok(say('because').includes('B IH K AH Z'))
   assert.ok(say('Because,').includes('B IH K AH Z'))
   assert.deepEqual(say('95')[0], say('ninety')[0] + ' ' + say('five')[0])
@@ -134,6 +148,5 @@ test('how words are said: from the dictionary, numbers written out, and by their
   assert.ok(say('Zbrkly')[0].length > 3 && say('…').length === 1 && say('日本').length === 1)
   // (the r is not said by many)
   assert.ok(say('hard').includes('HH AA D') && say('hard').includes('HH AA R D'))
-  assert.ok(sayings.of('um', true).length >= 5)
   assert.deepEqual([numberWords(7), numberWords(42), numberWords(300), numberWords(2026), numberWords(1905), numberWords(12000)].map((x) => x.join(' ')), ['seven', 'forty two', 'three hundred', 'twenty twenty six', 'nineteen oh five', 'twelve thousand'])
 })

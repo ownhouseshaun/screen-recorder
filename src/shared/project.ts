@@ -1059,8 +1059,9 @@ export interface CleanSound {
   others: boolean
 }
 
-/** What the cleaned copy of a sound file is called. */
-export const cleanId = (media: string, how: CleanSound): string => `clean-${media}-${how.level}${how.others ? '-others' : ''}`
+/** What the cleaned copy of a sound file is called. ("one": only one voice is left in it. Until 1.1.239 those were called "others", and a TV as loud as the voice stayed in.) */
+export const cleanId = (media: string, how: CleanSound): string => `clean-${media}-${how.level}${how.others ? '-one' : ''}`
+export const formerCleanId = (media: string, how: CleanSound): string => `clean-${media}-${how.level}-others`
 
 /** The sound file to play for a sound file: its cleaned copy, when the noise was taken out. */
 export const soundMedia = (p: Project, media: string): string => (p.clean?.[media] ? cleanId(media, p.clean[media]) : media)

@@ -8,8 +8,10 @@ import { join } from 'node:path'
 import { app, net } from 'electron'
 import { runFfmpeg } from './ffmpeg.ts'
 import { Sayings } from '../shared/sounds/say.ts'
+import { hearSounds, speechChance } from '../shared/sounds/hear.ts'
 import { BY_SOUNDS } from '../shared/transcript.ts'
-import { busiest, byLoudness, bySounds, explainExit, languageHeard, parseWhisper, pickLanguage, UM_HINT, type TranscribeResult } from '../shared/whisper.ts'
+import { loudness } from '../shared/words.ts'
+import { between, busiest, byLoudness, bySounds, explainExit, languageHeard, leftOut, onlyThese, pickLanguage, putIn, readPieces, segmentsOf, toldBefore, withoutSilence, type TranscribeResult } from '../shared/whisper.ts'
 
 /**
  * Speech to text, on this computer: the words never leave it. The engine is whisper.cpp (a small command-line program built by the
@@ -65,8 +67,14 @@ export function whisperPath(): string {
 export const modelDir = (): string => join(app.getPath('userData'), 'models')
 export const modelPath = (): string => join(modelDir(), MODEL.file)
 
-/** How far the bar is when the engine is done; the rest is finding where exactly every word is. */
-const HEARD = 92
+/** How far the bar is when the engine is done, when the sounds of speech are found, and when the engine has heard what it had left out. */
+const HEARD = 82
+const SOUNDS_FOUND = 88
+const AGAIN = 98
+/** Finding out which language it is takes the first bit of it. */
+const LANGUAGE = 8
+/** How long the first half minute of sound may take, before it is known (seconds). */
+const PACE = 25
 
 /** How English words are said, for finding exactly where they begin and end. Null when the list can't be read (then it goes by the engine's moments). */
 let said: Sayings | null = null
@@ -173,34 +181,54 @@ export class Transcriber {
       if (!cut.ok || !existsSync(wav)) throw new Error('The sound couldn’t be read from that file.')
       progress({ phase: 'speech', percent: 0 })
       const threads = Math.max(1, Math.min(8, availableParallelism() - 1))
-      const common = ['-m', modelPath(), '-f', wav, '-ng', '-t', String(threads)]
       const sound = samplesOf(readFileSync(wav))
+      const heard = withoutSilence(sound)
+      const common = ['-m', modelPath(), '-f', wav, '-ng', '-t', String(threads)]
       // which language comes first: what the engine is told beforehand depends on it
       let lang = /^[a-z]{2,3}$/.test(language) && language !== 'auto' ? language : ''
+      const begin = lang ? 0 : LANGUAGE
+      const shown = (from: number, to: number) => (percent: number): void => progress({ phase: 'speech', percent: Math.round(from + ((to - from) * percent) / 100) })
       if (!lang) {
         const part = join(work, 'part.wav')
         writeFileSync(part, wavOf(sound.subarray(...busiest(sound, 30))))
-        const said = await this.listen(bin, ['-m', modelPath(), '-f', part, '-ng', '-t', String(threads), '-l', 'auto', '-dl'], () => undefined)
+        const said = await this.listen(bin, ['-m', modelPath(), '-f', part, '-ng', '-t', String(threads), '-l', 'auto', '-dl'], 30, shown(0, begin))
         lang = pickLanguage(languageHeard(said.tail), app.getPreferredSystemLanguages())
       }
-      const prefix = join(work, 'out')
+      // (nothing but silence: there is nothing to hear)
+      if (heard.pcm.length < 1600) return { language: lang, segments: [], by: MODEL.id }
+      if (heard.pcm.length < sound.length) writeFileSync(wav, wavOf(heard.pcm))
       // -ojf, -dtw: when every word is said, as exactly as the engine knows (that needs its plain way of paying attention, -nfa)
-      const args = [...common, '-l', lang, '-ojf', '-of', prefix, '-pp', '-nfa', '-dtw', MODEL.id, ...(lang === 'en' ? ['--prompt', UM_HINT, '--carry-initial-prompt'] : [])]
-      const code = await this.listen(bin, args, (percent) => progress({ phase: 'speech', percent: Math.round((percent * HEARD) / 100) }))
-      if (code.code !== 0) throw new Error(explainExit(code.code, code.signal, code.tail))
-      const json = `${prefix}.json`
-      if (!existsSync(json)) throw new Error('The speech engine finished without writing anything.')
-      if (this.stopped) throw new Error('Stopped.')
-      const words = lang === 'en' ? sayings() : null
+      const hear = async (given: { pcm: Int16Array; back: (t: number) => number }, again: boolean, from: number, to: number): Promise<ReturnType<typeof readPieces>> => {
+        const prefix = join(work, again ? 'again' : 'out')
+        const args = [...common, '-l', lang, '-ojf', '-of', prefix, '-pp', '-nfa', '-dtw', MODEL.id, ...toldBefore(lang, again)]
+        const code = await this.listen(bin, args, given.pcm.length / 16000, shown(from, to))
+        if (code.code !== 0) throw new Error(explainExit(code.code, code.signal, code.tail))
+        const json = `${prefix}.json`
+        if (!existsSync(json)) throw new Error('The speech engine finished without writing anything.')
+        if (this.stopped) throw new Error('Stopped.')
+        return readPieces(readFileSync(json, 'latin1'), given.back)
+      }
+      const first = await hear(heard, false, begin, HEARD)
       // (listening for the sounds takes a few seconds for a long recording: the app goes on in between, and so does the bar)
       const steps = Math.ceil(sound.length / 480000) + Math.ceil(sound.length / 240000)
       let done = 0
-      const pause = async (): Promise<void> => {
-        progress({ phase: 'speech', percent: Math.min(100, HEARD + Math.round((++done / steps) * (100 - HEARD))) })
+      const fits = await hearSounds(sound, async () => {
+        progress({ phase: 'speech', percent: Math.min(SOUNDS_FOUND, HEARD + Math.round((++done / steps) * (SOUNDS_FOUND - HEARD))) })
         await new Promise((r) => setImmediate(r))
         if (this.stopped) throw new Error('Stopped.')
+      })
+      // now and then the engine passes over whole sentences: where somebody speaks and nothing was written it listens once more, to only that
+      let pieces = first.pieces
+      const left = leftOut(pieces, speechChance(fits), loudness(sound))
+      if (left.length) {
+        const only = onlyThese(sound, left)
+        writeFileSync(wav, wavOf(only.pcm))
+        pieces = putIn(pieces, (await hear(only, true, SOUNDS_FOUND, AGAIN)).pieces)
       }
-      return { ...(await parseWhisper(readFileSync(json, 'latin1'), words ? bySounds(sound, words, pause) : byLoudness(sound))), by: words ? BY_SOUNDS : MODEL.id }
+      const words = lang === 'en' ? sayings() : null
+      const segments = await segmentsOf(pieces, words ? bySounds(sound, words, fits) : byLoudness(sound))
+      progress({ phase: 'speech', percent: 100 })
+      return { language: first.language, segments, by: words ? BY_SOUNDS : MODEL.id }
     } finally {
       this.busy = false
       this.child = null
@@ -209,12 +237,18 @@ export class Transcriber {
     }
   }
 
-  /** Runs the speech program and waits for it, telling how far it is. */
-  private async listen(bin: string, args: string[], progress: (percent: number) => void): Promise<{ code: number | null; signal: string | null; tail: string }> {
+  /** Runs the speech program and waits for it, telling how far it is all the time. `length`: of the sound, in seconds. */
+  private async listen(bin: string, args: string[], length: number, progress: (percent: number) => void): Promise<{ code: number | null; signal: string | null; tail: string }> {
     const done = await new Promise<{ code: number | null; signal: string | null; tail: string }>((resolve, reject) => {
       const child = (this.child = spawn(bin, args, { windowsHide: true }))
       let tail = ''
       let last = -1
+      let [said, at, pace, pieces] = [0, Date.now(), PACE, 0]
+      const tell = (): void => {
+        const pct = Math.floor(between(said, (Date.now() - at) / 1000, pace, length))
+        if (pct > last) progress((last = pct))
+      }
+      const timer = setInterval(tell, 500)
       child.stderr.on('data', (d: Buffer) => {
         const s = d.toString()
         tail = (tail + s).slice(-6000)
@@ -222,15 +256,18 @@ export class Transcriber {
         let x: RegExpExecArray | null
         while ((x = m.exec(s))) {
           const pct = Math.min(99, Number(x[1]))
-          if (pct !== last) {
-            last = pct
-            progress(pct)
-          }
+          if (pct <= said) continue
+          const took = (Date.now() - at) / 1000
+          pace = (pace * pieces + Math.max(1, took)) / ++pieces
+          said = pct
+          at = Date.now()
+          tell()
         }
       })
       child.stdout.resume()
-      child.once('error', (err) => reject(err))
-      child.once('close', (c, signal) => resolve({ code: c, signal, tail }))
+      const over = (): void => clearInterval(timer)
+      child.once('error', (err) => (over(), reject(err)))
+      child.once('close', (c, signal) => (over(), resolve({ code: c, signal, tail })))
     })
     this.child = null
     if (this.stopped) throw new Error('Stopped.')

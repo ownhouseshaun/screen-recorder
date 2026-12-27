@@ -5,8 +5,6 @@ import { SOUNDS } from './hear.ts'
 const NR = new Map(SOUNDS.map((s, i) => [s, i]))
 const nr = (s: string): number[] => s.split(' ').map((x) => NR.get(x)!)
 
-/** An "um" can be all of these. */
-const UMS = ['AH', 'AH M', 'ER', 'M', 'AA M', 'AA', 'EH'].map(nr)
 const LETTERS = Object.fromEntries('abcdefghijklmnopqrstuvwxyz'.split('').map((c, i) => [c, nr('AE B K D EH F G HH IH JH K L M N AA P K R S T AH V W K Y Z'.split(' ')[i])[0]]))
 const R = nr('R')[0]
 const VOWELS = new Set(nr('AA AE AH AO AW AY EH ER EY IH IY OW OY UH UW'))
@@ -43,8 +41,7 @@ export class Sayings {
   }
 
   /** The ways a word can be said, as numbers of SOUNDS. */
-  of(word: string, um: boolean): number[][] {
-    if (um) return UMS
+  of(word: string): number[][] {
     const w = word.toLowerCase().replace(/[’‘]/g, "'")
     const parts = w.match(/[a-z']+|\d+(?:[.,]\d+)*|[%&+$€£=@]/g) ?? []
     // most words are just one part; "real-easy", "$500" and "3.5" are several, one after the other

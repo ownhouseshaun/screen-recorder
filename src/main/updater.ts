@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, shell } from 'electron'
 import { autoUpdater, type ProgressInfo, type UpdateDownloadedEvent, type UpdateInfo } from 'electron-updater'
-import { friendlyUpdateError, type UpdateStatus } from '../shared/updates.ts'
+import { friendlyUpdateError, lookAgainIn, type UpdateStatus } from '../shared/updates.ts'
 import { startUpdate } from './helper.ts'
 
 const LOCAL_FEED = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/
@@ -46,6 +46,9 @@ export class Updater extends EventEmitter {
   private readonly unsupported: string | null
   private timer: NodeJS.Timeout | null = null
   private checking = false
+  /** How often in a row the update server could not be reached, and the next try. */
+  private failed = 0
+  private again: NodeJS.Timeout | null = null
   private lastCheck = 0
   private readonly staleAfter: number
   /** The downloaded installer. */
@@ -143,7 +146,8 @@ export class Updater extends EventEmitter {
 
   stop(): void {
     if (this.timer) clearTimeout(this.timer)
-    this.timer = null
+    if (this.again) clearTimeout(this.again)
+    this.timer = this.again = null
   }
 
   async check(): Promise<UpdateStatus> {
@@ -160,6 +164,10 @@ export class Updater extends EventEmitter {
     } finally {
       this.checking = false
     }
+    if (this.again) clearTimeout(this.again)
+    const wait = lookAgainIn(this.status, this.failed)
+    this.failed = wait === null ? 0 : this.failed + 1
+    this.again = wait === null ? null : setTimeout(() => void this.check(), wait)
     return this.status
   }
 

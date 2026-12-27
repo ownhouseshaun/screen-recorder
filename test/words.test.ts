@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cutOf, heardWords, isUm, loudness, respell, takenOut, timeWords, written, type Word } from '../src/shared/words.ts'
-import { busiest, byLoudness, languageHeard, languageName, parseWhisper, pickLanguage } from '../src/shared/whisper.ts'
+import { cutOf, heardWords, isUm, loudness, respell, takenOut, timeWords, written, type Heard, type Word } from '../src/shared/words.ts'
+import { between, busiest, byLoudness, languageHeard, languageName, leftOut, onlyThese, parseWhisper, pickLanguage, putIn, toldBefore, UM_HINT, withoutSilence, type Piece } from '../src/shared/whisper.ts'
 
 const bytes = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s))
 const W = (list: Array<[string, number, number]>): Word[] => list.map(([w, a, b]) => ({ w, a, b, ...(isUm(w) ? { um: true as const } : {}) }))
@@ -76,6 +76,58 @@ test('a corrected line keeps the time of every word that is still there', () => 
   assert.equal(written(respell(w, '')), '')
 })
 
+test('the engine is not given long silences, and every moment is found back in the whole sound', () => {
+  // 10 s of silence with a click in it, 2 s of sound, 3 s of silence, 1 s of sound, 6 s of silence, 2 s of sound, 5 s of silence
+  const pcm = new Int16Array(16000 * 29)
+  const sound = (a: number, b: number): void => {
+    for (let i = a * 16000; i < b * 16000; i++) pcm[i] = Math.round(3000 * Math.sin(i * 0.2)) || 1
+  }
+  for (const [a, b] of [[4, 4.03], [10, 12], [15, 16], [22, 24]]) sound(a, b)
+  const { pcm: less, back } = withoutSilence(pcm)
+  assert.ok(Math.abs(less.length / 16000 - (0.75 + 2 + 3 + 1 + 1.5 + 2 + 0.75)) < 0.05, String(less.length / 16000))
+  // (every moment of what is left is the same moment of the whole)
+  for (const t of [0.1, 0.8, 1.5, 3, 5.8, 7.4, 8.4, 9.9]) assert.equal(less[Math.round(t * 16000)], pcm[Math.round(back(t) * 16000)], String(t))
+  assert.ok(Math.abs(back(0.75) - 10) < 0.02 && Math.abs(back(5.75) - 15) < 0.02 && Math.abs(back(8.25) - 22) < 0.02, [0.75, 5.75, 8.25].map(back).join(' '))
+  const speech = new Int16Array(16000 * 10).map((_, i) => Math.round(500 * Math.sin(i * 0.3)))
+  const all = withoutSilence(speech)
+  assert.ok(all.pcm.length === speech.length && all.back(7) === 7)
+  assert.equal(withoutSilence(new Int16Array(16000 * 20)).pcm.length, 0)
+  assert.equal(withoutSilence(new Int16Array(16000 * 2)).pcm.length, 32000)
+  // speech that is much softer than the rest is no silence
+  for (let i = 17 * 16000; i < 21 * 16000; i++) pcm[i] = Math.round(90 * Math.sin(i * 0.2))
+  assert.ok(withoutSilence(pcm).pcm.length > less.length + 4 * 16000)
+})
+
+test('the engine is told the hint, and never what it wrote last', () => {
+  assert.deepEqual([toldBefore('en'), toldBefore('af')], [['--prompt', UM_HINT, '--carry-initial-prompt'], []])
+  assert.deepEqual([toldBefore('en', true), toldBefore('af', true)], [['--prompt', UM_HINT, '--carry-initial-prompt', '-mc', '30'], ['-mc', '0']])
+})
+
+test('speech that the engine passed over is found, heard once more, and put where it belongs', () => {
+  // somebody speaks from 1 to 9 s and from 12 to 14 s; a TV across the room from 16 to 19 s
+  const [chance, db] = [new Float32Array(2000).fill(0.05), new Float32Array(2000).fill(15)]
+  for (const [a, b, level] of [[1, 9, 60], [12, 14, 58], [16, 19, 42]]) {
+    chance.fill(0.95, a * 100, b * 100)
+    db.fill(level, a * 100, b * 100)
+  }
+  const word = (w: string, at: number): Heard => ({ w, first: at, last: at, lead: 2 })
+  const piece = (...words: Heard[]): Piece => ({ start: words[0].first, end: words[words.length - 1].last, text: words.map((x) => x.w).join(' '), words })
+  const wrote = [piece(word('One', 1.4), word('two', 2), word('three', 2.6), word('nine', 8.4), word('ten.', 8.9))]
+  const left = leftOut(wrote, chance, db)
+  // (from after "three" to before "nine"; and all of the second time; not the TV)
+  assert.deepEqual(left.map((x) => x.map((v) => Math.round(v * 10) / 10)), [[2.8, 8], [11.8, 15.1]], JSON.stringify(left))
+  assert.deepEqual(leftOut([piece(word('a', 1.5), word('b', 2.5), word('c', 3.5), word('d', 4.5), word('e', 5.5), word('f', 6.5), word('g', 7.5), word('h', 8.8), word('i', 12.6), word('j', 13.6))], chance, db), [])
+  // the engine wrote nothing at all
+  assert.equal(leftOut([], chance, db).length, 2)
+  const pcm = Int16Array.from({ length: 20 * 16000 }, (_, i) => (i % 30000) + 1)
+  const { pcm: only, back } = onlyThese(pcm, left)
+  for (const t of [0.7, 3, 5, 7, 9]) assert.ok(only[Math.round(t * 16000)] === pcm[Math.round(back(t) * 16000)] || only[Math.round(t * 16000)] === 0, `${t} ${back(t)}`)
+  assert.ok(Math.abs(back(0.6) - left[0][0]) < 0.001 && Math.abs(back(only.length / 16000) - left[1][1]) < 0.001)
+  const all = putIn(wrote, [piece(word('Four', 3.5), word('five.', 4.2)), piece(word('Then', 12.4), word('more.', 13))])
+  assert.deepEqual(all.map((p) => p.text), ['One two three', 'Four five.', 'nine ten.', 'Then more.'])
+  assert.deepEqual(all.map((p) => p.end >= p.start), [true, true, true, true])
+})
+
 test('what the engine wrote is read with its words, and which language it heard', async () => {
   const j = JSON.stringify({ result: { language: 'en' }, transcription: [
     { offsets: { from: 0, to: 2000 }, text: ' Uh, hello.', tokens: [{ text: '[_BEG_]', t_dtw: -1 }, { text: ' Uh', t_dtw: 60 }, { text: ',', t_dtw: 70 }, { text: ' hello', t_dtw: 150 }, { text: '.', t_dtw: 160 }] },
@@ -132,4 +184,17 @@ test('the part in which most is said is found, also after a long silence', () =>
   const [a, b] = busiest(pcm, 30)
   assert.ok(b - a === 30 * 16000 && a >= 59 * 16000 && a <= 62 * 16000, `${a / 16000}–${b / 16000}`)
   assert.deepEqual(busiest(pcm.subarray(0, 16000 * 20), 30), [0, 16000 * 20])
+})
+
+test('the bar goes on while the engine says nothing, never back, and never past what it will say next', () => {
+  // a minute and eight seconds: it says something after 44 % and after 88 %
+  let last = -1
+  for (let t = 0; t <= 300; t += 0.5) {
+    const p = between(0, t, 25, 68)
+    assert.ok(p >= last && p < 44.2, `${t} s: ${p}`)
+    last = p
+  }
+  assert.ok(between(0, 5, 25, 68) >= 8 && between(0, 25, 25, 68) > 30, 'it is seen to move')
+  assert.ok(between(44, 0, 60, 68) === 44 && between(88, 1000, 60, 68) < 100)
+  assert.ok(between(0, 1000, 25, 5) < 100)
 })

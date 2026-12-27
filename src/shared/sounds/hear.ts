@@ -1,3 +1,6 @@
+import { blend } from './blend.ts'
+import { above, clip, mix, spread } from './net.ts'
+import { UM_WEIGHTS } from './um-weights.ts'
 import { WEIGHTS } from './weights.ts'
 
 /**
@@ -5,9 +8,10 @@ import { WEIGHTS } from './weights.ts'
  * speech in a quarter of a minute. It was taught with fans, hiss, typing and other people talking in the background, which it leaves out.
  */
 
-/** The sounds it knows. The first is that nobody speaks (or not the one the recording is about). */
-export const SOUNDS = 'SIL AA AE AH AO AW AY B CH D DH EH ER EY F G HH IH IY JH K L M N NG OW OY P R S SH T TH UH UW V W Y Z ZH'.split(' ')
+/** The sounds it knows. The first is that nobody speaks (or not the one the recording is about), the last is an "um" or "uh": a sound of its own. */
+export const SOUNDS = 'SIL AA AE AH AO AW AY B CH D DH EH ER EY F G HH IH IY JH K L M N NG OW OY P R S SH T TH UH UW V W Y Z ZH UM'.split(' ')
 const N = SOUNDS.length
+const UM = N - 1
 
 const HOP = 160
 const WIN = 400
@@ -95,29 +99,29 @@ export function bandsOf(pcm: Int16Array): Float32Array {
   return out
 }
 
-/** For every second and band: what is there when nobody speaks, and how loud the speaking is (over the nine seconds round it). */
-function levels(bands: Float32Array): { floor: Float32Array; top: Float32Array } {
+/** For every second and band: what is there when nobody speaks, and how loud the speaking is (over the nine seconds round it). `lone`: also when there is only a word here and there. */
+function levels(bands: Float32Array, lone: boolean): { floor: Float32Array; top: Float32Array } {
   const n = bands.length / BANDS
   const blocks = Math.ceil(n / 100)
   const [floor, top] = [new Float32Array(blocks * BANDS), new Float32Array(blocks * BANDS)]
   for (let s = 0; s < blocks; s++) {
     const [lo, hi] = [Math.max(0, s * 100 - 400), Math.min(n, s * 100 + 500)]
     const v = new Float32Array(Math.ceil((hi - lo) / 3))
+    const at = (part: number): number => v[Math.min(v.length - 1, Math.floor(v.length * part))]
     for (let b = 0; b < BANDS; b++) {
       for (let i = 0; i < v.length; i++) v[i] = bands[(lo + i * 3) * BANDS + b]
       v.sort()
-      floor[s * BANDS + b] = v[Math.floor(v.length * 0.08)]
-      top[s * BANDS + b] = v[Math.min(v.length - 1, Math.floor(v.length * 0.95))]
+      floor[s * BANDS + b] = at(0.08)
+      top[s * BANDS + b] = lone ? Math.max(at(0.95), at(0.99) - 8) : at(0.95)
     }
   }
   return { floor, top }
 }
 
-function seen(bands: Float32Array): Float32Array {
+function seen(bands: Float32Array, lone: boolean): Float32Array {
   const n = bands.length / BANDS
-  const { floor, top } = levels(bands)
+  const { floor, top } = levels(bands, lone)
   const out = new Float32Array(n * SEEN)
-  const clip = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v)
   for (let t = 0; t < n; t++) {
     const s = Math.floor(t / 100) * BANDS
     for (let b = 0; b < BANDS; b++) {
@@ -136,90 +140,66 @@ interface Layer {
   b: Float32Array
 }
 
-let made: { width: number; steps: number[]; first: Layer; along: Layer[]; across: Layer[]; last: Layer } | null = null
+interface Net {
+  width: number
+  steps: number[]
+  sounds: number
+  first: Layer
+  along: Layer[]
+  across: Layer[]
+  last: Layer
+}
 
-/** The numbers of the network, as they were written down by tools/word-borders/export.py: whole numbers, each part with a scale of its own. */
-function network(): NonNullable<typeof made> {
-  if (made) return made
-  const bin = Uint8Array.from(atob(WEIGHTS.data), (c) => c.charCodeAt(0))
+const made = new Map<typeof WEIGHTS, Net>()
+
+/** The numbers of a network, as they were written down by tools/word-borders/export.py: whole numbers, each part with a scale of its own. */
+function network(from: typeof WEIGHTS): Net {
+  const was = made.get(from)
+  if (was) return was
+  const bin = Uint8Array.from(atob(from.data), (c) => c.charCodeAt(0))
   const all = new Int16Array(bin.buffer)
   let at = 0
   let part = 0
   const take = (n: number): Float32Array => {
-    const scale = WEIGHTS.scales[part++]
+    const scale = from.scales[part++]
     return Float32Array.from(all.subarray(at, (at += n)), (v) => v * scale)
   }
-  const { width: h, steps } = WEIGHTS
+  const { width: h, steps } = from
+  const sounds = from.usual.length
   const layer = (w: number, b: number): Layer => ({ w: take(w), b: take(b) })
   const first = layer(h * SEEN * 3, h)
   const along = steps.map(() => layer(h * 7, h))
   const across = steps.map(() => layer(h * h, h))
-  return (made = { width: h, steps, first, along, across, last: layer(N * h, N) })
+  const net: Net = { width: h, steps, sounds, first, along, across, last: layer(sounds * h, sounds) }
+  made.set(from, net)
+  return net
 }
 
 /** How far to both sides of a moment the network looks. */
 const reach = (steps: number[]): number => 1 + steps.reduce((s, d) => s + 3 * d, 0)
 
-/** `x`: frames × SEEN. Returns frames × N: how likely each sound is there (logarithms). */
-function run(x: Float32Array): Float32Array {
-  const { width: h, steps, first, along, across, last } = network()
-  const n = x.length / SEEN
-  let y = new Float32Array(n * h)
-  const [fw, fb] = [first.w, first.b]
-  for (let t = 0; t < n; t++) {
-    for (let j = 0; j < h; j++) {
-      let v = fb[j]
-      for (let k = 0; k < 3; k++) {
-        const u = t + k - 1
-        if (u < 0 || u >= n) continue
-        const [wi, xi] = [j * SEEN * 3 + k, u * SEEN]
-        for (let i = 0; i < SEEN; i++) v += fw[wi + i * 3] * x[xi + i]
-      }
-      y[t * h + j] = v > 0 ? v : 0
-    }
-  }
-  const z = new Float32Array(h)
+/** `x`: frames × SEEN. Returns frames × sounds: how likely each sound is there (logarithms). */
+function run(x: Float32Array, { width: h, steps, sounds: N, first, along, across, last }: Net): Float32Array {
+  const y = above(spread(x, SEEN, first.w, first.b, h, 1))
   steps.forEach((step, l) => {
-    const next = new Float32Array(n * h)
-    const [aw, ab, cw, cb] = [along[l].w, along[l].b, across[l].w, across[l].b]
-    for (let t = 0; t < n; t++) {
-      for (let c = 0; c < h; c++) {
-        let v = ab[c]
-        for (let k = 0; k < 7; k++) {
-          const u = t + (k - 3) * step
-          if (u >= 0 && u < n) v += aw[c * 7 + k] * y[u * h + c]
-        }
-        z[c] = v
-      }
-      for (let j = 0; j < h; j++) {
-        let v = cb[j]
-        const o = j * h
-        // (four at a time: that is twice as fast; the width is a multiple of four)
-        for (let c = 0; c < h; c += 4) v += cw[o + c] * z[c] + cw[o + c + 1] * z[c + 1] + cw[o + c + 2] * z[c + 2] + cw[o + c + 3] * z[c + 3]
-        next[t * h + j] = y[t * h + j] + (v > 0 ? v : 0)
-      }
-    }
-    y = next
+    const more = mix(y, h, step, [along[l].w, along[l].b], [across[l].w, across[l].b])
+    for (let i = 0; i < y.length; i++) if (more[i] > 0) y[i] += more[i]
   })
-  const out = new Float32Array(n * N)
-  for (let t = 0; t < n; t++) {
+  const out = blend(y, h, last.w, last.b, N)
+  for (let t = 0; t < out.length; t += N) {
     let most = -Infinity
-    for (let j = 0; j < N; j++) {
-      let v = last.b[j]
-      for (let c = 0; c < h; c++) v += last.w[j * h + c] * y[t * h + c]
-      out[t * N + j] = v
-      if (v > most) most = v
-    }
+    for (let j = 0; j < N; j++) if (out[t + j] > most) most = out[t + j]
     let sum = 0
-    for (let j = 0; j < N; j++) sum += Math.exp(out[t * N + j] - most)
+    for (let j = 0; j < N; j++) sum += Math.exp(out[t + j] - most)
     const less = most + Math.log(sum)
-    for (let j = 0; j < N; j++) out[t * N + j] -= less
+    for (let j = 0; j < N; j++) out[t + j] -= less
   }
   return out
 }
 
 /**
- * How well every sound fits at every hundredth of a second (frames × SOUNDS): more than 0 is better than what one would expect without listening.
+ * How well every sound fits at every hundredth of a second (frames × SOUNDS): more than 0 is better than what one would expect without listening. Two networks
+ * listen: one is good at telling the sounds of the words apart, the other one at "ums", which it was taught as a sound of its own.
  * `pause` is called now and then, so that the app can do something else in between.
  */
 export async function hearSounds(pcm: Int16Array, pause: () => Promise<void> = async () => undefined): Promise<Float32Array> {
@@ -233,16 +213,24 @@ export async function hearSounds(pcm: Int16Array, pause: () => Promise<void> = a
     bands.set(got.subarray((at - from) * BANDS, Math.min((at - from + piece / HOP) * BANDS, (n - from) * BANDS)), at * BANDS)
     await pause()
   }
-  const x = seen(bands)
-  const side = reach(network().steps)
   const out = new Float32Array(n * N)
-  for (let at = 0; at < n; at += 1500) {
-    const [from, to] = [Math.max(0, at - side), Math.min(n, at + 1500 + side)]
-    const got = run(x.subarray(from * SEEN, to * SEEN))
-    out.set(got.subarray((at - from) * N, (Math.min(n, at + 1500) - from) * N), at * N)
-    await pause()
+  const listen = async (net: Net, x: Float32Array, keep: (t: number, got: Float32Array, o: number) => void): Promise<void> => {
+    const side = reach(net.steps)
+    for (let at = 0; at < n; at += 1500) {
+      const [from, to] = [Math.max(0, at - side), Math.min(n, at + 1500 + side)]
+      const got = run(x.subarray(from * SEEN, to * SEEN), net)
+      for (let t = at; t < Math.min(n, at + 1500); t++) keep(t, got, (t - from) * net.sounds)
+      await pause()
+    }
   }
-  for (let t = 0; t < n; t++) for (let j = 0; j < N; j++) out[t * N + j] -= 0.7 * WEIGHTS.usual[j]
+  await listen(network(WEIGHTS), seen(bands, false), (t, got, o) => {
+    for (let j = 0; j < UM; j++) out[t * N + j] = got[o + j] - 0.7 * WEIGHTS.usual[j]
+  })
+  await listen(network(UM_WEIGHTS), seen(bands, true), (t, got, o) => {
+    // (the odds of an "um"; an even chance is as good as a sound that fits tolerably)
+    const p = Math.min(0.999, Math.max(1e-4, Math.exp(got[o + UM])))
+    out[t * N + UM] = 1 + 0.8 * Math.log(p / (1 - p))
+  })
   return out
 }
 

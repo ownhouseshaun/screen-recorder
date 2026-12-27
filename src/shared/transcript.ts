@@ -5,8 +5,8 @@ import {
 
 import { isWritten, respell, written, type Word } from './words.ts'
 
-/** How a transcript was made whose words are laid exactly over the sounds. */
-export const BY_SOUNDS = 'small+sounds'
+/** How a transcript was made whose words are laid exactly over the sounds (2: with the "ums" the engine leaves out, and all of an "um" that is said in two goes). */
+export const BY_SOUNDS = 'small+sounds2'
 /** Should it be made again before one cuts by its words? The first ones often had a word at the wrong moment, and English ones can be much more exact now. */
 export const isOutdated = (t: { by?: string; language: string } | undefined): boolean => !t?.by || (t.language === 'en' && t.by !== BY_SOUNDS)
 

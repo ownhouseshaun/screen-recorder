@@ -6,13 +6,17 @@ Approved after listening to a before-and-after of the owner's own recording.
 - **One switch** at the top of the Audio tool, and in the settings of a piece or sound. Off to begin with. With it on: how much (normal, strong), whether a TV or
   people further away go too, and "Hear it without" to compare while it plays.
 - **The recording never changes.** A cleaned copy of its sound is written next to it (FLAC) and played, and used for the saved video, instead. Off: the original again.
-- **Two things together** (`src/main/clean-sound.ts`, all on this computer): between the words the sound is closed, by what the small network hears
-  (`src/shared/sounds/voice.ts`); and FFmpeg's noise remover (RNNoise) takes steady noise out from under the voice, only as much as there is noise, and never so much
-  that the voice itself loses more than 1 dB.
+- **Only one voice is left** (since 27 December; `src/main/clean-sound.ts`, all on this computer). The owner could still hear the TV: for some seconds it had been
+  as loud as their voice, and the first way went by loudness. Now a small network knows a voice by its sound. The app finds the person who speaks the most (where loud
+  counts for more), a second network says what of every tone is theirs, and the rest is turned down: closed where they don't speak, softly under the voice, and
+  never so far that the voice itself loses more than 1 dB (`src/shared/sounds/keep.ts`; how the networks were made: `tools/one-voice`).
+- **When everybody is to stay** (a conversation, or the switch is off) it works as before: FFmpeg's noise remover (RNNoise) for steady noise, and the sound is closed
+  between the words.
 - **With the computer's sound and the microphone recorded apart, only the microphone is cleaned.**
-- **Softer voices** (14 dB and more below the voice) are taken for a TV, unless they do more than half of the talking (then it can be a conversation). Words of the transcript always stay. It says
-  how much was taken out, and which switch brings it back.
-- **What it can't do:** a TV that talks at the same time as the person stays, softly, under the voice.
+- **Somebody else who is about as loud and talks a lot** (more than a quarter of the time, less than 9 dB softer) can be the other half of a conversation: then nobody is
+  taken out unasked, and it says so. Words of the transcript stay unless it is clearly somebody else who says them. It says how much was taken out, and which switch
+  brings it back.
+- **Videos cleaned with the first version** are cleaned again by themselves when they are opened.
 
 Measured: the owner's recording: TV alone 47.7 → 14.2 dB, the voice 63.7 → 63.4 dB. Eight recordings with exactly known words (clean, TV, fan, typing; one person each): 1 of 2,257
 words closed off. Fifteen people of very different loudness one after the other: the softest are taken for a TV (that is what the message and the switch are for).

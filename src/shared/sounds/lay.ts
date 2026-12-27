@@ -33,7 +33,7 @@ interface State {
   lo: number
   hi: number
   before: number[]
-  /** Which word it is part of; -1: silence; below that: an "um" that was left out (-3 - the word before it); NaN: something else that is said. */
+  /** Which word it is part of; -1: silence; below that: an "um" that was left out (-3 - the word before it); from -1e6 down: something else that is said. */
   word: number
   /** What it costs to come here. */
   price?: number
@@ -49,16 +49,38 @@ export interface Missed extends Laid {
   after: number
 }
 
-/** Between two words there can be an "um" the engine did not write down, or something else that is said. Both have to be worth more than silence by this much. */
-const LEFT_OUT = { room: 0.25, um: 14, other: 10, each: 1.1 }
-/** Not one sound, but whichever fits best: something is said that isn't known. */
+/**
+ * "Ums". The engine leaves many of them out, and then the words next to one are stretched over it; and now and then it writes one down that nobody said. As the
+ * network knows an "um" by its sound, there can be one between any two words, when that is worth more than `price`; and one that was written down can be left
+ * out for `skip`. One is at least `least` hundredths of a second long. `around`: how far from the engine's marks it can reach (seconds): near an "um" those are often wrong.
+ */
+export const UMS = { price: 25, skip: 12, least: 9, around: 0.3, more: -0.7, hums: 0.15 }
+const UM = SOUNDS.indexOf('UM')
+/** How an "um" is said, in the sounds of words: that is how its edges are found best. */
+const UM_WAYS = ['AH', 'AH M', 'ER', 'M', 'AA M', 'AA', 'EH'].map((x) => x.split(' ').map((s) => SOUNDS.indexOf(s)))
+/** One that the engine wrote down: that, or any of the sounds it is made of (an accent can make them different ones). */
+const WRITTEN = -2
+const HUMS = 'AH M ER AA EH AE AO UH N'.split(' ').map((s) => SOUNDS.indexOf(s))
+/** Words the engine did not write down either: whichever sounds fit best, for a price, and with every hundredth of a second worth this much less. They are left alone: without a place of their own an "um" would be stretched over them, and cut. */
+export const UNKNOWN = { price: 30, each: 2 }
 const ANY = -1
+
+/** What layWords finds besides the words themselves. */
+export interface Found {
+  /** "Ums" that are heard between the words but were not written down. */
+  missed: Missed[]
+  /** The numbers of the "ums" that were written down but can't be heard. */
+  unsaid: Set<number>
+  /** Other things that are said and were not written down. */
+  unknown: Missed[]
+}
 
 /**
  * `fits`: how well every sound fits at every moment (hearSounds). Returns where each word begins and ends, in seconds; null where it can't be told.
- * `missed`: with it, "ums" that are heard between the words but were not written down are looked for too, and added to it.
+ * With `found` it is taken into account that something can be said that was not written down, and the other way round; that is added to it. Without it, everything
+ * that was written down gets a place, and nothing else: that is a little more exact.
  */
-export function layWords(words: Heard[], isUm: (w: string) => boolean, sayings: Sayings, fits: Float32Array, missed?: Missed[]): Array<Laid | null> {
+export function layWords(words: Heard[], isUm: (w: string) => boolean, sayings: Sayings, fits: Float32Array, found?: Found): Array<Laid | null> {
   const out: Array<Laid | null> = words.map(() => null)
   /** Where to divide: at the longest pause between the moments, in [lo, hi). */
   const divide = (lo: number, hi: number): number => {
@@ -72,7 +94,7 @@ export function layWords(words: Heard[], isUm: (w: string) => boolean, sayings: 
   }
   // When the words don't fit in (the engine wrote down more than was said, or all of it at one moment), it goes in halves: so only those are left out.
   const lay = (from: number, to: number): void => {
-    if (part(words, from, to, isUm, sayings, fits, out, missed) || to - from < 2) return
+    if (part(words, from, to, isUm, sayings, fits, out, found) || to - from < 2) return
     const n = to - from
     const mid = divide(from + Math.max(1, Math.floor(n * 0.3)), Math.max(from + 2, to - Math.floor(n * 0.3)))
     lay(from, mid)
@@ -84,6 +106,8 @@ export function layWords(words: Heard[], isUm: (w: string) => boolean, sayings: 
     lay(from, to)
     from = to
   }
+  // an "um" that has no place was not heard, so there is nothing to cut
+  if (found) words.forEach((h, i) => isUm(h.w) && !out[i] && found.unsaid.add(i))
   return out
 }
 
@@ -94,7 +118,7 @@ function earliest(words: Heard[], i: number, um: boolean): number {
   return Math.max((k ? words[k - 1].last : 0) - 0.25, words[i].first - (um ? 2.2 : k < i ? 2.5 : 1))
 }
 
-function part(words: Heard[], from: number, to: number, isUm: (w: string) => boolean, sayings: Sayings, fits: Float32Array, out: Array<Laid | null>, missed?: Missed[]): boolean {
+function part(words: Heard[], from: number, to: number, isUm: (w: string) => boolean, sayings: Sayings, fits: Float32Array, out: Array<Laid | null>, more?: Found): boolean {
   const frames = fits.length / N
   const last = frames - 1
   const at = (s: number): number => Math.max(0, Math.min(last, Math.round(s * 100)))
@@ -102,44 +126,62 @@ function part(words: Heard[], from: number, to: number, isUm: (w: string) => boo
   const add = (s: State): number => states.push(s) - 1
   const begin = from ? at(words[from - 1].last - 0.2) : 0
   let ends = [add({ sound: 0, lo: begin, hi: at(words[from].first + 0.05), before: [], word: -1 })]
-  /** What can be said between word `i` and the next one without having been written down. */
-  const between = (i: number, lo: number, hi: number): void => {
-    if (!missed || (hi - lo) / 100 < LEFT_OUT.room) return
-    const done: number[] = []
-    for (const way of [...sayings.of('um', true), [ANY]]) {
-      let before = ends
-      let price = way[0] === ANY ? LEFT_OUT.other : LEFT_OUT.um
-      for (const sound of way) for (let k = 0; k < LEAST; k++, price = 0) before = [add({ sound, lo, hi, before, word: way[0] === ANY ? NaN : -3 - i, price })]
-      done.push(...before)
-    }
-    ends = [...ends, ...done, add({ sound: 0, lo, hi, before: done, word: -1 })]
+  /** An "um" that begins after `before`. */
+  const um = (word: number, lo: number, hi: number, before: number[], price: number, sound = UM): number => {
+    let one = before
+    for (let k = 0; k < UMS.least; k++, price = 0) one = [add({ sound, lo, hi, before: one, word, price })]
+    return one[0]
   }
-  if (!from && !isUm(words[from].w)) between(-1, 0, at(words[from].first - 0.05))
+  /** Between word `i` and the next one there can be one or two that were not written down. */
+  const between = (i: number, lo: number, hi: number): void => {
+    if (hi - lo < UMS.least) return
+    for (let k = 0; k < 2; k++) {
+      const one = um(-3 - i, lo, hi, ends, UMS.price)
+      let other = ends
+      for (let q = 0, price = UNKNOWN.price; q < 4; q++, price = 0) other = [add({ sound: ANY, lo, hi, before: other, word: -1e6 - (i + 1) * 2 - k, price })]
+      ends = [...ends, one, ...other, add({ sound: 0, lo, hi, before: [one, ...other], word: -1 })]
+    }
+  }
+  const around = more ? UMS.around : 0.05
+  if (more && !from) between(-1, begin, at(words[from].first + around))
   for (let i = from; i < to; i++) {
     const h = words[i]
-    const um = isUm(h.w)
+    const isOne = isUm(h.w)
     const next = words[i + 1]?.first ?? Infinity
+    const until = i + 1 < to ? at(next + around) : at(Math.min(next, h.last + 1.5))
     // (the moment of an "um" is somewhere in it, and it can go on for a second or two)
-    const lo = at(earliest(words, i, um))
-    const hi = at(Math.min(next + 0.05, h.last + (um ? 2.2 : 0.6)))
+    const lo = at(earliest(words, i, isOne))
+    if (isOne && more) {
+      const one = um(i, lo, at(Math.min(next + UMS.around, h.last + 2.2)), ends, 0, WRITTEN)
+      // (or it was not said at all)
+      const none = add({ sound: 0, lo, hi: until, before: ends, word: -1, price: UMS.skip })
+      ends = [one, none, add({ sound: 0, lo: at(h.last - 0.6), hi: until, before: [one], word: -1 })]
+      between(i, at(h.last - UMS.around), until)
+      continue
+    }
+    const hi = at(Math.min(next + 0.05, h.last + (isOne ? 2.2 : 0.6)))
     const done: number[] = []
-    for (const way of sayings.of(h.w, um)) {
+    for (const way of isOne ? UM_WAYS : sayings.of(h.w)) {
       let before = ends
       for (const sound of way) for (let k = 0; k < LEAST; k++) before = [add({ sound, lo, hi, before, word: i })]
       done.push(...before)
     }
-    const until = i + 1 < to ? at(next + 0.05) : at(Math.min(next, h.last + 1.5))
     ends = [...done, add({ sound: 0, lo: at(h.last - 0.2), hi: until, before: done, word: -1 })]
-    if (!um && !(words[i + 1] && isUm(words[i + 1].w))) between(i, at(h.last), until)
+    if (more) between(i, at(h.last - around), until)
   }
   // how well a sound fits, also when it is said in one of the other ways
   const fit = (t: number, sound: number): number => {
     if (sound === ANY) {
       let best = NEVER
-      for (let j = 1; j < N; j++) best = Math.max(best, fits[t * N + j])
-      return best - LEFT_OUT.each
+      for (let j = 1; j < N; j++) if (j !== UM && fits[t * N + j] > best) best = fits[t * N + j]
+      return best - UNKNOWN.each
     }
-    const own = fits[t * N + sound]
+    if (sound === WRITTEN) {
+      let sum = Math.exp(fits[t * N + UM])
+      for (const j of HUMS) sum += UMS.hums * Math.exp(fits[t * N + j])
+      return Math.log(sum)
+    }
+    const own = fits[t * N + sound] + (sound === UM ? UMS.more : 0)
     const more = others[sound]
     if (!more.length) return own
     let sum = Math.exp(own)
@@ -211,7 +253,8 @@ function part(words: Heard[], from: number, to: number, isUm: (w: string) => boo
   }
   for (const [i, [a, b]] of found) {
     if (i >= 0) out[i] = { a: a / 100, b: b / 100 }
-    else missed?.push({ after: -3 - i, a: a / 100, b: b / 100 })
+    else if (i > -1e6) more?.missed.push({ after: -3 - i, a: a / 100, b: b / 100 })
+    else more?.unknown.push({ after: Math.floor((-1e6 - i) / 2) - 1, a: a / 100, b: b / 100 })
   }
   return true
 }

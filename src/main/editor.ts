@@ -13,7 +13,7 @@ import { findChanges, findEdge, takePicture } from './look.ts'
 import { cleanFileIn, cleanFileThere, SoundCleaner } from './clean-sound.ts'
 import { Transcriber } from './transcribe.ts'
 import { probeMedia } from './verify.ts'
-import { cleanId, isPlain, totalDuration, type CleanSound, type Click, type Project } from '../shared/project.ts'
+import { cleanId, formerCleanId, isPlain, totalDuration, type CleanSound, type Click, type Project } from '../shared/project.ts'
 import { cleanClicks } from '../shared/auto-zoom.ts'
 import { MOST_STEPS } from '../shared/guide.ts'
 import { guideDocx, guideHtml } from './guide-doc.ts'
@@ -704,6 +704,7 @@ export class EditorController {
       })
       // (the editor can have gone on to another recording in the meantime)
       if (this.file !== file) return { ok: false, error: 'Stopped.' }
+      for (const level of ['normal', 'strong'] as const) rmSync(cleanFileIn(dir, formerCleanId(req.media, { level, others: true })), { force: true })
       return { ok: true, info: this.addClean(file, req.media, made.how), ...made }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
@@ -839,7 +840,7 @@ export class EditorController {
   }
 
   /** The edit saved earlier for this recording, with its added files brought back under the ids the edit uses. */
-  private restore(file: string): { project: Project; media: MediaInfo[]; fileName: string } | null {
+  private restore(file: string): { project: Project; media: MediaInfo[]; fileName: string; again: Array<[string, CleanSound]> } | null {
     const path = projectFileFor(file)
     if (!existsSync(path)) return null
     try {
@@ -856,13 +857,16 @@ export class EditorController {
       }
       // the copies without noise; when one is gone, the sound is played as it was recorded
       const clean: Record<string, CleanSound> = {}
+      // (…or taken out again, when that was done in the old way, which left a loud TV in)
+      const again: Array<[string, CleanSound]> = []
       for (const [id, how] of Object.entries(j.project.clean ?? {})) {
+        if (how.others && !cleanFileThere(mediaDirFor(file), cleanId(id, how)) && cleanFileThere(mediaDirFor(file), formerCleanId(id, how))) again.push([id, how])
         if (!cleanFileThere(mediaDirFor(file), cleanId(id, how))) continue
         clean[id] = how
         media.push(this.addClean(file, id, how))
       }
       const { clean: _, ...project } = j.project
-      return { project: Object.keys(clean).length ? { ...project, clean } : project, media, fileName: typeof j.fileName === 'string' ? j.fileName : '' }
+      return { project: Object.keys(clean).length ? { ...project, clean } : project, media, fileName: typeof j.fileName === 'string' ? j.fileName : '', again }
     } catch {
       return null
     }

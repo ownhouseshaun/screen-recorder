@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { friendlyUpdateError, updateButton, updateLine, updateWaiting, type UpdateStatus } from '../src/shared/updates.ts'
+import { friendlyUpdateError, LOOK_AGAIN, lookAgainIn, updateButton, updateLine, updateWaiting, type UpdateStatus } from '../src/shared/updates.ts'
 
 const s = (over: Partial<UpdateStatus>): UpdateStatus => ({ state: 'idle', current: '1.1.0', ...over })
 
@@ -40,4 +40,12 @@ test('errors are turned into something a person can understand', () => {
   assert.equal(friendlyUpdateError('HTTP 403 Forbidden'), 'the update server refused the request')
   assert.equal(friendlyUpdateError('Error: something odd\nstack line'), 'something odd')
   assert.ok(friendlyUpdateError('x'.repeat(500)).length <= 120)
+})
+
+test('without internet for a moment it looks again by itself, a few times; for anything else it does not', () => {
+  const failed: UpdateStatus = { state: 'error', current: '1.1.0', detail: friendlyUpdateError('getaddrinfo ENOTFOUND github.com') }
+  assert.deepEqual([0, 1, 2, 3].map((n) => lookAgainIn(failed, n)), [...LOOK_AGAIN, null])
+  assert.ok(LOOK_AGAIN[0] <= 30_000)
+  assert.equal(lookAgainIn({ ...failed, detail: friendlyUpdateError('HttpError: 404') }, 0), null)
+  assert.equal(lookAgainIn({ state: 'none', current: '1.1.0' }, 0), null)
 })

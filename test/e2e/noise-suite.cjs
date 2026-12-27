@@ -24,10 +24,11 @@ async function noiseSuiteInner({ app, main, userData, outDir, check, log, sleep,
     return r.stdout
   }
   fs.mkdirSync(outDir, { recursive: true })
-  // 3 s with only the TV, 11 s of speech with the TV behind it, 3 s with only the TV; and a hum all the time
+  // 3 s with only the TV, 11 s of speech with the TV behind it, 3 s with only the TV (for a moment as loud as the person: only by its voice it can be told that
+  // it is somebody else); and a hum all the time
   const film = path.join(outDir, 'noisy.mp4')
   ff(['-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=17', '-i', path.join(ROOT, 'test', 'fixtures', 'jfk.wav'), '-i', path.join(ROOT, 'test', 'fixtures', 'ums.flac'), '-f', 'lavfi', '-i', 'sine=f=100:d=17:r=48000,volume=-34dB',
-    '-filter_complex', '[1:a]aresample=48000,volume=-3dB,adelay=3000|3000,apad=whole_dur=17[v];[2:a]aresample=48000,volume=-19dB,atrim=duration=17[t];[v][t][3:a]amix=inputs=3:normalize=0,atrim=duration=17,pan=stereo|c0=c0|c1=c0[a]',
+    '-filter_complex', '[1:a]aresample=48000,volume=-3dB,adelay=3000|3000,apad=whole_dur=17[v];[2:a]aresample=48000,volume='if(between(t,14.4,15.6),0.5,0.112)':eval=frame,atrim=duration=17[t];[v][t][3:a]amix=inputs=3:normalize=0,atrim=duration=17,pan=stereo|c0=c0|c1=c0[a]',
     '-map', '0:v', '-map', '[a]', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', film])
   const levels = (file) => {
     const b = ff(['-i', file, '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', '-'])
@@ -83,8 +84,8 @@ async function noiseSuiteInner({ app, main, userData, outDir, check, log, sleep,
   const told = await editor.evaluate(() => document.body.innerText)
   const on = await state()
   await shot(editor, 'noise')
-  check('Background noise: it tells that soft voices were taken out, and what to do when they should be heard', /\d+ seconds of soft voices behind you\. Should they be heard\?/.test(told), (/The background noise is taken out[^\n]*/.exec(told) ?? ['nothing'])[0])
-  check('Background noise: then the cleaned sound is played, and the film’s own is off', on.src.some((x) => x.includes(`clean-${media}-normal-others`)) && on.film.every(Boolean), JSON.stringify(on))
+  check('Background noise: it tells that other voices were taken out, and what to do when they should be heard', /\d+ seconds of other voices behind you\. Should they be heard\?/.test(told), (/The background noise is taken out[^\n]*/.exec(told) ?? ['nothing'])[0])
+  check('Background noise: then the cleaned sound is played, and the film’s own is off', on.src.some((x) => x.includes(`clean-${media}-normal-one`)) && on.film.every(Boolean), JSON.stringify(on))
   check('Background noise: the files themselves have not changed', kept.length > 0 && kept.every(([f, h]) => print(path.join(pending, f)) === h), kept.map(([f]) => f).join(', '))
   // to compare, also while it plays
   await editor.evaluate(() => { window.__editor.store.seek(4); window.__editor.store.setPlaying(true) })
@@ -121,7 +122,7 @@ async function noiseSuiteInner({ app, main, userData, outDir, check, log, sleep,
   await editor.waitForSelector('#noise-on', { timeout: 10000 })
   await sleep(600)
   const again = await state()
-  check('Background noise: after closing and opening the video again it is still taken out', !!again.clean && again.src.some((x) => x.includes(`clean-${media}-normal-others`)) && again.film.every(Boolean) && (await editor.isChecked('#noise-on')), JSON.stringify(again))
+  check('Background noise: after closing and opening the video again it is still taken out', !!again.clean && again.src.some((x) => x.includes(`clean-${media}-normal-one`)) && again.film.every(Boolean) && (await editor.isChecked('#noise-on')), JSON.stringify(again))
 
   const out = await save(app, editor, 'Without noise')
   const is = levels(out)
