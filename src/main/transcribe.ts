@@ -7,11 +7,14 @@ import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app, net } from 'electron'
 import { runFfmpeg } from './ffmpeg.ts'
+import { voices } from './voices.ts'
 import { Sayings } from '../shared/sounds/say.ts'
 import { hearSounds, speechChance } from '../shared/sounds/hear.ts'
+import { saidByThem } from '../shared/sounds/keep.ts'
+import { look } from '../shared/sounds/voices.ts'
 import { BY_SOUNDS } from '../shared/transcript.ts'
 import { loudness } from '../shared/words.ts'
-import { between, busiest, byLoudness, bySounds, explainExit, languageHeard, leftOut, onlyThese, pickLanguage, putIn, readPieces, segmentsOf, toldBefore, withoutSilence, type TranscribeResult } from '../shared/whisper.ts'
+import { about, between, busiest, byLoudness, bySounds, explainExit, goesRound, languageHeard, leftOut, onlyThese, pickLanguage, putIn, readPieces, segmentsOf, toldBefore, withoutSilence, type TranscribeResult } from '../shared/whisper.ts'
 
 /**
  * Speech to text, on this computer: the words never leave it. The engine is whisper.cpp (a small command-line program built by the
@@ -212,18 +215,24 @@ export class Transcriber {
       // (listening for the sounds takes a few seconds for a long recording: the app goes on in between, and so does the bar)
       const steps = Math.ceil(sound.length / 480000) + Math.ceil(sound.length / 240000)
       let done = 0
-      const fits = await hearSounds(sound, async () => {
-        progress({ phase: 'speech', percent: Math.min(SOUNDS_FOUND, HEARD + Math.round((++done / steps) * (SOUNDS_FOUND - HEARD))) })
+      const breathe = async (): Promise<void> => {
         await new Promise((r) => setImmediate(r))
         if (this.stopped) throw new Error('Stopped.')
+      }
+      const fits = await hearSounds(sound, async () => {
+        progress({ phase: 'speech', percent: Math.min(SOUNDS_FOUND, HEARD + Math.round((++done / steps) * (SOUNDS_FOUND - HEARD))) })
+        await breathe()
       })
-      // now and then the engine passes over whole sentences: where somebody speaks and nothing was written it listens once more, to only that
+      // now and then the engine passes over whole sentences: where somebody speaks and nothing was written it listens once more, to only that (and not to a TV)
       let pieces = first.pieces
-      const left = leftOut(pieces, speechChance(fits), loudness(sound))
+      const chance = speechChance(fits)
+      let left = leftOut(pieces, chance, loudness(sound))
+      if (left.length) left = await saidByThem(voices(), await look(sound, breathe), chance, about(pieces), left, breathe)
       if (left.length) {
         const only = onlyThese(sound, left)
         writeFileSync(wav, wavOf(only.pcm))
-        pieces = putIn(pieces, (await hear(only, true, SOUNDS_FOUND, AGAIN)).pieces)
+        const more = (await hear(only, true, SOUNDS_FOUND, AGAIN)).pieces
+        pieces = putIn(pieces, more.filter((p) => !goesRound(p.words.map((w) => w.w))))
       }
       const words = lang === 'en' ? sayings() : null
       const segments = await segmentsOf(pieces, words ? bySounds(sound, words, fits) : byLoudness(sound))

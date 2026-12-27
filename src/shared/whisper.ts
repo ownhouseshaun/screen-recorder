@@ -228,6 +228,21 @@ export function leftOut(pieces: Piece[], chance: Float32Array, db: Float32Array)
   return out
 }
 
+/** Does it say the same again and again ("yeah, yeah, yeah, yeah")? That is what the engine writes when it hears nothing it knows. */
+export function goesRound(words: string[]): boolean {
+  const w = words.map((x) => x.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, ''))
+  for (let size = 1; size <= 4; size++) {
+    for (let i = 0, same = 0; i + size < w.length; i++) {
+      same = w[i] === w[i + size] ? same + 1 : 0
+      if (same >= size * 3) return true
+    }
+  }
+  return false
+}
+
+/** When every word is said, more or less (from, to in seconds), by the moments the engine gives. */
+export const about = (pieces: Piece[]): Array<[number, number]> => pieces.flatMap((p) => p.words.map((w): [number, number] => [w.first - 0.6, w.last + 0.1]))
+
 /** Only these stretches of a sound (from, to in seconds), with a little silence between them; and where a moment of that was in the whole sound. */
 export function onlyThese(pcm: Int16Array, stretches: Array<[number, number]>): { pcm: Int16Array; back: (t: number) => number } {
   const gap = 0.6 * 16000

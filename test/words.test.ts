@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cutOf, heardWords, isUm, loudness, respell, takenOut, timeWords, written, type Heard, type Word } from '../src/shared/words.ts'
-import { between, busiest, byLoudness, languageHeard, languageName, leftOut, onlyThese, parseWhisper, pickLanguage, putIn, toldBefore, UM_HINT, withoutSilence, type Piece } from '../src/shared/whisper.ts'
+import { between, busiest, byLoudness, goesRound, languageHeard, languageName, leftOut, onlyThese, parseWhisper, pickLanguage, putIn, toldBefore, UM_HINT, withoutSilence, type Piece } from '../src/shared/whisper.ts'
 
 const bytes = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s))
 const W = (list: Array<[string, number, number]>): Word[] => list.map(([w, a, b]) => ({ w, a, b, ...(isUm(w) ? { um: true as const } : {}) }))
@@ -126,6 +126,12 @@ test('speech that the engine passed over is found, heard once more, and put wher
   const all = putIn(wrote, [piece(word('Four', 3.5), word('five.', 4.2)), piece(word('Then', 12.4), word('more.', 13))])
   assert.deepEqual(all.map((p) => p.text), ['One two three', 'Four five.', 'nine ten.', 'Then more.'])
   assert.deepEqual(all.map((p) => p.end >= p.start), [true, true, true, true])
+})
+
+test('what goes round and round is not speech', () => {
+  const round = (s: string): boolean => goesRound(s.split(' '))
+  assert.ok(round('Uh, yeah, yeah, yeah, yeah, yeah.') && round("I don't know, I don't know, I don't know, I don't know, I don't know"))
+  assert.ok(!round('No, no, no, that is not what I said.') && !round('one two three one two three four') && !round('yes') && !round(''))
 })
 
 test('what the engine wrote is read with its words, and which language it heard', async () => {

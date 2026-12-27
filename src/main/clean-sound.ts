@@ -7,11 +7,12 @@ import type { CleanSound } from '../shared/project.ts'
 import { hearSounds, speechChance } from '../shared/sounds/hear.ts'
 import { findPerson, gainsFor, keepPerson, together, ToneMixer } from '../shared/sounds/keep.ts'
 import { closedBy, envelope, findVoice, lostOf, underVoice, type Part } from '../shared/sounds/voice.ts'
-import { look, Voices } from '../shared/sounds/voices.ts'
+import { look } from '../shared/sounds/voices.ts'
 import { busiest } from '../shared/whisper.ts'
 import { loudness } from '../shared/words.ts'
 import { ffmpegPath, runFfmpeg } from './ffmpeg.ts'
 import { ProgressParser } from './parse.ts'
+import { voices } from './voices.ts'
 
 /**
  * Takes the noise out from behind a voice, on this computer. The sound file stays as it is; a cleaned copy is written next to it.
@@ -78,11 +79,10 @@ export class SoundCleaner {
       let how: CleanSound = job.how
       if (job.how.others) {
         const seen = await look(pcm, breathe)
-        const voices = this.voices()
-        const person = await findPerson(voices, seen, chance, words, breathe)
+        const person = await findPerson(voices(), seen, chance, words, breathe)
         progress(60)
         if (person) {
-          const { chance: now, share } = await voices.mine(seen.tones, person.voice, person.usual, breathe)
+          const { chance: now, share } = await voices().mine(seen.tones, person.voice, person.usual, breathe)
           const theirs = together(now, seen.level, chance, person)
           progress(75)
           const kept = keepPerson(chance, theirs.mine, seen.level, words)
@@ -129,11 +129,6 @@ export class SoundCleaner {
       this.child = null
       rmSync(work, { recursive: true, force: true })
     }
-  }
-
-  private known: Voices | null = null
-  private voices(): Voices {
-    return (this.known ??= new Voices(readFileSync(join(app.getAppPath(), 'resources', 'voices.bin'))))
   }
 
   /** Puts the finished copy where it belongs: all of it at once, or not at all. */

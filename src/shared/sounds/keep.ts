@@ -116,6 +116,38 @@ export async function findPerson(voices: Voices, { bands, tones, level }: Seen, 
   return { alike, loud: louder, usually: { alike: mid(theirs[0]), loud: mid(theirs[1]) }, voice: centre(own, 'raw'), usual: Float32Array.from(sum, (v) => v / count), much: own.reduce((s, x) => s + x.speech, 0) / all.reduce((s, x) => s + x.speech, 0) }
 }
 
+/** A voice at least this alike to what was written down is one of those (left-out speech of the same people: 0.7 to 0.9; a TV: 0.4 to 0.55). */
+const WRITTEN = 0.6
+
+/**
+ * Which of the stretches `ask` (from, to in seconds) are said by somebody of whom something else is written down already (`words`: from, to in seconds), and not
+ * by a TV. When next to nothing is written down there is nothing to compare with: then all of them.
+ */
+export async function saidByThem(voices: Voices, { bands, level }: Seen, chance: Float32Array, words: Array<[number, number]>, ask: Array<[number, number]>, pause: () => Promise<void> = async () => undefined): Promise<Array<[number, number]>> {
+  const n = level.length
+  const heard = await voices.listen(bands, level, pause)
+  const written = new Uint8Array(n)
+  for (const [a, b] of words) written.fill(1, Math.max(0, Math.floor(a * 100)), Math.max(0, Math.min(n, Math.ceil(b * 100))))
+  const them: Float32Array[] = []
+  // (of a long recording a few hundred moments are enough)
+  for (let at = 0, step = Math.max(60, Math.floor(n / 600)); at + LISTEN <= n; at += step) {
+    let count = 0
+    for (let t = at; t < at + LISTEN; t++) if (written[t] && chance[t] > 0.5) count++
+    if (count > 0.7 * LISTEN) them.push(voices.special(voices.whose(heard, at, at + LISTEN)))
+  }
+  if (them.length < 3) return ask
+  return ask.filter(([a, b]) => {
+    const alike: number[] = []
+    const [from, to] = [Math.max(0, Math.floor(a * 100)), Math.min(n, Math.ceil(b * 100))]
+    for (let t = from; t === from || t + OVER <= to; t += AGAIN) {
+      const v = voices.special(voices.whose(heard, t, Math.min(to, t + LISTEN)))
+      // (the third best: one or two can be a TV that was written down)
+      alike.push(them.map((x) => likeness(x, v)).sort((x, y) => y - x)[2])
+    }
+    return alike.sort((x, y) => x - y)[Math.floor(alike.length / 2)] >= WRITTEN
+  })
+}
+
 /** Others who speak this much of the time, and are no more than this much softer than the person (dB), can be the other half of a conversation: then nobody is taken out unasked. */
 const TALK = 0.25
 const NEAR = 6
@@ -128,8 +160,8 @@ const NEAR = 6
  */
 export const LIKE = { mine: 1, sure: 0.35, alike: 2.4, loud: 0.07, both: 1.6, near: -0.17, soft: -12, all: 0.7 }
 
-/** So much louder than nearly everything of the others (dB), and as alike as this, says this much for the person. */
-export const LOUDER = { than: 5, much: 3, near: -0.12 }
+/** So much louder than nearly everything of the others (dB), and as alike as this or as surely theirs by what is heard at the moment (logarithm of the odds), says this much for the person. */
+export const LOUDER = { than: 5, much: 3, near: -0.12, sure: 2.8 }
 
 /** For `leave`: so alike (against how alike theirs usually is), so loud (dB, against how loud they usually are), and at most this much. */
 export const LEAVE = { near: -0.15, soft: -9, most: 0.9 }
@@ -162,7 +194,7 @@ export function together(now: Float32Array, level: Float32Array, chance: Float32
     for (let u = Math.max(0, t - 6); u <= Math.min(level.length - 1, t + 6); u++) if (level[u] > top) top = level[u]
     top -= usually.loud
     loudest[t] = top
-    known[t] = share((near - LOUDER.near) / 0.04)
+    known[t] = Math.max(share((near - LOUDER.near) / 0.04), share((o - LOUDER.sure) / 0.3))
     const both = share((near - LIKE.near) / 0.05) * share((top - LIKE.soft) / 2)
     leave[t] = share((near - LEAVE.near) / 0.03) * share((top - LEAVE.soft) / 1.5) * clip((0.9 - now[t]) / 0.3, 0, 1) * LEAVE.most
     return LIKE.mine * (o - LIKE.sure * usual) + LIKE.alike * clip(near, -0.6, 0.1) + LIKE.loud * clip(top, -25, 3) + LIKE.both * both + LIKE.all

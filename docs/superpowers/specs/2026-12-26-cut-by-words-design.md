@@ -28,3 +28,17 @@ Fourth step of the list the owner agreed to; "lets finish adding the last of the
   lost as much of the word before the cut, and after the eighth piece it showed and played nothing any more. Now the next piece runs along unheard for half a second
   and is turned up exactly at the cut (`src/renderer/editor/in-step.ts`). Measured at the loudspeaker: 4 to 10 ms at a cut.
 
+## Found with real conversations and another recording of the owner (27 December)
+
+- **"Ums" that were still heard.** Two causes. One was said in two goes ("uh... m") and only the second half was cut: now an "um" takes all the sound that belongs to
+  it. And in quick talk the engine leaves about a third of them out, whatever hint it gets. A second small network (76,000 numbers, taught with the "ums" of 184
+  people of the AMI meetings, `tools/word-borders/ums`) knows them by their sound, so they are also found between the words (`sounds/lay.ts`, `ums.ts`). What is not
+  clearly heard as one is never cut by guess, and speech that was not written down is no longer taken for silence next to an "um".
+  Still heard for more than 0.07 s, before and after: the owner's voice 7.3 % and 5.5 % (with a fan, typing, hiss and talking behind it as well), sentences spoken
+  freely 4.4 % and 2.7 %, quick meetings of six people the network never heard 19.2 % and 15.3 %. A word next to one clipped: 0.31 and 0.31 %, 0.42 and 0.49 %, 3.47 and 3.47 %.
+  So now and then one is left: click it in the list, or cut it on the timeline.
+- **Whole sentences that were not written down.** After a minute of silence the engine wrote "[no audio]" for the minute and a half of speech that followed: it reads
+  what it wrote last and gets stuck on it. And now and then it passes over a sentence. Now it is not given long silences at all (it also made up words in them, and took
+  longer over them than over speech: 6½ minutes with much silence took 81 seconds instead of 295). And where somebody speaks and nothing is written it listens once
+  more to only that, without being told what it wrote before. Only when the voice is one of those that are written down: a TV is not listened to.
+  Without its own memory from the start it was worse (5.6 % of the words wrong instead of 4.1 %).

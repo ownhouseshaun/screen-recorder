@@ -153,6 +153,32 @@ async function wordsSuiteInner({ app, main, userData, outDir, isWin, check, log,
   await editor.evaluate(() => window.__editor.store.setPlaying(false))
   check('Words: the preview plays on through the cuts', played > 2.2 && played < 4.6, `${played.toFixed(2)} s in 4 s`)
 
+  if (real) {
+    // a recording that begins with a long silence: the engine used to make up words in it, or get stuck on it and miss what came after
+    fs.mkdirSync(outDir, { recursive: true })
+    const quiet = path.join(outDir, 'quiet.wav')
+    spawnSync(FFMPEG, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono', '-i', path.join(ROOT, 'test', 'fixtures', 'jfk.wav'), '-filter_complex', '[0:a]atrim=duration=70[s];[1:a]aformat=sample_rates=16000:channel_layouts=mono[v];[s][v]concat=n=2:v=0:a=1[a]', '-map', '[a]', quiet])
+    await editor.click('#tool-music')
+    await answerPicker(app, [quiet])
+    await editor.click('#add-music')
+    await editor.waitForFunction((m) => window.__editor.store.project.sounds.some((x) => x.media !== m), media, { timeout: 15000 })
+    const second = await editor.evaluate((m) => window.__editor.store.project.sounds.find((x) => x.media !== m)?.media, media)
+    await editor.click('#tool-transcript')
+    // (once there is a transcript, the list of what can be transcribed is folded away)
+    await editor.waitForSelector('#tr-sources-fold', { timeout: 15000 })
+    const folded = (await editor.getAttribute('#tr-sources-fold', 'aria-expanded')) === 'false'
+    if (folded) await editor.click('#tr-sources-fold')
+    await editor.waitForSelector(`#tr-src-${second} [data-act="transcribe"]:not([disabled])`, { timeout: 15000 })
+    const began = Date.now()
+    await editor.click(`#tr-src-${second} [data-act="transcribe"]`)
+    await editor.waitForFunction((m) => !!window.__editor.store.project.transcripts?.[m], second, { timeout: 480000 })
+    const got = await editor.evaluate((m) => window.__editor.store.project.transcripts[m].segments.flatMap((x) => x.words ?? []).map((w) => [w.w, w.a, w.b]), second)
+    const at = got.find(([w]) => /americans/i.test(w))
+    check('Words: after a long silence every word is still written down, at the right moment, and none is made up', got.length >= 20 && got.length <= 26 && !!at && Math.abs(at[1] - 71.6) < 0.5 && got[0][1] > 70, `${Math.round((Date.now() - began) / 1000)} s: ${got.map(([w, a]) => `${w}[${a.toFixed(1)}]`).join(' ')}`)
+    if (folded) await editor.evaluate(() => document.getElementById('tr-sources-fold')?.click())
+    for (let i = 0; i < 6 && (await state()).sounds !== last.sounds; i++) await editor.evaluate(() => window.__editor.store.undo())
+    check('Words: without that sound it is as it was', (await state()).sounds === last.sounds && Math.abs((await state()).d - last.d) < 1e-6 && (await state()).clips === last.clips, JSON.stringify([await state(), last].map(({ d, clips, sounds }) => ({ d, clips, sounds }))))
+  }
   const out = await save(app, editor, 'Words video')
   const said = spawnSync(FFMPEG, ['-hide_banner', '-i', out], { encoding: 'utf8' }).stderr
   const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(said)

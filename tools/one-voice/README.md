@@ -12,7 +12,11 @@ How they were made (all of it free to use, also in a product that is sold; see `
    eighth of the numbers, with others and noise behind the voice. Of 40 people it never heard it mixes up fewer than its teacher (9.3 % against 11.1 % wrong for
    1.6 seconds of speech in a room, where half of the mistakes are each way).
 4. `train_keep.py`: the second network hears somebody with a TV, music, a fan, hum, typing or other people behind them, is told whose voice it is, and learns what is theirs.
-5. `export.py` writes both down. `blend.wat` is the source of the 460 bytes that work the networks out quickly (`src/shared/sounds/blend.ts`).
+5. How much every clue counts (what is heard at the moment, how alike the voice is over a good second, how loud it is) was weighed on 43 recordings of people it never
+   heard, with a TV that talks nearly all the time. On 14 new mixes the TV alone became 20 dB softer on average, the voice itself 0.4 to 1.5 dB. What it can't do: when a
+   loud TV talks at the very same moment as the person, some of what they say then is lost: 1 to 5 % on average, and up to a fifth when the reader of an audiobook puts on another
+   voice or the TV is as loud as they are. (Afterwards one setting was changed because of those 14, so they are no longer quite new.)
+6. `export.py` writes both down. `blend.wat` is the source of the 460 bytes that work the networks out quickly (`src/shared/sounds/blend.ts`).
 
 The scripts are the ones that were used, with paths as arguments; they need Python with NumPy and PyTorch, and about three hours on four processor cores.
 No recording of the owner is part of the training or of this folder.

@@ -28,7 +28,7 @@ async function noiseSuiteInner({ app, main, userData, outDir, check, log, sleep,
   // it is somebody else); and a hum all the time
   const film = path.join(outDir, 'noisy.mp4')
   ff(['-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=17', '-i', path.join(ROOT, 'test', 'fixtures', 'jfk.wav'), '-i', path.join(ROOT, 'test', 'fixtures', 'ums.flac'), '-f', 'lavfi', '-i', 'sine=f=100:d=17:r=48000,volume=-34dB',
-    '-filter_complex', '[1:a]aresample=48000,volume=-3dB,adelay=3000|3000,apad=whole_dur=17[v];[2:a]aresample=48000,volume='if(between(t,14.4,15.6),0.5,0.112)':eval=frame,atrim=duration=17[t];[v][t][3:a]amix=inputs=3:normalize=0,atrim=duration=17,pan=stereo|c0=c0|c1=c0[a]',
+    '-filter_complex', "[1:a]aresample=48000,volume=-3dB,adelay=3000|3000,apad=whole_dur=17[v];[2:a]aresample=48000,volume='if(between(t,14.4,15.6),0.5,0.112)':eval=frame,atrim=duration=17[t];[v][t][3:a]amix=inputs=3:normalize=0,atrim=duration=17,pan=stereo|c0=c0|c1=c0[a]",
     '-map', '0:v', '-map', '[a]', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', film])
   const levels = (file) => {
     const b = ff(['-i', file, '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', '-'])

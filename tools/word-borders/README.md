@@ -17,4 +17,11 @@ How exact it is (26 December 2026; speech it never heard: 15 readers of FLEURS a
 with a fan, hiss, typing and talking in the background; 2,563 cuts of one to three words and 202 "um"s). A neighbouring word is clipped by more than 0.07 s in 2.2 % of
 the cuts of words (12.9 % before, by the engine's own moments) and in 5.0 % of the "um"s (35.1 % before).
 
+## The network that hears the "ums"
+
+`src/shared/sounds/um-weights.ts` holds a second one (76,000 numbers) of which only one thing is asked: is this an "um"? It learned from everything above and from
+the "ums" of 184 people of the AMI meetings (`ums/collect.py`: up to 30 sentences of each with one in them; `ums/label.mts` lays the known words over what the first
+network hears; `ums/make_data.py` and `ums/make_data_everybody.py` make the harder versions, `ums/train.py` and `ums/export.py` do the rest, about 32 minutes of
+training). Six people were kept out of it, to judge it by.
+
 No recording of the owner is part of the training or of this folder.
