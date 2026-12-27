@@ -22,6 +22,12 @@
 //       name and the kind of the thing under the mouse, the way a screen reader does: never for what is in a box, and nothing about a password
 //       box but that it is one.
 //
+//   snap-helper mouse zoom
+//       A click with the left button and then Z means "zoom in there": it prints "zoom <ms since 1970> <x> <y>", with the place of the click. For
+//       two seconds after a click the Z key is its own, so that no "z" is typed; when any other key goes down first it is an ordinary letter again.
+//       Only for that, and only in those two seconds, the keyboard is listened to. Nothing that is typed is printed, kept or counted. "0" and "1" on
+//       its input switch this off and on (while the recording is paused).
+//
 //   snap-helper mouse keys
 //       Only when the person switched on "Show the shortcuts I press": the keyboard too. It prints a key only while Ctrl, Alt or Win is held
 //       with it, and F1 to F24 ("key <ms since 1970> <key number> <modifiers>"). Everything else that is typed is dropped right here, in
@@ -61,7 +67,7 @@ static class Program {
       if (args.Length > 0 && args[0] == "displays") { Console.Out.Write(Displays.List()); return 0; }
       if (args.Length > 0 && args[0] == "windows") return Windows.List(args.Length > 1 ? uint.Parse(args[1]) : 0);
       if (args.Length > 1 && args[0] == "front") return Windows.Front(new IntPtr(long.Parse(args[1])));
-      if (args.Length > 0 && args[0] == "mouse") return Mouse.Listen(Array.IndexOf(args, "keys") > 0, Array.IndexOf(args, "names") > 0);
+      if (args.Length > 0 && args[0] == "mouse") return Mouse.Listen(Array.IndexOf(args, "keys") > 0, Array.IndexOf(args, "names") > 0, Array.IndexOf(args, "zoom") > 0);
       if (args.Length > 0 && args[0] == "update") return new Update(args).Run();
       string self = Process.GetCurrentProcess().MainModule.FileName;
       if (!string.Equals(Path.GetFileName(self), "snap-helper.exe", StringComparison.OrdinalIgnoreCase)) return StandIn.Clicked();
@@ -133,9 +139,13 @@ static class Mouse {
   [DllImport("user32.dll")] static extern bool GetCursorPos(out Point p);
   [DllImport("kernel32.dll")] static extern void GetSystemTimePreciseAsFileTime(out long time);
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+  [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window, int id, uint held, uint key);
+  [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window, int id);
+  [DllImport("user32.dll")] static extern IntPtr SetTimer(IntPtr window, IntPtr id, uint ms, IntPtr call);
+  [DllImport("user32.dll")] static extern bool KillTimer(IntPtr window, IntPtr id);
 
-  const int WM_INPUT = 0x00FF;
-  const uint RID_INPUT = 0x10000003, RIDEV_INPUTSINK = 0x100;
+  const int WM_INPUT = 0x00FF, WM_HOTKEY = 0x0312, WM_TIMER = 0x0113;
+  const uint RID_INPUT = 0x10000003, RIDEV_INPUTSINK = 0x100, RIDEV_REMOVE = 1;
   // left, right and middle button
   const int DOWN = 0x01 | 0x04 | 0x10, UP = 0x02 | 0x08 | 0x20;
 
@@ -145,6 +155,8 @@ static class Mouse {
 
     protected override void WndProc(ref Message m) {
       if (m.Msg == WM_INPUT) try { Read(m.LParam); } catch { }
+      else if (m.Msg == WM_HOTKEY) Zoom();
+      else if (m.Msg == WM_TIMER) Forget();
       base.WndProc(ref m);
     }
 
@@ -153,7 +165,12 @@ static class Mouse {
       uint got = GetRawInputData(input, RID_INPUT, buffer, ref size, (uint)Header);
       if (got == uint.MaxValue || got < Header + 8) return;
       int type = Marshal.ReadInt32(buffer);
-      if (type == 1 && got >= Header + 16) Shortcut(Marshal.ReadInt16(buffer, Header + 6) & 0xFFFF, (Marshal.ReadInt16(buffer, Header + 2) & 1) != 0);
+      if (type == 1 && got >= Header + 16) {
+        int key = Marshal.ReadInt16(buffer, Header + 6) & 0xFFFF;
+        bool up = (Marshal.ReadInt16(buffer, Header + 2) & 1) != 0;
+        if (waiting) Other(key, up);
+        if (shortcuts) Shortcut(key, up);
+      }
       // type 0 = a mouse
       if (type != 0) return;
       int buttons = Marshal.ReadInt16(buffer, Header + 4) & 0xFFFF;
@@ -169,6 +186,53 @@ static class Mouse {
         if (names != null) names.Ask(ms, p.X, p.Y);
       }
       if ((buttons & UP) != 0) Say("up", ms, p);
+      if (zoom && (buttons & 0x01) != 0) Wait(p);
+      else if (waiting && (buttons & 0x02) != 0) SetTimer(Handle, new IntPtr(1), AfterClick, IntPtr.Zero);
+    }
+
+    // ----- a click and then Z: zoom in there -----
+
+    // For two seconds after a click with the left button the Z key belongs to this program: Windows passes it on to nobody else, so no "z" is typed.
+    // As soon as any other key goes down first, or the time is over, it is an ordinary letter again. (Only for that the keyboard is listened to, only
+    // in those two seconds, and what is typed is not passed on or kept.)
+    const uint AfterClick = 2000;
+    const int Z = 0x5A;
+    bool waiting, zoomed;
+    Point spot;
+
+    void Wait(Point p) {
+      spot = p;
+      zoomed = false;
+      SetTimer(Handle, new IntPtr(1), AfterClick, IntPtr.Zero);
+      if (waiting) return;
+      waiting = RegisterHotKey(Handle, 1, 0, Z);
+      if (waiting && !shortcuts) Keyboard(true);
+    }
+
+    void Forget() {
+      KillTimer(Handle, new IntPtr(1));
+      if (!waiting) return;
+      waiting = false;
+      UnregisterHotKey(Handle, 1);
+      if (!shortcuts) Keyboard(false);
+    }
+
+    void Other(int key, bool up) {
+      // (Z is held on to until it is let go: a key that is held down repeats itself, and the rest of them would be typed)
+      if (key == Z ? up && zoomed : !up) Forget();
+    }
+
+    void Zoom() {
+      if (!waiting || zoomed) return;
+      zoomed = true;
+      long time;
+      GetSystemTimePreciseAsFileTime(out time);
+      Say("zoom", time / 10000 - 11644473600000L, spot);
+    }
+
+    void Keyboard(bool on) {
+      Device[] one = new Device[] { new Device { Page = 1, Usage = 6, Flags = on ? RIDEV_INPUTSINK : RIDEV_REMOVE, Window = on ? Handle : IntPtr.Zero } };
+      RegisterRawInputDevices(one, 1, (uint)Marshal.SizeOf(typeof(Device)));
     }
 
     static bool Held(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
@@ -210,10 +274,15 @@ static class Mouse {
   static Listener window;
   static readonly Stream output = Console.OpenStandardOutput();
   static Names names;
+  static bool shortcuts;
+  // (off while the recording is paused)
+  static volatile bool zoom;
 
   internal static void Tell(string line) { Listener.Print(line); }
 
-  public static int Listen(bool keys, bool what) {
+  public static int Listen(bool keys, bool what, bool z) {
+    shortcuts = keys;
+    zoom = z;
     if (what) try { names = new Names(); } catch { }
     window = new Listener();
     // a window that only gets messages: it is never on the screen
@@ -228,7 +297,11 @@ static class Mouse {
       try {
         Stream input = Console.OpenStandardInput();
         byte[] some = new byte[64];
-        while (input.Read(some, 0, some.Length) > 0) { }
+        int got;
+        while ((got = input.Read(some, 0, some.Length)) > 0) {
+          // "0": a Z is just a Z for now; "1": zoom again
+          for (int i = 0; i < got; i++) if (z && (some[i] == '0' || some[i] == '1')) zoom = some[i] == '1';
+        }
       } catch { }
       Environment.Exit(0);
     });

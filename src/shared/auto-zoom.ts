@@ -3,7 +3,8 @@ import { clipEnd, isFullBox, newId, totalDuration, trackById, type Click, type C
 export type { Click } from './project.ts'
 
 /**
- * Turns the clicks made during a recording into zooms, and works out the ring that shows at every click.
+ * Turns the spots where the person clicked and then pressed Z during a recording into zooms, and works out the ring that shows at every click. The video never
+ * zooms in on a click by itself (people click to get somewhere, too): only when the person asks for that in the editor.
  * Everything here is worked out from the edit as it is now, so it stays right after cutting, speeding up or cropping.
  */
 
@@ -15,8 +16,12 @@ export const ZOOM_LEVELS: Record<ZoomLevel, number> = { gentle: 1.5, normal: 2, 
 const GLIDE = 0.7
 /** The picture has arrived this long before the click. */
 const LEAD = 0.25
-/** It stays this long after the last click. */
+/** It stays this long after the last click, and after Z was pressed. */
 const HOLD = 1.6
+const HOLD_SPOT = 2.5
+/** Z belongs to the click just before it (no longer ago than this, at the same place): the picture has to be there for that click already. */
+const JUST_CLICKED = 2.5
+const STILL_THERE = 0.01
 /** With less of the whole screen than this between two zooms, the picture moves straight across instead of out and in again. */
 const BREATH = 1.4
 /** When two clicks have to share a picture they may be this far out from its middle (1 = up to its edge). */
@@ -37,7 +42,7 @@ export function cleanClicks(raw: unknown): Click[] {
   return raw
     .filter((k): k is Click => !!k && typeof k === 'object' && ok((k as Click).t, 1e6) && ok((k as Click).x, 1) && ok((k as Click).y, 1))
     .map((k) => ({
-      t: k.t, x: k.x, y: k.y, ...(k.up === true ? { up: true as const } : {}), ...(k.right === true ? { right: true as const } : {}),
+      t: k.t, x: k.x, y: k.y, ...(k.up === true ? { up: true as const } : {}), ...(k.right === true ? { right: true as const } : {}), ...(k.zoom === true ? { zoom: true as const } : {}),
       ...(typeof k.what?.kind === 'string' && /^[a-z]{1,20}$/.test(k.what.kind) && typeof k.what.name === 'string' ? { what: { kind: k.what.kind, name: k.what.name.replace(/\s+/g, ' ').trim().slice(0, 80) } } : {})
     }))
     .sort((a, b) => a.t - b.t)
@@ -64,11 +69,11 @@ export function clipClicks(p: Project, c: Clip): Click[] {
 }
 
 /** Every click at its time in the edited video (before the speed of the whole video). */
-export function clicksOnTimeline(p: Project): Click[] {
+export function clicksOnTimeline(p: Project, clicks: Click[] = p.clicks?.at ?? []): Click[] {
   const out: Click[] = []
   for (const c of p.clips) {
     if (!showsScreen(p, c) || !isFullBox(c.box)) continue
-    for (const k of p.clicks?.at ?? []) {
+    for (const k of clicks) {
       const q = k.t >= c.in && k.t < c.out ? place(p, k) : null
       if (q) out.push({ ...k, ...q, t: Math.min(clipEnd(c), c.start + (k.t - c.in) / c.speed) })
     }
@@ -92,19 +97,29 @@ const join = (a: Shot, b: Shot): Shot => ({
 })
 const factorFor = (s: Shot, most: number): number => Math.min(most, ROOM / Math.max(s.x1 - s.x0, s.y1 - s.y0, 1e-6))
 
-/** The zooms for the clicks as the video is now. */
+/** What the zooms are for: every spot where Z was pressed, from the click that was made there just before on. */
+function wanted(p: Project): Array<Click & { since: number }> {
+  const clicks = clicksOnTimeline(p)
+  // (the last click is on the way to Stop)
+  if (p.clicks?.every) return clicks.filter((k) => k.t <= totalDuration(p) - TAIL).map((k) => ({ ...k, since: k.t }))
+  return clicksOnTimeline(p, p.clicks?.spots ?? []).map((s) => {
+    const k = clicks.filter((c) => !c.up && c.t <= s.t && s.t - c.t <= JUST_CLICKED && Math.max(Math.abs(c.x - s.x), Math.abs(c.y - s.y)) <= STILL_THERE).pop()
+    return k ? { ...s, x: k.x, y: k.y, since: k.t } : { ...s, since: s.t }
+  })
+}
+
+/** The zooms as the video is now: for where Z was pressed after a click, or for every click when the person asked for that. */
 export function autoZooms(p: Project, level: ZoomLevel = 'normal'): ZoomOverlay[] {
   const most = ZOOM_LEVELS[level]
   const total = totalDuration(p)
-  // clicking the same spot again keeps the picture there, for as long as it would still be there
+  const hold = p.clicks?.every ? HOLD : HOLD_SPOT
+  // the same spot again keeps the picture there, for as long as it would still be there
   let shots: Shot[] = []
-  for (const k of clicksOnTimeline(p)) {
-    if (k.t > total - TAIL) continue
-    const one: Shot = { first: k.t, last: k.t, x0: k.x, y0: k.y, x1: k.x, y1: k.y }
+  for (const k of wanted(p)) {
     const now = shots[shots.length - 1]
     const same = now && Math.max(Math.abs(k.x - now.x0), Math.abs(k.y - now.y0)) <= SAME_SPOT
-    if (same && k.t - now.last < HOLD + LEAD + 2 * GLIDE + BREATH) now.last = k.t
-    else shots.push(one)
+    if (same && k.since - now.last < hold + LEAD + 2 * GLIDE + BREATH) now.last = k.t
+    else shots.push({ first: Math.max(k.since, now ? now.last + 0.01 : 0), last: k.t, x0: k.x, y0: k.y, x1: k.x, y1: k.y })
   }
   // too little time to move from one to the next: one wider shot for both
   for (let i = 0; i + 1 < shots.length; ) {
@@ -121,7 +136,9 @@ export function autoZooms(p: Project, level: ZoomLevel = 'normal'): ZoomOverlay[
   let before: Shot | null = null
   for (const s of shots) {
     let start = Math.max(0, s.first - LEAD - GLIDE)
-    let end = Math.min(total, s.last + HOLD + GLIDE)
+    // (pressed at the very end: rather a little early than not at all)
+    if (!p.clicks?.every) start = Math.max(0, Math.min(start, total - SHORTEST))
+    let end = Math.min(total, s.last + hold + GLIDE)
     // the whole screen is needed for clicking all over the place, before or after this one
     for (const w of wide) {
       if (w.last < s.first) start = Math.max(start, Math.min(w.last + 0.1, s.first))

@@ -17,11 +17,22 @@ function formatTime(seconds: number): string {
   return h ? `${h}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}` : `${pad(Math.floor(s / 60))}:${pad(s % 60)}`
 }
 
+// For a moment after a click and Z the bar says that it was heard. (The bar itself is never in the video.)
+const SAID = 1000
+let zooms = 0
+let said = 0
+
 // The timer is a promise: from the moment it shows, everything is in the video. So it starts with the first picture, and until then it says
 // that it is starting. (It once started counting with the countdown over and nothing recorded yet, and what people did then was missing.)
 function render(s: RecordingStatus): void {
   bar.className = `bar ${s.state}`
   const live = s.state === 'recording' || s.state === 'paused'
+  if ((s.zooms ?? 0) > zooms) {
+    said = Date.now()
+    setTimeout(() => void api.getStatus().then(render), SAID + 20)
+  }
+  zooms = s.zooms ?? 0
+  const zoomed = s.state === 'recording' && Date.now() - said < SAID
   stop.hidden = !live
   pause.hidden = !live
   camDot.hidden = !(live && s.camera)
@@ -38,7 +49,9 @@ function render(s: RecordingStatus): void {
           ? `Starting in ${s.countdown}…`
           : 'Starting…'
       : s.state === 'recording'
-        ? formatTime(s.elapsed)
+        ? zoomed
+          ? 'Zoom ✓'
+          : formatTime(s.elapsed)
         : s.state === 'paused'
           ? s.resuming
             ? 'Resuming…'

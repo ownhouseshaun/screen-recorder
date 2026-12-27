@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ClockLines, parseClick, videoClicks } from '../src/main/click-times.ts'
+import { ClockLines, parseClick, videoClicks, parseSpot } from '../src/main/click-times.ts'
 import { buildRecordArgs } from '../src/main/args.ts'
 
 const rect = { x: 100, y: 50, width: 1000, height: 500 }
@@ -9,6 +9,11 @@ test('a line from the helper is read, anything else is not', () => {
   assert.deepEqual(parseClick('down 1766570000123 640 -360\r'), { at: 1766570000123, x: 640, y: -360 })
   assert.deepEqual(parseClick('up 1766570000123 1 2'), { at: 1766570000123, x: 1, y: 2, up: true })
   for (const l of ['', 'ready', 'down 5 1 2', 'down 1766570000123 1', 'key 1766570000123 1 2']) assert.equal(parseClick(l), null)
+})
+
+test('a click and then Z: where to zoom in', () => {
+  assert.deepEqual(parseSpot('zoom 1766570000123 640 -360\n'), { at: 1766570000123, x: 640, y: -360 })
+  for (const x of ['down 1766570000123 1 2', 'zoom 12 1 2', 'zoom 1766570000123 1', '']) assert.equal(parseSpot(x), null)
 })
 
 test('clicks get their time in the video, also after a pause, and their place in the picture', () => {

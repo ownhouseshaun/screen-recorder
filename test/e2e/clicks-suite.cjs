@@ -1,6 +1,6 @@
 'use strict'
-// Clicks while recording → zooms on the timeline and rings in the picture. On Windows with a real mouse and the real helper; elsewhere
-// a stand-in for the mouse. A corner of the screen turns from black to white (and back) at every press, so the video itself says when each
+// Clicks while recording → rings in the picture, and a click with Z right after it → a zoom on the timeline (never without the Z). On Windows with a real mouse,
+// a real keyboard and the real helper; elsewhere a stand-in for them. A corner of the screen turns from black to white (and back) at every press, so the video itself says when each
 // click really happened. (On Windows real-mouse.ps1 draws that corner: a web page can take seconds to repaint on a computer without a GPU.)
 const fs = require('node:fs')
 const path = require('node:path')
@@ -13,7 +13,7 @@ const PAGE = `<!doctype html><title>clicks</title><style>
 body{margin:0;background:#000;overflow:hidden;cursor:default}body.on{background:#fff}
 i{position:absolute;width:${PAD}px;height:${PAD}px;margin:-${PAD / 2}px;left:${A[0] * 100}vw;top:${A[1] * 100}vh;background:#f0f}
 b{position:absolute;width:${PAD}px;height:${PAD}px;margin:-${PAD / 2}px;left:${B[0] * 100}vw;top:${B[1] * 100}vh;background:#00f}
-</style><i></i><b></b><script>window.seen=[];const flip=(at)=>{const k={down:typeof at==='number'?at:Date.now()};seen.push(k);document.body.classList.toggle('on')};addEventListener('mousedown',flip)</script>`
+</style><i></i><b></b><script>window.seen=[];const flip=(at)=>{const k={down:typeof at==='number'?at:Date.now()};seen.push(k);document.body.classList.toggle('on')};addEventListener('mousedown',flip);window.typed='';addEventListener('keydown',(e)=>typed+=e.key)</script>`
 
 async function clicksSuite(c) {
   const { app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, finishSaved, ff, FFMPEG } = c
@@ -44,6 +44,7 @@ async function clicksSuite(c) {
   /** Presses the button at a place on the screen (fractions of it, or pixels with `px`). */
   const click = async ([x, y], px = false) => {
     const X = Math.round(px ? x * scr.f : (scr.x + x * scr.width) * scr.f), Y = Math.round(px ? y * scr.f : (scr.y + y * scr.height) * scr.f)
+    last = { X, Y }
     if (isWin) {
       const done = new Promise((r) => mouse.stdout.once('data', r))
       mouse.stdin.write(`${X} ${Y}\n`)
@@ -54,6 +55,17 @@ async function clicksSuite(c) {
     const at = Date.now()
     if (!px) await inTarget(`flip(${at})`)
     fs.appendFileSync(process.env.SCREEN_SNAP_MOUSE_FILE, `down ${at} ${X} ${Y}\nup ${at + 60} ${X} ${Y}\n`)
+  }
+
+  /** Presses Z, as a person does right after a click to have the video zoom in there. */
+  let last = null
+  const pressZ = async () => {
+    await sleep(350)
+    if (!isWin) return fs.appendFileSync(process.env.SCREEN_SNAP_MOUSE_FILE, `zoom ${Date.now()} ${last.X} ${last.Y}\n`)
+    const done = new Promise((r) => mouse.stdout.once('data', r))
+    mouse.stdin.write('press 90 \n')
+    const said = String(await done).trim()
+    if (said !== 'pressed') throw new Error(said)
   }
 
   /** On Windows: the mouse is really moved about, as a person does between two clicks. (Jumping from spot to spot isn't the same: the
@@ -69,6 +81,15 @@ async function clicksSuite(c) {
     const exe = await app.evaluate(({ app: x }) => (x.isPackaged ? `${process.resourcesPath}\\bin\\snap-helper.exe` : `${x.getAppPath()}\\resources\\win\\snap-helper.exe`))
     const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'mouse-helper.ps1'), exe], { encoding: 'utf8', windowsHide: true, timeout: 180000 })
     check('Clicks: the helper goes on hearing them however much the mouse is moved about', /^8 of 8 /m.test(r.stdout), `${r.stdout}${r.stderr}`.trim().slice(0, 300))
+    const k = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'zoom-helper.ps1'), exe], { encoding: 'utf8', windowsHide: true, timeout: 180000 })
+    const typed = (name) => new RegExp(`^${name}: \\[(.*)\\]\\r?$`, 'm').exec(k.stdout)?.[1]
+    const all = `${k.stdout}${k.stderr}`.trim().slice(0, 700)
+    log(all.replace(/\r?\n/g, ' | '))
+    check('Click and Z: it is noticed, at the place of the click, and no “z” is typed', typed('click, Z') === '' && typed('going on: click, Z') === '' && /^zoomed at: 500,450 501,450 504,450 507,450\r?$/m.test(k.stdout), all)
+    check('Click and Z: held down it is one zoom, and still nothing is typed', typed('click, Z held down') === '', all)
+    check('Click and Z: at any other time a Z is just a letter: later, after another key, as a capital, the next ones', typed('click, a while, z') === 'z' && typed('click, az') === 'az' && typed('click, capital Z') === 'Z' && typed('click, Z, and then zz') === 'zz', all)
+    check('Click and Z: while the recording is paused, and after it, a Z is just a letter too', typed('paused: click, z') === 'z' && typed('helper gone: click, z') === 'z', all)
+    check('Click and Z: nothing that is typed is passed on', /^anything else said: *\r?$/m.test(k.stdout), all)
   }
 
   await openTarget()
@@ -85,6 +106,7 @@ async function clicksSuite(c) {
     during: async () => {
       listening = helpers()
       await click(A)
+      await pressZ()
       await sleep(1200)
       await wander()
       await sleep(1200)
@@ -97,6 +119,7 @@ async function clicksSuite(c) {
       await main.evaluate(() => window.api.togglePause())
       for (let i = 0; i < 100 && (await main.evaluate(() => window.api.getStatus().then((s) => s.state))) !== 'paused'; i++) await sleep(100)
       await click(B) // while paused: not in the video
+      if (isWin) await pressZ()
       await inTarget('document.body.classList.remove("on")')
       await sleep(500)
       await main.evaluate(() => window.api.togglePause())
@@ -104,10 +127,12 @@ async function clicksSuite(c) {
       await wander()
       await sleep(6000)
       await click(A)
+      await pressZ()
       await sleep(3500)
     }
   })
   const seen = await inTarget('seen')
+  const typed = await inTarget('typed')
   witness?.kill()
   // (pts is in microseconds since 1970; pts_time is rounded too far)
   const lit = [...told.matchAll(/ pts: *(\d{15,}) .*?mean:\[(\d+)/g)].map((m) => ({ at: Number(m[1]) / 1000, on: Number(m[2]) > 128 }))
@@ -139,7 +164,8 @@ async function clicksSuite(c) {
   log((fs.readFileSync(path.join(userData, 'logs', logs[logs.length - 1]), 'utf8').match(/> first picture.*/g) ?? ['no clock lines']).join(' | '))
 
   const covers = (z, k) => z.start + z.ease <= k.t + 0.01 && z.end - z.ease >= k.t && k.x > z.x && k.x < z.x + z.w && k.y > z.y && k.y < z.y + z.h
-  check('Auto zoom: the zooms are on the timeline when the editor opens, one for each spot', s.zooms.length === 3 && at.every((k) => s.zooms.some((z) => covers(z, k))) && (await editor.locator('.blk.k-zoom').count()) === 3, JSON.stringify(s.zooms.map((z) => [z.start.toFixed(2), z.end.toFixed(2), z.x.toFixed(2), z.y.toFixed(2)])))
+  if (isWin) check('Click and Z: the program that is recorded got the Z that was pressed while paused, and none of those that meant “zoom”', typed === 'z', typed)
+  check('Click and Z: the zooms are on the timeline when the editor opens: where Z was pressed, and none for the click without it', s.zooms.length === 2 && [at[0], at[2]].every((k) => s.zooms.some((z) => covers(z, k))) && !s.zooms.some((z) => covers(z, at[1])) && (await editor.locator('.blk.k-zoom').count()) === 2, JSON.stringify(s.zooms.map((z) => [z.start.toFixed(2), z.end.toFixed(2), z.x.toFixed(2), z.y.toFixed(2)])))
   check('Auto zoom: nothing to undo yet (it is how the video starts out)', await editor.isDisabled('#undo'))
 
   // the preview
@@ -157,19 +183,26 @@ async function clicksSuite(c) {
 
   // the panel
   await editor.click('#tool-zoom')
-  check('Auto zoom: the Zoom panel says how many there are', /^3 automatic zooms/.test(await editor.textContent('#auto-zoom-count')), await editor.textContent('#auto-zoom-count'))
+  check('Auto zoom: the Zoom panel says how many there are', /^2 zooms where you clicked and pressed Z/.test(await editor.textContent('#auto-zoom-count')), await editor.textContent('#auto-zoom-count'))
   await shot(editor, 'clicks-panel')
   await editor.selectOption('#auto-zoom-level', 'close')
   s = await state()
-  check('Auto zoom: "Very close" makes them closer', s.zooms.length >= 2 && s.zooms.every((z) => Math.abs(1 / z.w - 2.8) < 0.01), JSON.stringify(s.zooms.map((z) => 1 / z.w)))
+  check('Auto zoom: "Very close" makes them closer', s.zooms.length === 2 && s.zooms.every((z) => Math.abs(1 / z.w - 2.8) < 0.01), JSON.stringify(s.zooms.map((z) => 1 / z.w)))
   await editor.selectOption('#auto-zoom-level', 'normal')
+  // every click: only when the person asks for that
+  await editor.click('#auto-zoom-clicks')
+  s = await state()
+  check('Auto zoom: “Zoom in at every click” does that, when it is asked for', s.zooms.length === 3 && at.every((k) => s.zooms.some((z) => covers(z, k))) && /^3 zooms from your clicks/.test(await editor.textContent('#auto-zoom-count')), JSON.stringify(s.zooms.map((z) => [z.start, z.end])))
+  await editor.click('#auto-zoom-make')
+  s = await state()
+  check('Auto zoom: and “Make them again” goes back to where Z was pressed', s.zooms.length === 2, String(s.zooms.length))
   // one changed by hand stays when the rest are made again
   await editor.click('.blk.k-zoom >> nth=0')
   const picked = await editor.evaluate(() => window.__editor.store.selection.id)
   await editor.evaluate((id) => window.__editor.store.patchOverlay(id, { ease: 0.5 }), picked)
   await editor.click('#auto-zoom-make')
   s = await state()
-  check('Auto zoom: one that was changed stays when they are made again', s.zooms.length === 3 && s.zooms.some((z) => z.id === picked && z.auto === 'changed' && z.ease === 0.5), JSON.stringify(s.zooms.map((z) => [z.auto, z.ease])))
+  check('Auto zoom: one that was changed stays when they are made again', s.zooms.length === 2 && s.zooms.some((z) => z.id === picked && z.auto === 'changed' && z.ease === 0.5), JSON.stringify(s.zooms.map((z) => [z.auto, z.ease])))
   await editor.click('#auto-zoom-clear')
   check('Auto zoom: "Remove them all" takes them all away', (await state()).zooms.length === 0)
   await editor.uncheck('#click-ring')
@@ -177,7 +210,7 @@ async function clicksSuite(c) {
   await editor.click('#undo')
   await editor.click('#undo')
   s = await state()
-  check('Auto zoom: rings can be switched off, and Undo brings everything back', plain.clicks.ring === false && s.clicks.ring === true && s.zooms.length === 3)
+  check('Auto zoom: rings can be switched off, and Undo brings everything back', plain.clicks.ring === false && s.clicks.ring === true && s.zooms.length === 2)
 
   // the saved video
   await editor.fill('#name', 'With zooms')

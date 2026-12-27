@@ -343,6 +343,7 @@ export class EditorController {
     const trackFiles = ['recording-pc', 'recording-mic'].map((id) => this.added.get(id)?.info).filter((x): x is MediaInfo => !!x)
     const wanted = this.deps.settings().videoFormat
     const saved = this.restore(file)
+    const clicks = this.loadClicks(file)
     return {
       source: {
         name,
@@ -357,7 +358,7 @@ export class EditorController {
         camera,
         tracks,
         trackFiles,
-        clicks: { at: this.loadClicks(file), zoom: this.deps.settings().autoZoom, ring: this.deps.settings().clickRings },
+        clicks: { at: clicks.filter((k) => !k.zoom), spots: clicks.filter((k) => k.zoom), ring: this.deps.settings().clickRings },
         keys: this.loadKeys(file),
         ...(saved ? { saved } : {})
       }

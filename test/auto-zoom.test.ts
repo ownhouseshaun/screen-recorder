@@ -4,7 +4,7 @@ import { autoZooms, clicksOnTimeline, clickAt, cleanClicks, clipClicks, remakeAu
 import { isPlain, newProject, removeSpan, setClipSpeed, zoomState, type Project, type ZoomOverlay } from '../src/shared/project.ts'
 
 const project = (at: Click[], duration = 60): Project => ({
-  ...newProject({ duration, width: 1920, height: 1080, hasAudio: false }), clicks: { at, ring: true, color: '#fbbf24' }
+  ...newProject({ duration, width: 1920, height: 1080, hasAudio: false }), clicks: { at, ring: true, color: '#fbbf24', every: true }
 })
 const c = (t: number, x = 0.5, y = 0.5): Click => ({ t, x, y })
 const zooms = (p: Project, level: 'gentle' | 'normal' | 'close' = 'normal'): ZoomOverlay[] => autoZooms(p, level)
@@ -13,6 +13,45 @@ const seen = (z: ZoomOverlay[], t: number, x: number, y: number): { x: number; y
   const s = zoomState(z, t)
   return { x: (x - s.cx) * s.z + 0.5, y: (y - s.cy) * s.z + 0.5, z: s.z }
 }
+
+/** A recording in which Z was pressed after a click at `spots`. */
+const pressed = (spots: Click[], at: Click[] = []): Project => ({ ...project(at), clicks: { at, spots, ring: true, color: '#fbbf24' } })
+
+test('the video zooms in where Z was pressed after a click, and never because of a click alone', () => {
+  // clicking about to get somewhere: nothing
+  assert.equal(autoZooms(pressed([], [c(5, 0.2, 0.2), c(10, 0.8, 0.7), c(20, 0.5, 0.5)])).length, 0)
+  assert.equal(remakeAutoZooms(pressed([], [c(5)])).overlays.length, 0)
+  // with Z: right there, also with clicks before and after it
+  const z = autoZooms(pressed([c(12, 0.3, 0.7)], [c(5, 0.2, 0.2), c(16, 0.9, 0.1)]))
+  assert.equal(z.length, 1)
+  const s = seen(z, 12, 0.3, 0.7)
+  assert.ok(Math.abs(s.z - ZOOM_LEVELS.normal) < 0.001 && Math.abs(s.x - 0.5) < 0.005 && Math.abs(s.y - 0.5) < 0.005, JSON.stringify(s))
+  assert.ok(Math.abs(seen(z, 14.4, 0.3, 0.7).z - ZOOM_LEVELS.normal) < 0.001, 'time enough to look at it')
+  assert.equal(zoomState(z, 16.5).z, 1)
+})
+
+test('a click and then Z: the picture is there for the click already', () => {
+  const z = autoZooms(pressed([c(12, 0.3, 0.7)], [c(10.6, 0.3, 0.7), c(11, 0.9, 0.9)]))
+  assert.equal(z.length, 1)
+  const s = seen(z, 10.6, 0.3, 0.7)
+  assert.ok(Math.abs(s.z - ZOOM_LEVELS.normal) < 0.001 && Math.abs(s.x - 0.5) < 0.005, JSON.stringify(s))
+  // a click somewhere else, or long ago, has nothing to do with it
+  for (const k of [c(11.5, 0.8, 0.2), c(8, 0.3, 0.7)]) assert.ok(Math.abs(autoZooms(pressed([c(12, 0.3, 0.7)], [k]))[0].start - (12 - 0.95)) < 1e-6)
+})
+
+test('pressing it again: on the same spot the picture stays there, on another it moves on, also right before Stop', () => {
+  assert.equal(autoZooms(pressed([c(10, 0.3, 0.3), c(13, 0.3, 0.3)])).length, 1)
+  const two = autoZooms(pressed([c(10, 0.2, 0.2), c(14, 0.8, 0.8)]))
+  assert.equal(two.length, 2)
+  for (let t = 10; t <= 14; t += 0.1) assert.ok(Math.abs(zoomState(two, t).z - ZOOM_LEVELS.normal) < 0.01, `at ${t}`)
+  assert.equal(autoZooms(pressed([c(59.5, 0.5, 0.5)])).length, 1)
+})
+
+test('who wants a zoom at every click can still ask for that', () => {
+  const p = pressed([c(30, 0.5, 0.5)], [c(10, 0.2, 0.2), c(20, 0.8, 0.8)])
+  assert.equal(autoZooms(p).length, 1)
+  assert.equal(autoZooms({ ...p, clicks: { ...p.clicks!, every: true } }).length, 2)
+})
 
 test('one click: the picture has zoomed in on it by the time it happens, stays a moment, and goes back', () => {
   const p = project([c(10, 0.3, 0.7)])
@@ -174,4 +213,5 @@ test('a recording with rings to show is not untouched; without clicks, or with t
 test('a clicks file that is broken or tampered with gives only sound clicks', () => {
   assert.deepEqual(cleanClicks(null), [])
   assert.deepEqual(cleanClicks([{ t: 2, x: 0.5, y: 0.5 }, { t: 'a', x: 1, y: 1 }, { t: 1, x: 0.1, y: 0.2, up: true }, { t: 3, x: 7, y: 0 }, null]), [{ t: 1, x: 0.1, y: 0.2, up: true }, { t: 2, x: 0.5, y: 0.5 }])
+  assert.deepEqual(cleanClicks([{ t: 1, x: 0.5, y: 0.5, zoom: true }, { t: 2, x: 0.5, y: 0.5, zoom: 'yes' }]), [{ t: 1, x: 0.5, y: 0.5, zoom: true }, { t: 2, x: 0.5, y: 0.5 }])
 })

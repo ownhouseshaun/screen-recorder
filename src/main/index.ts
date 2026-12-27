@@ -1032,7 +1032,8 @@ async function startRecording(): Promise<void> {
     // With sound, the screen recording's clock starts the moment FFmpeg connects to the sound pipes: the camera starts then.
     if (s.autoZoom || s.clickRings || s.showKeys || s.clickNames) {
       clickArea = toPhysical(dipRect)
-      clicks.start(onOwnControls, (t) => recorder.addNote(t), { keys: s.showKeys, names: s.clickNames })
+      recorder.update({ zooms: 0 })
+      clicks.start(onOwnControls, (t) => recorder.addNote(t), { keys: s.showKeys, names: s.clickNames, zoom: s.autoZoom }, (zooms) => recorder.update({ zooms }))
     }
     if (cameraReady && clockAtLaunch) {
       const connected = audio.nextConnect(20000)
@@ -1078,7 +1079,8 @@ function keepClicks(file: string, info: RecordedInfo): void {
   clickArea = null
   if (!area || !info.ok) return
   try {
-    const list = videoClicks(raw, info.stretches, area)
+    const spots = videoClicks(clicks.spots(), info.stretches, area).map((k) => ({ ...k, zoom: true as const }))
+    const list = [...videoClicks(raw, info.stretches, area), ...spots].sort((a, b) => a.t - b.t)
     if (list.length) writeFileSync(clicksFileFor(file), JSON.stringify(list))
     const s = getSettings()
     const keys = videoKeys(clicks.keys(), info.stretches, [s.hotkeyRecord, s.hotkeyShot, s.hotkeyPause])
@@ -1253,9 +1255,10 @@ function registerIpc(): void {
 }
 
 recorder.on('status', (status) => {
+  if (status.state === 'recording' || status.state === 'paused') clicks.pause(status.state === 'paused')
   if (status.state === 'saving') {
     const seen = clicks.stop()
-    if (clickArea) recorder.addNote(`clicks noticed: ${seen.filter((k) => !k.up).length}; sound connected at ${audio.firstConnectAt ? new Date(audio.connectAfter(recorder.firstSpawnAt)).toISOString() : '-'}`)
+    if (clickArea) recorder.addNote(`clicks noticed: ${seen.filter((k) => !k.up).length}; to zoom in on: ${clicks.spots().length}; sound connected at ${audio.firstConnectAt ? new Date(audio.connectAfter(recorder.firstSpawnAt)).toISOString() : '-'}`)
     closeSelfView()
   }
   if (status.state === 'saving' && cameraSession && !cameraSession.stopping) cameraSession.stopping = stopCameraAndConvert(cameraSession)

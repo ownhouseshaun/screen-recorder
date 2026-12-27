@@ -355,7 +355,7 @@ test('a ring shows at every click, at its time and place, and follows cuts, spee
 test('hundreds of clicks and zooms in a long recording still make a video (Windows allows only short commands)', { timeout: 240000 }, inTemp((dir) => {
   const s = recordingSetup(dir, 240, { tone: null })
   s.pictures = { [RING_PICTURE]: ringStrip(dir, 40) }
-  s.project.clicks = { ring: true, color: '#ff0000', at: Array.from({ length: 700 }, (_, i) => ({ t: 1 + i * 0.22 + Math.floor(i / 12) * 1.4, x: 0.2 + 0.6 * ((Math.floor(i / 12) * 7) % 10) / 10, y: Math.floor(i / 12) % 2 ? 0.15 : 0.85 })) }
+  s.project.clicks = { every: true, ring: true, color: '#ff0000', at: Array.from({ length: 700 }, (_, i) => ({ t: 1 + i * 0.22 + Math.floor(i / 12) * 1.4, x: 0.2 + 0.6 * ((Math.floor(i / 12) * 7) % 10) / 10, y: Math.floor(i / 12) % 2 ? 0.15 : 0.85 })) }
   s.project.overlays = autoZooms(s.project)
   assert.ok(s.project.overlays.length > 25, `${s.project.overlays.length} zooms`)
   const built = buildProjectArgs({ project: s.project, media: s.media, pictures: s.pictures, recording: { width: W, height: H }, fps: 30, output: 'x.mp4', format: 'mp4', quality: 'maximum', encoder: 'libx264' })

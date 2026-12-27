@@ -19,8 +19,9 @@ export interface Settings {
   quality: Quality
   encoder: string
   showCursor: boolean
-  /** Put zooms on the timeline where the person clicked, and show a ring at every click (both can be changed in the editor). */
+  /** Zoom in where the person clicks and then presses Z while recording. Only then: the video never zooms in by itself. */
   autoZoom: boolean
+  /** Show a ring at every click (can be changed in the editor). */
   clickRings: boolean
   /** Show shortcuts like Ctrl+C in the video. Off unless the person switches it on: only then is the keyboard listened to at all. */
   showKeys: boolean
@@ -126,6 +127,8 @@ export interface RecordingStatus {
   resuming?: boolean
   /** The webcam is being recorded with the screen. */
   camera?: boolean
+  /** How often Z was pressed after a click, to zoom in there, in this recording. */
+  zooms?: number
   elapsed: number
   bytes: number
   droppedFrames: number
@@ -208,8 +211,8 @@ export interface EditorSource {
   tracks: { pc: boolean; mic: boolean }
   /** The computer sound and microphone taken out of the recording as files of their own (only when it holds both). */
   trackFiles: MediaInfo[]
-  /** Where the person clicked while recording, and whether that is to become zooms and rings (only for a new recording). */
-  clicks: { at: Click[]; zoom: boolean; ring: boolean }
+  /** Where the person clicked while recording, where they pressed Z after it to zoom in, and whether clicks get a ring (only for a new recording). */
+  clicks: { at: Click[]; spots: Click[]; ring: boolean }
   /** The shortcuts pressed while recording (only for a new recording, and only when that is switched on). */
   keys: Array<{ t: number; text: string }>
   /** The edit saved earlier (a recording that is opened again), with the files added to it. */

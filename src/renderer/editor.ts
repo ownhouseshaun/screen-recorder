@@ -409,11 +409,13 @@ async function init(): Promise<void> {
   // a new recording: the background the person wants round all of them
   const usual = initial !== reopened ? usualBackdrop() : null
   if (usual) initial = { ...initial, backdrop: usual }
-  // a new recording: the zooms and rings for the clicks made in it (an edit that is opened again keeps what it had)
-  if (initial !== reopened && src.clicks.at.length) {
-    initial = { ...initial, clicks: { at: src.clicks.at, ring: src.clicks.ring, color: RING_COLOR } }
-    if (src.clicks.zoom) initial = remakeAutoZooms(initial, zoomLevel())
+  // a new recording: the rings for the clicks made in it, and the zooms for where Z was pressed after a click (an edit that is opened again keeps what it had)
+  if (initial !== reopened && src.clicks.at.length + src.clicks.spots.length) {
+    initial = { ...initial, clicks: { ...src.clicks, color: RING_COLOR } }
+    if (src.clicks.spots.length) initial = remakeAutoZooms(initial, zoomLevel())
   }
+  // (an edit from when every click was zoomed in on)
+  else if (initial.clicks && !initial.clicks.spots && autoCount(initial)) initial = { ...initial, clicks: { ...initial.clicks, every: true } }
   // …and the shortcuts pressed in it
   if (initial !== reopened && src.keys.length) initial = withKeys({ ...initial, keys: { at: src.keys } }, m.width / m.height)
   const made = initial === reopened ? 0 : autoCount(initial)
@@ -454,7 +456,7 @@ async function init(): Promise<void> {
 
   actions = new Actions(store)
   actions.onNote = note
-  if (made) note(made === 1 ? 'It zooms in where you clicked. Change that under Zoom.' : `It zooms in where you clicked, ${made} times. Change that under Zoom.`)
+  if (made) note(made === 1 ? 'It zooms in where you clicked and pressed Z. Change that under Zoom.' : `It zooms in where you clicked and pressed Z, ${made} times. Change that under Zoom.`)
 
   timeline = new Timeline(store, $('timeline'), {
     strip: (id) => api.strip(id, 60),

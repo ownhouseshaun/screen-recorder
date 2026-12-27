@@ -98,33 +98,36 @@ const speechLevel = (db: Float32Array): number[] => {
 /** In what was taken for silence, sound that is this much louder than the silence is not silence (dB). */
 const ABOVE = 6
 
+/** An "um" can be said in two goes ("uh… m") with this much in between, and what is left of it reaches no further than this (hundredths of a second). */
+const GOES = 6
+const REST = 60
+
 /**
- * The last touch for words that were laid over the sounds: sound that goes on right after an "um" (the soft end of a long "ummm"), or comes right before one,
- * is part of it and not of the silence next to it. (Ordinary words are better left as they are: a breath next to one is not the word.)
+ * The last touch for words that were laid over the sounds: sound that goes on right after an "um" (the soft end of a long "ummm"), or comes right before one
+ * (it was said in two goes), is part of it and not of the silence next to it. (Ordinary words are better left as they are: a breath next to one is not the word.)
  */
 function settle(out: Word[], db: Float32Array): Word[] {
   const loud = speechLevel(db)
   const f = (t: number): number => Math.max(0, Math.min(db.length, Math.round(t * 100)))
-  // (how loud the silence is there: of the second next to the word, as a long one can have anything in it)
+  // (how loud the silence is there: what is next to the "um" can be sound from beginning to end, so it goes by the three seconds round it)
   const level = (a: number, b: number): number => {
-    const v = db.slice(a, b).sort()
-    return Math.max((v[Math.floor(v.length * 0.3)] ?? 0) + ABOVE, (loud[Math.floor(a / 500)] ?? 0) - BELOW)
+    const v = db.slice(Math.max(0, a - 150), b + 150).sort()
+    return Math.max((v[Math.floor(v.length * 0.12)] ?? 0) + ABOVE, (loud[Math.floor(a / 500)] ?? 0) - BELOW)
+  }
+  /** How far the sound goes on from `from` towards `to`. */
+  const goesOn = (from: number, to: number, most: number): number => {
+    const by = to > from ? 1 : -1
+    let end = from
+    for (let k = from; k !== to && Math.abs(k - from) < REST && Math.abs(k - end) <= GOES; k += by) if (db[by > 0 ? k : k - 1] > most) end = k + by
+    return end
   }
   for (let i = -1; i < out.length; i++) {
     const [lo, hi] = [i < 0 ? 0 : f(out[i].b), i + 1 < out.length ? f(out[i + 1].a) : db.length]
     if (hi - lo < 4) continue
-    let k = lo
-    if (out[i]?.um) {
-      const most = level(lo, Math.min(hi, lo + 100))
-      while (k < hi && db[k] > most) k++
-      out[i].b = Math.max(out[i].b, k / 100)
-    }
-    if (out[i + 1]?.um) {
-      const most = level(Math.max(lo, hi - 100), hi)
-      let j = hi
-      while (j > k && db[j - 1] > most) j--
-      out[i + 1].a = Math.min(out[i + 1].a, j / 100)
-    }
+    const most = level(lo, hi)
+    const end = out[i]?.um ? goesOn(lo, hi, most) : lo
+    if (end > lo) out[i].b = end / 100
+    if (out[i + 1]?.um && end < hi) out[i + 1].a = Math.min(out[i + 1].a, goesOn(hi, end, most) / 100)
   }
   return inOrder(out)
 }

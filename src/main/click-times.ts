@@ -12,6 +12,12 @@ export interface RawClick {
   what?: { kind: string; name: string }
 }
 
+/** One line from the helper: "zoom 1766570000123 640 360", Z was pressed right after a click there. */
+export function parseSpot(line: string): RawClick | null {
+  const m = /^zoom (\d{10,16}) (-?\d+) (-?\d+)$/.exec(line.trim())
+  return m ? { at: Number(m[1]), x: Number(m[2]), y: Number(m[3]) } : null
+}
+
 /** One stretch of a recording (there are several when it was paused). */
 export interface Stretch {
   /** Clock time (ms) of its first picture. */

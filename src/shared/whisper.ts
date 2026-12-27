@@ -1,7 +1,8 @@
 import { newId } from './project.ts'
 import type { Segment } from './transcript.ts'
 import { hearSounds } from './sounds/hear.ts'
-import { layWords } from './sounds/lay.ts'
+import { layAll } from './sounds/ums.ts'
+import type { Laid } from './sounds/lay.ts'
 import type { Sayings } from './sounds/say.ts'
 import { heardWords, isUm, loudness, timeWords, written, type Heard, type Token, type Word } from './words.ts'
 
@@ -69,8 +70,8 @@ interface Said {
 /** The file read as bytes (each a character): a letter can be cut in two between the engine's pieces. */
 const letters = (s: string): string => (/[^\u0000-\u00ff]/.test(s) ? s : new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0))))
 
-/** Where the words begin and end in the sound, from the moments the engine gives. */
-type Timer = (words: Heard[]) => Word[] | Promise<Word[]>
+/** Where the words begin and end in the sound, from the moments the engine gives: for each of them the word, and any "um" next to it that the engine left out. */
+type Timer = (words: Heard[]) => Word[][] | Promise<Word[][]>
 
 /**
  * Reads what the speech program wrote (`-oj`, `-ojf`; the file's bytes as characters, "latin1"): the segments with their times, the language it heard,
@@ -97,7 +98,7 @@ export async function parseWhisper(text: string, time?: Timer): Promise<Transcri
   if (time && heard.some((h) => h.length)) {
     const timed = await time(heard.flat())
     segments.forEach((s, i) => {
-      const words = timed.splice(0, heard[i].length)
+      const words = timed.splice(0, heard[i].length).flat()
       if (!words.length) return
       s.words = words
       s.text = written(words)
@@ -109,11 +110,22 @@ export async function parseWhisper(text: string, time?: Timer): Promise<Transcri
 }
 
 /** By the moments of the engine and how loud it is: for every language. `pcm`: 16 000 samples a second. */
-export const byLoudness = (pcm: Int16Array): Timer => (words) => timeWords(words, loudness(pcm))
+export const byLoudness = (pcm: Int16Array): Timer => (words) => timeWords(words, loudness(pcm)).map((w) => [w])
 
 /** With the words laid over the speech sounds that are heard: far more exact, for English (the sayings are needed). */
-export const bySounds = (pcm: Int16Array, sayings: Sayings, pause?: () => Promise<void>): Timer => async (words) =>
-  timeWords(words, loudness(pcm), layWords(words, isUm, sayings, await hearSounds(pcm, pause)))
+export const bySounds = (pcm: Int16Array, sayings: Sayings, pause?: () => Promise<void>): Timer => async (words) => {
+  const db = loudness(pcm)
+  const { laid, missed } = layAll(words, isUm, sayings, await hearSounds(pcm, pause), pcm, db)
+  // (an "um" that was left out goes with the word before it; one at the very beginning with the first)
+  const all = words.flatMap((word, i) => {
+    const ums = (after: number): Array<{ i: number; word: Heard; laid: Laid }> =>
+      missed.filter((m) => m.after === after).map((m) => ({ i, word: { w: after < 0 || /[.?!…]["”’)]*$/.test(word.w) ? 'Um,' : 'um,', first: m.a, last: m.b, lead: 2 }, laid: { a: m.a, b: m.b } }))
+    return [...(i ? [] : ums(-1)), { i, word, laid: laid[i] }, ...ums(i)]
+  })
+  const out: Word[][] = words.map(() => [])
+  timeWords(all.map((x) => x.word), db, all.map((x) => x.laid)).forEach((w, k) => out[all[k].i].push(w))
+  return out
+}
 
 /** What an exit code of the speech program means to the person. */
 export function explainExit(code: number | null, signal: string | null, tail: string): string {

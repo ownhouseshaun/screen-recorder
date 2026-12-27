@@ -19,7 +19,7 @@ Windows' built-in Snipping Tool recorder encodes at a low bitrate, which blurs t
 
 - Snipping Tool–style start: an overlay covers every connected screen; drag an area on any screen, or click the screen to record
 - **One window** (Windows): click a window instead of dragging an area; it comes to the front and exactly that part of the screen is recorded (leave it where it is until you stop)
-- **Automatic zoom** (Windows): the video zooms in on every click, with a ring at it; every zoom can be moved, changed or removed
+- **Click and zoom** (Windows): click a spot while you record and press Z straight away, and the video zooms in right there (never by itself, and no “z” is typed); a ring shows at every click. Every zoom can be moved, changed or removed
 - **Shortcuts in the video** (Windows, off by default): shows Ctrl + C and the like as you press them, never what you type
 - **Backgrounds**: a colour or gradient round the video with round corners and a shadow, once or for every new recording
 - **Make a guide**: turns a recording into a step-by-step guide (a picture for each click with the spot marked, and a line of text made from the name of what was clicked), to change and save as PDF, Word or a web page; with Ask AI set up, it can write the words

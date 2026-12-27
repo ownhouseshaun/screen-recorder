@@ -5,6 +5,8 @@ import { gunzipSync } from 'node:zlib'
 import { hearSounds, SOUNDS } from '../src/shared/sounds/hear.ts'
 import { layWords } from '../src/shared/sounds/lay.ts'
 import { numberWords, Sayings } from '../src/shared/sounds/say.ts'
+import { layAll, voiced } from '../src/shared/sounds/ums.ts'
+import { bySounds } from '../src/shared/whisper.ts'
 import { isUm, loudness, timeWords, type Heard } from '../src/shared/words.ts'
 
 const sayings = new Sayings(gunzipSync(readFileSync(new URL('../resources/words-en.gz', import.meta.url))).toString('latin1'))
@@ -60,6 +62,65 @@ test('words the engine only made up, or wrote down all at one moment, don’t sp
   const all = timeWords([...words.slice(0, 7), ...made, ...words.slice(7)], loudness(jfk), got)
   assert.equal(all.length, 42)
   for (let i = 1; i < all.length; i++) assert.ok(all[i].a >= all[i - 1].b - 1e-9 && all[i].b > all[i].a)
+})
+
+/** What the network would say of these sounds, one after the other, each with how long it lasts (hundredths of a second); and a sound that goes with it: a voice where somebody speaks. */
+function pretend(sounds: Array<[string, number]>, soft: number[] = []): { fits: Float32Array; pcm: Int16Array } {
+  const n = sounds.reduce((t, [, k]) => t + k, 0)
+  const fits = new Float32Array(n * SOUNDS.length).fill(-6)
+  const pcm = new Int16Array(n * 160)
+  let t = 0
+  sounds.forEach(([s, k], i) => {
+    for (let q = 0; q < k; q++, t++) {
+      fits[t * SOUNDS.length + SOUNDS.indexOf(s)] = 2.5
+      for (let x = t * 160; x < (t + 1) * 160; x++) pcm[x] = s === 'SIL' ? (x % 7) - 3 : Math.round((soft.includes(i) ? 60 : 6000) * (Math.sin((2 * Math.PI * 125 * x) / 16000) + 0.5 * Math.sin((2 * Math.PI * 250 * x) / 16000)))
+    }
+  })
+  return { fits, pcm }
+}
+const SOUND_UM_RIGHT: Array<[string, number]> = [['SIL', 30], ['S', 8], ['AW', 14], ['N', 6], ['D', 5], ['SIL', 12], ['AH', 22], ['M', 20], ['SIL', 25], ['R', 7], ['AY', 14], ['T', 6], ['SIL', 40]]
+const SOUND_RIGHT: Heard[] = [{ w: 'sound', first: 0.62, last: 0.62, lead: 5 }, { w: 'right.', first: 1.62, last: 1.62, lead: 5 }]
+
+test('an “um” the engine did not write down is found by its sound', () => {
+  const { fits, pcm } = pretend(SOUND_UM_RIGHT)
+  const { laid, missed } = layAll(SOUND_RIGHT, isUm, sayings, fits, pcm, loudness(pcm))
+  assert.equal(missed.length, 1)
+  assert.ok(missed[0].after === 0 && Math.abs(missed[0].a - 0.75) < 0.03 && Math.abs(missed[0].b - 1.17) < 0.03, JSON.stringify(missed))
+  assert.ok(Math.abs(laid[0]!.b - 0.63) < 0.03 && Math.abs(laid[1]!.a - 1.42) < 0.03, JSON.stringify(laid))
+})
+
+test('…but not a TV that is much softer, a word the engine missed, or somebody breathing', () => {
+  const none = (sounds: Array<[string, number]>, soft: number[] = [], change?: (pcm: Int16Array) => void): void => {
+    const { fits, pcm } = pretend(sounds, soft)
+    change?.(pcm)
+    assert.deepEqual(layAll(SOUND_RIGHT, isUm, sayings, fits, pcm, loudness(pcm)).missed, [])
+  }
+  none(SOUND_UM_RIGHT, [6, 7])
+  none([...SOUND_UM_RIGHT.slice(0, 6), ['B', 8], ['EH', 10], ['T', 7], ['ER', 17], ...SOUND_UM_RIGHT.slice(8)])
+  let seed = 3
+  none(SOUND_UM_RIGHT, [], (pcm) => {
+    for (let x = 75 * 160; x < 117 * 160; x++) pcm[x] = (((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1) * 8000
+  })
+  // and in real speech without any there are none
+  assert.equal(voiced(new Int16Array(16000), 0.1, 0.9), 0)
+})
+
+test('real speech without “ums”: none are found', async () => {
+  assert.deepEqual(layAll(heard(), isUm, sayings, await hearSounds(jfk), jfk, loudness(jfk)).missed, [])
+})
+
+test('an “um” in two goes (“uh… m”) is all of it, also when only its end was recognised', () => {
+  const { pcm } = pretend([['AH', 40], ['AH', 12], ['SIL', 5], ['M', 18], ['SIL', 90], ['T', 30], ['SIL', 60]])
+  const words = [{ w: 'and', first: 0.4, last: 0.4, lead: 3 }, { w: 'um,', first: 0.6, last: 0.6, lead: 2 }, { w: 'tell', first: 1.7, last: 1.7, lead: 4 }]
+  const [, um, tell] = timeWords(words, loudness(pcm), [{ a: 0, b: 0.4 }, { a: 0.58, b: 0.74 }, { a: 1.65, b: 1.9 }])
+  assert.ok(Math.abs(um.a - 0.4) < 0.011 && Math.abs(um.b - 0.75) < 0.021, JSON.stringify(um))
+  assert.equal(tell.a, 1.65)
+})
+
+test('what was found is put between the words of the transcript, as an “um”', async () => {
+  const got = await bySounds(jfk, sayings)(heard())
+  assert.equal(got.length, SAID.length)
+  assert.ok(got.every((g) => g.length === 1))
 })
 
 test('how words are said: from the dictionary, numbers written out, and by their letters when nobody knows them', () => {

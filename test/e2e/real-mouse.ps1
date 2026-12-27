@@ -46,8 +46,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   $p = $line.Trim().Split(' ')
   if ($p.Length -lt 2) { continue }
   # "press 17 67": all but the last are held while the last is pressed (Ctrl + C)
-  # (only into the test's own window "light": anywhere else a Ctrl + C can end the tests themselves)
-  if ($p[0] -eq 'press' -and [M]::Front() -ne 'light') { [Console]::Out.WriteLine('refused, in front is: ' + [M]::Front()); [Console]::Out.Flush(); continue }
+  # (only into the test's own windows "light" and "clicks": anywhere else a Ctrl + C can end the tests themselves)
+  if ($p[0] -eq 'press' -and [M]::Front() -notin 'light', 'clicks') { [Console]::Out.WriteLine('refused, in front is: ' + [M]::Front()); [Console]::Out.Flush(); continue }
   if ($p[0] -eq 'press') { [M]::Press([int[]]$p[1..($p.Length - 1)]); [Console]::Out.WriteLine('pressed'); [Console]::Out.Flush(); continue }
   if ($p[0] -eq 'move') { [M]::Move([int]$p[1]); [Console]::Out.WriteLine('moved'); [Console]::Out.Flush(); continue }
   [System.Windows.Forms.Application]::DoEvents()

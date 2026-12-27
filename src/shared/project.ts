@@ -408,7 +408,7 @@ export interface ZoomOverlay extends Common {
   h: number
   /** Seconds to glide in and out. */
   ease: number
-  /** Made from the clicks: 'made' = still as it was made, 'changed' = the person changed it since. */
+  /** Made where Z was pressed after a click (or from every click): 'made' = still as it was made, 'changed' = the person changed it since. */
   auto?: 'made' | 'changed'
 }
 
@@ -423,6 +423,8 @@ export interface Click {
   up?: true
   /** The right button. */
   right?: true
+  /** Not a click: here Z was pressed after a click, to zoom in there (only in the file next to the recording). */
+  zoom?: true
   /** What was clicked, as Windows calls it (only when that is noticed): the kind of thing, and its name ('' when it has none). */
   what?: { kind: string; name: string }
 }
@@ -492,8 +494,11 @@ export interface Project {
   transcripts?: Record<string, Transcript>
   /** The sound files the noise was taken out of, and how (only there once the cleaned copy is made). */
   clean?: Record<string, CleanSound>
-  /** Where the person clicked while recording, and the ring shown at each click (see shared/auto-zoom.ts). */
-  clicks?: { at: Click[]; ring: boolean; color: string }
+  /**
+   * Where the person clicked while recording, and the ring shown at each click (see shared/auto-zoom.ts). `spots`: where they pressed Z after it;
+   * the zooms are made from those, and from every click only when the person asked for that (`every`).
+   */
+  clicks?: { at: Click[]; ring: boolean; color: string; spots?: Click[]; every?: boolean }
   /** The shortcuts that were pressed while recording. */
   keys?: { at: Array<{ t: number; text: string }> }
   /** The written guide made from this recording (see shared/guide.ts). It changes nothing in the video. */

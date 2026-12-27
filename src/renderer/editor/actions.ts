@@ -47,10 +47,10 @@ export class Actions {
     this.onReveal(o.start)
   }
 
-  /** Makes the zooms for the clicks (again), as the video is now. */
-  makeAutoZooms(level: ZoomLevel = zoomLevel()): void {
+  /** Makes the zooms (again), as the video is now: for where Z was pressed after a click, or with `every` for every click. */
+  makeAutoZooms(level: ZoomLevel = zoomLevel(), every?: boolean): void {
     localStorage.setItem(LEVEL_KEY, level)
-    this.store.edit((p) => remakeAutoZooms(p, level))
+    this.store.edit((p) => remakeAutoZooms(every === undefined || !p.clicks ? p : { ...p, clicks: { ...p.clicks, every } }, level))
     if (!autoCount(this.store.project)) this.onNote('There is no good place for a zoom in this video.')
   }
 

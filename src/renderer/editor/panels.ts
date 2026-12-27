@@ -198,22 +198,21 @@ export class Panels {
         const clicks = s.project.clicks
         const n = autoCount(s.project)
         kids.push(heading('Zoom'), button('+ Zoom in on an area', () => a.addOverlay('zoom'), 'primary wide', { id: 'zoom-add' }))
-        if (!clicks?.at.length) {
-          kids.push(tip('The video can zoom in by itself where you click. This recording has no clicks to go by (they are noticed on Windows while you record, when that is on in Settings).'))
-          break
-        }
-        const level = zoomLevel()
-        kids.push(
-          h('h2', { class: 'drawer-sub', text: 'Where you clicked' }),
-          h('p', { class: 'tip', id: 'auto-zoom-count', text: n === 0 ? 'No automatic zooms in the video.' : n === 1 ? 'One automatic zoom in the video.' : `${n} automatic zooms in the video.` }),
-          section('How close', select([['gentle', 'A little'], ['normal', 'Closer'], ['close', 'Very close']], level, (v) => a.makeAutoZooms(v as ZoomLevel), 'auto-zoom-level')),
-          button(n ? '↻  Make them again' : '⌕  Zoom in where I clicked', () => a.makeAutoZooms(), 'ghost wide', { id: 'auto-zoom-make' })
-        )
-        if (n) kids.push(button('Remove them all', () => a.clearAutoZooms(), 'ghost wide', { id: 'auto-zoom-clear' }))
-        kids.push(
-          tip('Each one is a piece on the timeline: drag it, stretch it, or click it to change it. Ones you changed stay when the others are made again.'),
-          toggle('Show a ring at every click', clicks.ring, (on) => a.setClicks({ ring: on }), 'click-ring')
-        )
+        const spots = clicks?.spots?.length ?? 0
+        const presses = clicks?.at.filter((k) => !k.up).length ?? 0
+        kids.push(h('h2', { class: 'drawer-sub', text: 'Click and press Z' }))
+        if (n || spots) {
+          kids.push(
+            h('p', { class: 'tip', id: 'auto-zoom-count', text: `${n === 1 ? 'One zoom' : `${n || 'No'} zooms`} ${clicks?.every ? 'from your clicks' : 'where you clicked and pressed Z'}.` }),
+            section('How close', select([['gentle', 'A little'], ['normal', 'Closer'], ['close', 'Very close']], zoomLevel(), (v) => a.makeAutoZooms(v as ZoomLevel), 'auto-zoom-level')),
+            button(n ? '↻  Make them again' : '⌕  Put them back', () => a.makeAutoZooms(undefined, spots ? false : undefined), 'ghost wide', { id: 'auto-zoom-make' })
+          )
+          if (n) kids.push(button('Remove them all', () => a.clearAutoZooms(), 'ghost wide', { id: 'auto-zoom-clear' }))
+          kids.push(tip('Each one is a piece on the timeline: drag it, stretch it, or click it to change it. Ones you changed stay when the others are made again.'))
+        } else kids.push(h('p', { class: 'tip', id: 'auto-zoom-none', text: 'While you record, click a spot and press Z straight away: the video zooms in right there. It never zooms in by itself.' }))
+        if (!clicks || !presses) break
+        if (!clicks.every || !n) kids.push(button(`Zoom in at every click (${presses})`, () => a.makeAutoZooms(undefined, true), 'ghost wide', { id: 'auto-zoom-clicks' }))
+        kids.push(toggle('Show a ring at every click', clicks.ring, (on) => a.setClicks({ ring: on }), 'click-ring'))
         if (clicks.ring) kids.push(this.swatches(clicks.color, (c) => a.setClicks({ color: c }, 'ring-color'), { id: 'click-ring-color' }))
         break
       }

@@ -1,5 +1,13 @@
 # Automatic zoom and click effects
 
+> **Changed on 27 December 2026, asked for by the owner:** the video never zooms in on a click by itself any more ("while a user is recording and then trying to
+> maybe navigate their screen this feature would just be doing its own thing"). It zooms in where the person **clicks and then presses Z** straight away. The word
+> "click" said out loud was tried first and dropped (accents), and so was a longer shortcut (too much to press).
+> - `snap-helper mouse zoom`: for two seconds after a click with the left button the Z key belongs to the helper (RegisterHotKey), so no "z" is typed in the
+>   program that is recorded; when any other key goes down first, or the recording is paused, a Z is just a letter. It prints where the click was.
+> - `clicks.json` has those places with `zoom: true`; in the project they are `clicks.spots`. The picture is there for the click itself, and stays 2.5 s after the Z.
+> - The bar says "Zoom ✓" for a moment. In the editor "Zoom in at every click" does what the app did before, when it is asked for.
+
 **Why.** A plain screen recording is hard to follow on a phone or in a small player. The video should move in on what the person is doing
 without them having to edit anything. Record as normal; the zooms are already on the timeline when the editor opens.
 
