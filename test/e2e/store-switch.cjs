@@ -54,7 +54,10 @@ async function save(app, ed, name) {
   await ed.click('#save')
   await ed.waitForSelector('#saved:not([hidden])', { timeout: 180000 })
   await ed.click('#saved-finish', { noWaitAfter: true }).catch(() => undefined)
-  await gone(app, 'editor.html')
+  await until(() => ed.isClosed(), 60000, 100)
+  // (when another recording is waiting, the editor goes on to that one by itself: seen, and closed again)
+  await sleep(1500)
+  if (app.windows().some((w) => !w.isClosed() && w.url().includes('editor.html'))) { await editor(app); await closeEditor(app) }
 }
 const closeEditor = async (app) => { await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('editor.html'))?.close()); await gone(app, 'editor.html') }
 const projects = (panel) => panel.evaluate(async () => (await window.api.listProjects()).map((p) => ({ id: p.id, name: p.name })))
