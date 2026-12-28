@@ -16,7 +16,7 @@ module.exports = (async () => {
     await ed.waitForFunction(() => !!window.__editor?.store?.project && document.querySelectorAll('#timeline canvas, #timeline img').length > 0, null, { timeout: 60000 }).catch(() => undefined)
     await sleep(3000)
     const shot = async (name, sel, wait = 400) => {
-      await ed.evaluate(() => { document.activeElement?.blur?.(); document.getElementById('stage-msg').hidden = true })
+      await ed.evaluate(() => { document.activeElement?.blur?.(); document.getElementById('stage-msg').hidden = true; document.getElementById('dest').textContent = 'Saves to Videos\\Screen Snap' })
       await ed.mouse.move(700, 3)
       await sleep(wait)
       const view = await ed.evaluate(() => ({ w: innerWidth, h: innerHeight }))
@@ -39,19 +39,20 @@ module.exports = (async () => {
     ums.push(await shot('ums-3', '#cut-ums'))
     await ed.click('#cut-ums')
     await sleep(700)
-    const clips = await ed.evaluate(() => window.__editor.store.project.clips.map((c) => [c.in, c.out ?? null, c.start, c.speed]))
+    const clips = await ed.evaluate(() => { const c = window.__editor.store.project.clips; return c.map((x, i) => [x.in, (c[i + 1]?.start ?? window.__editor.store.duration) - x.start]) })
     ums.push(await shot('ums-4', null))
-    await ed.fill('#name', 'after')
-    await ed.click('#save')
-    await ed.waitForSelector('#saved:not([hidden])', { timeout: 180000 })
-    const saved = fs.readdirSync(path.join(work, 'Videos', 'Screen Snap')).find((f) => f.endsWith('.mp4'))
+    // what is heard after that: the same pieces of the sound, one after the other
+    const cut = clips.map(([from, len], k) => `[0:a]atrim=${from}:${from + len},asetpts=PTS-STARTPTS,afade=t=in:d=0.006,afade=t=out:st=${Math.max(0, len - 0.006)}:d=0.006[p${k}]`)
     ff('-i', path.join(work, 'film.mp4'), '-vn', '-ac', '1', '-b:a', '64k', path.join(OUT, 'ums-before.mp3'))
-    ff('-i', path.join(work, 'Videos', 'Screen Snap', saved), '-vn', '-ac', '1', '-b:a', '64k', path.join(OUT, 'ums-after.mp3'))
+    ff('-i', path.join(work, 'film.mp4'), '-filter_complex', `${cut.join(';')};${clips.map((_, k) => `[p${k}]`).join('')}concat=n=${clips.length}:v=0:a=1[o]`, '-map', '[o]', '-ac', '1', '-b:a', '64k', path.join(OUT, 'ums-after.mp3'))
     scenes.ums = { scenes: ums, words, clips }
+  } catch (e) {
+    console.error(e)
   } finally {
     fs.writeFileSync(path.join(OUT, 'scenes.json'), JSON.stringify(scenes, null, 1))
-    await app.close().catch(() => undefined)
-    fs.rmSync(work, { recursive: true, force: true })
+    app.process().kill()
+    await sleep(800)
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
   }
   console.log(JSON.stringify(scenes).slice(0, 900))
   process.exit(0)

@@ -13,7 +13,7 @@ const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'tools/howto/out'))
 fs.mkdirSync(OUT, { recursive: true })
 const ff = (...a) => { const r = spawnSync(FFMPEG, ['-v', 'error', '-y', ...a], { encoding: 'utf8' }); if (r.status) throw new Error(r.stderr) }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const SIZE = { width: 1280, height: 780 }
+const SIZE = { width: 1360, height: 920 }
 
 async function film(dir) {
   const b = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {})
@@ -33,6 +33,7 @@ async function film(dir) {
 async function open(work) {
   const userData = path.join(work, 'data')
   fs.mkdirSync(path.join(userData, 'pending'), { recursive: true })
+  fs.mkdirSync(path.join(work, 'Videos', 'Screen Snap'), { recursive: true })
   fs.writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ outputDir: path.join(work, 'Videos', 'Screen Snap'), micEnabled: true, systemAudio: true, autoUpdate: false, keepProjects: true, aiEnabled: false }))
   fs.copyFileSync(await film(work), path.join(userData, 'pending', 'House tour.mp4'))
   const model = http.createServer((_q, res) => { res.writeHead(200, { 'Content-Length': fs.statSync(process.env.E2E_MODEL).size }); fs.createReadStream(process.env.E2E_MODEL).pipe(res) })
