@@ -1,8 +1,8 @@
 import { resolve } from 'node:path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 
-const pages = ['index', 'overlay', 'editor', 'shot', 'audio', 'countdown', 'bar', 'selfview'] as const
-const preloads = ['index', 'overlay', 'editor', 'shot', 'audio'] as const
+const pages = ['index', 'overlay', 'editor', 'shot', 'audio', 'countdown', 'bar', 'selfview', 'howto'] as const
+const preloads = ['index', 'overlay', 'editor', 'shot', 'audio', 'howto'] as const
 
 export default defineConfig({
   main: {
