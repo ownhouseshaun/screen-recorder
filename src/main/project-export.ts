@@ -569,7 +569,9 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
           : c.shape === 'rounded'
             ? `(hypot(max(${hx}-${1 - rr},0),max(${hy}-${1 - rr},0))-${rr})`
             : `(max(${hx},${hy})-1)`
-      const ring = bw ? `gte(${dist},${num((-2 * bw) / full)})` : '0'
+      // how much of a point is the ring: the points on its inner edge are partly that and partly the picture, or it would have steps
+      const ring = bw ? `clip(0.5+(${dist}+${num((2 * bw) / full)})*W/2,0,1)` : ''
+      const withRing = (white: number, plane: string): string => (ring ? `st(0,${ring});${white}*ld(0)+${plane}(X,Y)*(1-ld(0))` : `${plane}(X,Y)`)
       const shaped = c.shape !== 'square'
       const showEnv = run.length === 1 || !run.some((x) => x.showEnv?.length)
         ? c.showEnv
@@ -577,7 +579,7 @@ export function buildProjectArgs(o: ProjectExportInput): ProjectExport {
       const show = envExpr(showEnv, 'T', 0)
       const base = shaped ? `255*clip(0.5-${dist}*${num(full / 2)},0,1)` : '255'
       const geq =
-        `geq=lum='if(${ring},235,lum(X,Y))':cb='if(${ring},128,cb(X,Y))':cr='if(${ring},128,cr(X,Y))'` + `:a='${show ? `(${base})*(${show})` : base}'`
+        `geq=lum='${withRing(235, 'lum')}':cb='${withRing(128, 'cb')}':cr='${withRing(128, 'cr')}'` + `:a='${show ? `(${base})*(${show})` : base}'`
       const idx = m
         ? g.file([...(c.in > 0.001 ? ['-ss', num(c.in)] : []), '-t', num((run.length === 1 ? len * c.speed : last.out - c.in) + 0.5)], m.path)
         : g.file(['-loop', '1', '-framerate', String(fps), '-t', num(len)], mediaOf(c.media).path)

@@ -533,6 +533,15 @@ test('a border rings the camera in white, and a hidden camera leaves no trace', 
   // the window is 192 + 2×6 px; its left edge ring is white at (384 + 2, 276)
   const ring = frame(bordered.file, 0.5).at(386, 276)
   assert.ok(ring[0] > 200 && ring[1] > 200 && ring[2] > 200, `ring ${ring}`)
+  // its inner edge is round, without steps: all the way round there are points that are partly ring and partly camera
+  const f = frame(bordered.file, 0.5)
+  let soft = 0
+  for (let y = 180; y < 384; y++) for (let x = 384; x < 588; x++) {
+    const [r, g, b] = f.at(x, y)
+    const v = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    if (Math.abs(Math.hypot(x - 485.5, y - 281.5) - 96) < 2 && v > 95 && v < 205) soft++
+  }
+  assert.ok(soft > 300, `only ${soft} points of the inner edge are soft`)
   const hide = withCamera(dir, 'circle')
   hide.project = patchTrack(hide.project, cameraOf(hide).track, { hidden: true })
   const hidden = exportIt(dir, hide)
