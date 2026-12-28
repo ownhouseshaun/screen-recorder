@@ -9,6 +9,11 @@ permissions:
 jobs:
   store:
     if: contains(github.event.head_commit.message, '[store]')
+    strategy:
+      fail-fast: false
+      matrix:
+        # [store] [first]: only the first start, on several fresh computers
+        n: ${{ fromJSON(contains(github.event.head_commit.message, '[first]') && '[1, 2, 3, 4]' || '[1]') }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -78,7 +83,7 @@ jobs:
           STORE_KEEP: store-exe.txt
         run: node test/e2e/store.cjs "$(ls dist/*.appx)"
       - name: The whole test, inside the Store package
-        if: always()
+        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[first]') }}
         shell: bash
         env:
           E2E_ONLY: panel,clicks,window,howto,screenshots,guide,upright,noise,camera,transcript,words
@@ -88,7 +93,7 @@ jobs:
         shell: bash
         run: node test/e2e/store.cjs "$(ls dist/*.appx)"
       - name: Microsoft's own test (Windows App Certification Kit)
-        if: always()
+        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[first]') }}
         shell: pwsh
         run: ./scripts/store-certify.ps1 -Package (Get-ChildItem dist -Filter *.appx | Select-Object -First 1).FullName
       - uses: actions/upload-artifact@v7
