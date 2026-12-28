@@ -14,7 +14,7 @@ import { parseMediaInfo } from '../src/main/parse.ts'
 import { buildProjectArgs } from '../src/main/project-export.ts'
 import { newProject } from '../src/shared/project.ts'
 
-const ffmpeg: string = createRequire(import.meta.url)('ffmpeg-static')
+const ffmpeg: string = createRequire(import.meta.url)('../scripts/ffmpeg.cjs')
 const run = (args: string[]): void => void execFileSync(ffmpeg, args, { stdio: 'pipe' })
 
 function withSyntheticInput(args: string[], fps: number, seconds: number): string[] {

@@ -349,9 +349,8 @@ jobs:
           npx electron-builder --mac --arm64 "${mac_args[@]}"
 
           # The installer skips if a binary exists, so remove the Apple Silicon one first.
-          rm -f node_modules/ffmpeg-static/ffmpeg
-          npm_config_arch=x64 node node_modules/ffmpeg-static/install.js
-          file node_modules/ffmpeg-static/ffmpeg | tee /dev/stderr | grep -q x86_64
+          npm_config_arch=x64 node scripts/ffmpeg.cjs
+          file vendor/ffmpeg/ffmpeg | tee /dev/stderr | grep -q x86_64
           npx electron-builder --mac --x64 "${mac_args[@]}"
 
       - name: Publish the macOS build to the Latest build release

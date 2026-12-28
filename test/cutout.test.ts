@@ -4,13 +4,14 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import ffmpeg from 'ffmpeg-static'
+import { createRequire } from 'node:module'
 import { composeArgs } from '../src/main/compose.ts'
 import { AS_IT_IS, cleanBackground, EdgeFinder, firm, PICTURES, sharpMask, shrink, SIDE, sigmaOf, steady } from '../src/shared/cutout.ts'
 
+const ffmpeg = createRequire(import.meta.url)('../scripts/ffmpeg.cjs') as string
 const N = SIDE * SIDE
 const ff = (...args: string[]): Buffer => {
-  const r = spawnSync(ffmpeg as unknown as string, ['-v', 'error', '-y', ...args], { maxBuffer: 1e9 })
+  const r = spawnSync(ffmpeg, ['-v', 'error', '-y', ...args], { maxBuffer: 1e9 })
   assert.equal(r.status, 0, r.stderr.toString())
   return r.stdout
 }
@@ -69,10 +70,10 @@ test('the finished picture: the person as they were, another room, and nothing o
     ff('-f', 'lavfi', '-i', 'color=0xf0f0f0:s=900x300', '-frames:v', '1', wall)
     const made = (look: Parameters<typeof composeArgs>[0]['look'], picture: string | null): { at: (x: number, y: number) => number[]; frames: number; voice: boolean } => {
       const out = join(dir, `${look.kind}.mp4`)
-      const r = spawnSync(ffmpeg as unknown as string, composeArgs({ camera, mask, look, picture, width: 640, height: 360, fps: 30, duration: 1, out }))
+      const r = spawnSync(ffmpeg, composeArgs({ camera, mask, look, picture, width: 640, height: 360, fps: 30, duration: 1, out }))
       assert.equal(r.status, 0, r.stderr.toString())
       const px = ff('-ss', '0.5', '-i', out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-')
-      const about = spawnSync(ffmpeg as unknown as string, ['-hide_banner', '-i', out, '-map', '0:v', '-c', 'copy', '-f', 'null', '-']).stderr.toString()
+      const about = spawnSync(ffmpeg, ['-hide_banner', '-i', out, '-map', '0:v', '-c', 'copy', '-f', 'null', '-']).stderr.toString()
       return { at: (x, y) => [...px.subarray((y * 640 + x) * 3, (y * 640 + x) * 3 + 3)], frames: Number([...about.matchAll(/frame=\s*(\d+)/g)].pop()?.[1]), voice: /Audio: aac/.test(about) }
     }
     const near = (a: number[], b: number[], by = 14): boolean => a.every((v, i) => Math.abs(v - b[i]) <= by)
@@ -111,7 +112,7 @@ test('every picture of the finished video is that very picture of the camera, wi
       writeFileSync(raw, frames(255, 0))
       ff('-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${W}x${H}`, '-r', String(fps), '-i', raw, '-c:v', 'libx264', '-crf', '10', '-pix_fmt', 'gray', '-color_range', 'pc', '-f', 'matroska', mask)
       for (const kind of ['picture', 'blur'] as const) {
-        const r = spawnSync(ffmpeg as unknown as string, composeArgs({ camera: cam, mask, look: { kind, amount: 30, picture: 'paper' }, picture: kind === 'picture' ? wall : null, width: W, height: H, fps, duration: COUNT / fps, out }))
+        const r = spawnSync(ffmpeg, composeArgs({ camera: cam, mask, look: { kind, amount: 30, picture: 'paper' }, picture: kind === 'picture' ? wall : null, width: W, height: H, fps, duration: COUNT / fps, out }))
         assert.equal(r.status, 0, r.stderr.toString())
         const px = ff('-i', out, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'gray', '-')
         // (the length is rounded: the last one can stay for one more)

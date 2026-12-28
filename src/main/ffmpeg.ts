@@ -13,7 +13,7 @@ let found = ''
 export function ffmpegPath(): string {
   if (found) return found
   const name = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
-  const p = app.isPackaged ? join(process.resourcesPath, 'ffmpeg', name) : join(app.getAppPath(), 'node_modules', 'ffmpeg-static', name)
+  const p = app.isPackaged ? join(process.resourcesPath, 'ffmpeg', name) : join(app.getAppPath(), 'vendor', 'ffmpeg', name)
   if (!existsSync(p)) throw new Error('FFmpeg binary not found for this platform.')
   return (found = p)
 }

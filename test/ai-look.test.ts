@@ -12,7 +12,7 @@ import { chooseLooks, compareSamples, edgeOf, edgesOf, hiddenAt, LOOK_H, LOOK_W,
 import { lookCaption, needsEyes, videoSystem } from '../src/shared/ai-prompt.ts'
 import { newProject, pixelGrid, removeSpan, totalDuration, type Overlay, type Project, type ZoomOverlay } from '../src/shared/project.ts'
 
-const ffmpeg = createRequire(import.meta.url)('ffmpeg-static') as string
+const ffmpeg = createRequire(import.meta.url)('../scripts/ffmpeg.cjs') as string
 const project = (duration = 20): Project => newProject({ duration, width: 1920, height: 1080, hasAudio: true })
 const near = (a: number, b: number, tol = 1e-3): void => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`)
 /** Looks every half second, with a change at the given times. */

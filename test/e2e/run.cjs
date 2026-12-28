@@ -32,7 +32,7 @@ const { soakSuite } = require('./soak-suite.cjs')
 const { clicksSuite } = require('./clicks-suite.cjs')
 
 const ROOT = path.resolve(__dirname, '../..')
-const FFMPEG = require('ffmpeg-static')
+const FFMPEG = require('../../scripts/ffmpeg.cjs')
 const RESULTS = path.join(ROOT, 'test-results', 'e2e')
 fs.rmSync(RESULTS, { recursive: true, force: true })
 fs.mkdirSync(RESULTS, { recursive: true })

@@ -37,7 +37,7 @@ export async function findChanges(ffmpeg: string, path: string, crop: Pixels | n
       ...(crop ? [`crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`] : []),
       `scale=${LOOK_W}:${LOOK_H}:flags=area`, 'format=gray', 'showinfo'
     ].join(',')
-    const r = await run(ffmpeg, ['-hide_banner', '-nostats', ...(keyFrames ? ['-skip_frame', 'nokey'] : []), '-i', path, '-map', '0:v:0', '-an', '-vf', vf, '-vsync', '0', '-f', 'rawvideo', '-'], 240_000, signal)
+    const r = await run(ffmpeg, ['-hide_banner', '-nostats', ...(keyFrames ? ['-skip_frame', 'nokey'] : []), '-i', path, '-map', '0:v:0', '-an', '-vf', vf, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], 240_000, signal)
     if (!r.ok) return null
     const found = compareSamples(r.out, showTimes(r.err))
     return found.length ? found : null
@@ -54,7 +54,7 @@ export async function findChanges(ffmpeg: string, path: string, crop: Pixels | n
 export async function findEdge(ffmpeg: string, path: string, crop: Pixels | null, from: number, to: number, signal: AbortSignal): Promise<{ first: number; last: number } | null> {
   if (!(to > from) || to - from > 12) return null
   const vf = [...(crop ? [`crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`] : []), `scale=${LOOK_W}:${LOOK_H}:flags=area`, 'format=gray', 'showinfo'].join(',')
-  const r = await run(ffmpeg, ['-hide_banner', '-nostats', '-ss', Math.max(0, from).toFixed(3), '-t', (to - from + 0.05).toFixed(3), '-i', path, '-map', '0:v:0', '-an', '-vf', vf, '-vsync', '0', '-f', 'rawvideo', '-'], 30_000, signal)
+  const r = await run(ffmpeg, ['-hide_banner', '-nostats', '-ss', Math.max(0, from).toFixed(3), '-t', (to - from + 0.05).toFixed(3), '-i', path, '-map', '0:v:0', '-an', '-vf', vf, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], 30_000, signal)
   if (!r.ok) return null
   return edgeOf(r.out, showTimes(r.err).map((t) => from + t))
 }

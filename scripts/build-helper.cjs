@@ -15,7 +15,7 @@ module.exports = function buildHelper(out = OUT) {
   // the app's own icon, because this program stands in for the app during an update
   const icon = path.join(path.dirname(out), 'icon.ico')
   const sizes = [16, 32, 48, 256]
-  const made = spawnSync(require('ffmpeg-static'), ['-v', 'error', '-y', '-i', path.join(ROOT, 'resources', 'icon.png'),
+  const made = spawnSync(require('./ffmpeg.cjs'), ['-v', 'error', '-y', '-i', path.join(ROOT, 'resources', 'icon.png'),
     '-filter_complex', `split=${sizes.length}${sizes.map((n) => `[a${n}]`).join('')};${sizes.map((n) => `[a${n}]scale=${n}:${n}:flags=lanczos,format=${n === 256 ? 'rgba' : 'bgra'}[b${n}]`).join(';')}`,
     ...sizes.flatMap((n, i) => ['-map', `[b${n}]`, `-c:v:${i}`, n === 256 ? 'png' : 'bmp']), icon], { windowsHide: true, encoding: 'utf8' })
   if (made.status !== 0) throw new Error(`The icon could not be made: ${made.stderr}`)

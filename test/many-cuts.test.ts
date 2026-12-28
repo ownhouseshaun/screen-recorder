@@ -9,7 +9,7 @@ import { buildProjectArgs, keptSteps, shortCommand, type ProjectExportInput } fr
 import { addSound, clipEnd, newProject, removeSpan, soundAt, splitAt, splitSound, totalDuration, type Project } from '../src/shared/project.ts'
 import { goesOn, inRuns } from '../src/shared/runs.ts'
 
-const FFMPEG = createRequire(import.meta.url)('ffmpeg-static') as string
+const FFMPEG = createRequire(import.meta.url)('../scripts/ffmpeg.cjs') as string
 const [W, H, FPS, LEN] = [160, 90, 30, 40]
 
 const base = (): Project => newProject({ duration: LEN, width: W, height: H, hasAudio: true })

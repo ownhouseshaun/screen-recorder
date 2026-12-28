@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { buildRecordArgs, type RecordArgsInput } from '../../src/main/args.ts'
 import { ClockLines } from '../../src/main/click-times.ts'
 
-const FFMPEG = createRequire(import.meta.url)('ffmpeg-static') as string
+const FFMPEG = createRequire(import.meta.url)('../../scripts/ffmpeg.cjs') as string
 const dir = mkdtempSync(join(tmpdir(), 'sync-'))
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const LIMIT = 200 // ms

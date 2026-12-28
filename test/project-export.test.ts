@@ -13,7 +13,7 @@ import { BACKDROP_PICTURE, backdropLayout } from '../src/shared/backdrop.ts'
 import { keyOverlays } from '../src/shared/key-labels.ts'
 import type { VideoFormat } from '../src/shared/types.ts'
 
-const ffmpeg: string = createRequire(import.meta.url)('ffmpeg-static')
+const ffmpeg: string = createRequire(import.meta.url)('../scripts/ffmpeg.cjs')
 const W = 640
 const H = 360
 const run = (args: string[]): void => void execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: 'pipe' })

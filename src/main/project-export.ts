@@ -57,7 +57,7 @@ export interface ProjectExportInput {
 export function shortCommand(args: string[], write: (text: string) => string): string[] {
   const i = args.indexOf('-filter_complex')
   if (i < 0 || args[i + 1].length < 8000) return args
-  return [...args.slice(0, i), '-filter_complex_script', write(args[i + 1]), ...args.slice(i + 2)]
+  return [...args.slice(0, i), '-/filter_complex', write(args[i + 1]), ...args.slice(i + 2)]
 }
 
 export interface ProjectExport {

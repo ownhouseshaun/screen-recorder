@@ -25,14 +25,12 @@ extraResources:
       - '**/*'
       - '!.gitkeep'
   # FFmpeg is a program of its own too, with its licence (GPL 3) next to it
-  - from: node_modules/ffmpeg-static
+  - from: vendor/ffmpeg
     to: ffmpeg
     filter:
       - ffmpeg
       - ffmpeg.exe
-      # (ffmpeg.exe.LICENSE on Windows)
-      - '*.LICENSE'
-      - '*.README'
+      - '*.txt'
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
 

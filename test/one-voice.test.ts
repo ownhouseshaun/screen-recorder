@@ -9,7 +9,7 @@ import { hearSounds, speechChance } from '../src/shared/sounds/hear.ts'
 import { findPerson, gainsFor, howMuch, keepPerson, together, ToneMixer, turns } from '../src/shared/sounds/keep.ts'
 import { likeness, look, MIDDLE, TONES, Voices } from '../src/shared/sounds/voices.ts'
 
-const ffmpeg = createRequire(import.meta.url)('ffmpeg-static') as string
+const ffmpeg = createRequire(import.meta.url)('../scripts/ffmpeg.cjs') as string
 const here = (f: string): string => fileURLToPath(new URL(f, import.meta.url))
 /** A sound file as 16 000 samples a second. */
 const sound = (f: string, filter = 'anull'): Int16Array => {

@@ -28,7 +28,7 @@ const EXE = path.join(DIR, 'Screen Snap.exe')
 const SHORTCUT = path.join(process.env.USERPROFILE, 'Desktop', 'Screen Snap.lnk')
 const DATA = path.join(process.env.APPDATA, 'Screen Snap')
 const PENDING = path.join(DATA, 'pending')
-const FFMPEG = require('ffmpeg-static')
+const FFMPEG = require('../../scripts/ffmpeg.cjs')
 
 const results = []
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

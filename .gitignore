@@ -4,6 +4,9 @@ dist/
 build/
 resources/mac/mac-helper
 resources/win/
+
+# FFmpeg is fetched after "npm install" (scripts/ffmpeg.cjs)
+vendor/
 *.log
 test-results/
 

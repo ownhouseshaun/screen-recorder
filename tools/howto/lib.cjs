@@ -7,7 +7,7 @@ const path = require('node:path')
 const http = require('node:http')
 const { spawnSync } = require('node:child_process')
 const ROOT = path.resolve(__dirname, '../..')
-const FFMPEG = require('ffmpeg-static')
+const FFMPEG = require('../../scripts/ffmpeg.cjs')
 const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'tools/howto/out'))
 fs.mkdirSync(OUT, { recursive: true })
 const W = 1360, H = 920, BAR = 44

@@ -61,7 +61,7 @@ async function main() {
 
     // ---- a video that is really a list of other files ----
     const secret = path.join(dir, 'secret.mp4')
-    const ffmpeg = target ? path.join(path.dirname(target), 'resources', 'ffmpeg', isWin ? 'ffmpeg.exe' : 'ffmpeg') : require('ffmpeg-static')
+    const ffmpeg = target ? path.join(path.dirname(target), 'resources', 'ffmpeg', isWin ? 'ffmpeg.exe' : 'ffmpeg') : require('../../scripts/ffmpeg.cjs')
     spawnSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=d=1:s=320x240:r=10', '-pix_fmt', 'yuv420p', secret], { windowsHide: true })
     const lists = { 'holiday.mp4': `#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:1.0,\nfile:${secret.replace(/\\/g, '/')}\n#EXT-X-ENDLIST\n`, 'party.mp4': 'ffconcat version 1.0\nfile secret.mp4\n' }
     for (const [n, t] of Object.entries(lists)) fs.writeFileSync(path.join(dir, n), t)
