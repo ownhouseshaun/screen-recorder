@@ -4,7 +4,7 @@ Screen Snap includes, or downloads, the following. Each is used under its own li
 
 | Component | What it is used for | Licence |
 | --- | --- | --- |
-| [FFmpeg](https://ffmpeg.org) 6.0, a program of its own next to the app (in the folder `ffmpeg`) | recording, editing and saving video and sound | GPL 3 (full text in `ffmpeg.LICENSE` next to it). It is used unchanged. Its source code: [ffmpeg.org/releases/ffmpeg-6.0.tar.xz](https://ffmpeg.org/releases/ffmpeg-6.0.tar.xz), and that of the libraries built into it: `ffmpeg.README` next to it lists them, and who made this build |
+| [FFmpeg](https://ffmpeg.org) 6.0, a program of its own next to the app (in the folder `ffmpeg`) | recording, editing and saving video and sound | GPL 3 (full text in the same folder). It is used unchanged. Its source code: [ffmpeg.org/releases/ffmpeg-6.0.tar.xz](https://ffmpeg.org/releases/ffmpeg-6.0.tar.xz), and that of the libraries built into it: the README in the same folder lists them, and who made this build |
 | [Electron](https://www.electronjs.org) | the app shell | MIT |
 | [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript) (`@anthropic-ai/sdk` 1.25.0) | talking to Anthropic when the optional Ask AI helper is set to use it | Apache-2.0 (full text in the package's `LICENSE` file, included in the app) |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | the speech-recognition program of the Transcript tool (built from release v1.9.6 by this project's build) | MIT, Copyright (c) 2023-2026 The ggml authors |

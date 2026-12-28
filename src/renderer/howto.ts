@@ -6,7 +6,7 @@ import { hearPart } from './howto-ui/sound.ts'
 import { drawText } from './howto-ui/text.ts'
 import privacy from '../../store/privacy-policy.md?raw'
 import licences from '../../THIRD_PARTY_NOTICES.md?raw'
-import gpl from '../../node_modules/ffmpeg-static/ffmpeg.LICENSE?raw'
+import gpl from '../../resources/licences/GPL-3.txt?raw'
 
 const api = window.howto
 const files = import.meta.glob<string>('./howto/*.{webp,mp3}', { eager: true, query: '?url', import: 'default' })

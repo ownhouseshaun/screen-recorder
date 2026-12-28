@@ -1,4 +1,3 @@
-import { openPath, showInFolder } from './store-files.ts'
 import './hide-consoles.ts' // first: nothing this app starts may ever show a terminal
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -12,6 +11,7 @@ import { registerSharing, Sharing } from './share/index.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
 import { HowTo } from './howto.ts'
+import { openPath, showInFolder } from './store-files.ts'
 import { EditorController } from './editor.ts'
 import { videoClicks, videoKeys } from './click-times.ts'
 import { ClickWatcher } from './clicks.ts'
