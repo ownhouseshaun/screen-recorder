@@ -3,6 +3,16 @@ import type { EditorApi } from '../shared/api.ts'
 import type { ShowMe } from '../shared/howto.ts'
 
 const editor: EditorApi = {
+  ownPictures: (also) => ipcRenderer.invoke('backgrounds:list', also),
+  addPicture: (jpeg) => ipcRenderer.invoke('backgrounds:add', jpeg),
+  removePicture: (id) => ipcRenderer.invoke('backgrounds:remove', id),
+  setBackground: (look) => ipcRenderer.invoke('editor:background', look),
+  onMakeMasks: (cb) => void ipcRenderer.on('editor:make-masks', (_e, job) => cb(job)),
+  onHurry: (cb) => void ipcRenderer.on('editor:masks-hurry', () => cb()),
+  masksNext: (count) => ipcRenderer.invoke('editor:masks-next', count),
+  masksPut: (masks) => ipcRenderer.invoke('editor:masks-put', masks),
+  masksEnd: (ok) => ipcRenderer.invoke('editor:masks-end', ok),
+  onStage: (cb) => void ipcRenderer.on('editor:stage', (_e, text) => cb(text)),
   openHowTo: (page) => ipcRenderer.invoke('howto:open', page),
   onShowMe: (cb) => void ipcRenderer.on('show-me', (_e, to: ShowMe) => cb(to)),
   load: () => ipcRenderer.invoke('editor:load'),

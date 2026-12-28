@@ -8,7 +8,7 @@ Screen Snap records your screen, and if you switch them on your computer's sound
 
 - **Screen:** only the screen, window or area you choose, and only while you are recording or taking a screenshot.
 - **Microphone:** only if you switch it on, and only while recording or when you press *Test*.
-- **Camera:** only if you switch it on: to show you yourself, and to record your face while you are recording.
+- **Camera:** only if you switch it on: to show you yourself, and to record your face while you are recording. If you want another background, the app finds you in the picture on your own computer; nothing is sent anywhere, and nobody is recognised. The camera itself is kept with the recording as it is, so that you can change your mind. A picture of your own for the background is kept in the app's folder until you take it off the list.
 - **Computer sound:** only if you switch it on, and only while recording or testing.
 - **Mouse clicks (Windows):** where and when you click while a recording is running, so the video can show a ring or zoom in there and a written guide can have a step for it. Each use can be turned off; with all of them off, the app doesn't look at the mouse.
 - **The Z key after a click (Windows):** clicking and then pressing Z while a recording is running means "zoom in here". For two seconds after a click the app waits for that key, and notices when another key is pressed first (not which one), so that it stays out of the way when you are typing. Nothing you type is stored. You can turn this off.

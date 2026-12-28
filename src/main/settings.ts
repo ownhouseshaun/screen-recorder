@@ -1,3 +1,4 @@
+import { AS_IT_IS, cleanBackground } from '../shared/cutout.ts'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
@@ -56,6 +57,7 @@ function defaults(): Settings {
     hotkeyPause: process.platform === 'darwin' ? DEFAULT_PAUSE_HOTKEY.mac : DEFAULT_PAUSE_HOTKEY.win,
     camera: false,
     cameraDevice: 'default',
+    cameraBackground: { ...AS_IT_IS },
     autoUpdate: true,
     keepProjects: true,
     aiEnabled: false,
@@ -92,6 +94,7 @@ function sanitize(s: Settings): Settings {
     mode: s.mode === 'fullscreen' || s.mode === 'region' || (s.mode === 'window' && process.platform !== 'darwin') ? s.mode : d.mode,
     camera: typeof s.camera === 'boolean' ? s.camera : d.camera,
     cameraDevice: typeof s.cameraDevice === 'string' && s.cameraDevice ? s.cameraDevice : d.cameraDevice,
+    cameraBackground: cleanBackground(s.cameraBackground),
     autoUpdate: typeof s.autoUpdate === 'boolean' ? s.autoUpdate : d.autoUpdate,
     keepProjects: typeof s.keepProjects === 'boolean' ? s.keepProjects : d.keepProjects,
     aiEnabled: s.aiEnabled === true,

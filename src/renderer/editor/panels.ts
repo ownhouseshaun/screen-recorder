@@ -1,3 +1,5 @@
+import { BackgroundChoice } from '../cutout/choice.ts'
+import type { CameraBackground } from '../../shared/cutout.ts'
 import { cleanLook, clipLength, DISSOLVE, MAX_FREEZE, MIN_FREEZE, isFloating, isFullBox, isNeutralLook, LOOK_PRESETS, LOOK_RANGE, lookPresetId, MAX_SPEED, MIN_SPEED, moveClip, RECORDING_PC, voiceMedia, windowCorner, type CleanSound, type Fade, type Clip, type ClipShape, type Corner, type Look, type Overlay, type Sound, type TextOverlay, type TitleCard } from '../../shared/project.ts'
 import { BACKDROPS, PAD_RANGE, RADIUS_RANGE } from '../../shared/backdrop.ts'
 import { hasKeys } from '../../shared/key-labels.ts'
@@ -234,6 +236,7 @@ export class Panels {
               ? tip('It was recorded with the screen and has a row of its own in the timeline (Face cam). Click it on the video or in the timeline to move, trim, split, speed up, fade or delete it on its own.')
               : button('Put my face camera back', () => a.addCamera(), 'ghost wide', { id: 'show-camera' })
           )
+          if (onTimeline) kids.push(this.backgroundSection('media'))
         }
         if (added.length) {
           kids.push(
@@ -344,6 +347,34 @@ export class Panels {
   }
 
   /** In the settings of a piece (or sound) that has speech: a way into the Transcript tool for it (folded away to start with). */
+  /** What is behind the person: next to the camera's other settings, and under Media. */
+  private readonly backgrounds = {
+    props: new BackgroundChoice(window.editor, (v, url, done) => this.actions.chooseBackground(v, url, done), { none: '' }),
+    media: new BackgroundChoice(window.editor, (v, url, done) => this.actions.chooseBackground(v, url, done), { none: '' })
+  }
+  private readonly maskNotes = [h('p', { class: 'tip', id: 'bg-ready' }), h('p', { class: 'tip' })]
+
+  private backgroundSection(where: 'props' | 'media'): HTMLElement {
+    const el = h('div', { class: 'psec', id: `background-${where}` }, h('h3', { text: 'Background behind you' }), this.backgrounds[where].el, this.maskNotes[where === 'props' ? 0 : 1])
+    return el
+  }
+
+  /** Shows what is chosen now; gives where its picture is loaded from. */
+  async showBackground(v: CameraBackground): Promise<string> {
+    const [url] = await Promise.all([this.backgrounds.props.set(v), this.backgrounds.media.set(v)])
+    return url
+  }
+
+  noBackground(): void {
+    this.backgrounds.props.cannot()
+    this.backgrounds.media.cannot()
+  }
+
+  /** It is being worked out for the finished video, quietly (0–1). */
+  masksReady(part: number): void {
+    for (const n of this.maskNotes) n.textContent = part < 1 ? `Getting it ready for the finished video: ${Math.round(part * 100)} %. You can go on with your work.` : ''
+  }
+
   private transcribeSection(media: string): HTMLElement {
     const a = this.actions
     const done = !!this.store.project.transcripts?.[media]
@@ -705,6 +736,7 @@ export class Panels {
       h('h2', { class: 'props-title', text: c.card ? 'Title card' : c.frozen ? 'Freeze frame' : c.kind === 'image' ? 'Picture' : c.kind === 'recording' ? 'Screen recording' : c.media === 'camera' ? 'Face camera' : 'Video' }),
       h('p', { class: 'muted file-name', text: `${c.name}${track ? ` · ${track.name}` : ''}` })
     ]
+    if (c.media === 'camera') out.push(this.backgroundSection('props'))
     if (c.card) out.push(...this.cardProps(c, c.card))
     if (c.kind === 'image') {
       out.push(section(c.frozen ? 'Hold for' : 'Shown for', number(clipLength(c), 0.5, c.frozen ? 30 : 600, 0.5, (v) => patch({ out: s.snap(v * c.speed) }), 'prop-length')))

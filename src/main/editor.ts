@@ -8,13 +8,17 @@ import { chooseEncoder, ffmpegPath, needsBasicTuning, runFfmpeg, runFfmpegBinary
 import { mediaUrl, addedMediaUrl } from './media-protocol.ts'
 import { showInFolder } from './store-files.ts'
 import { FROM_ELSEWHERE, isMediaFile, ProgressParser, parseMediaInfo } from './parse.ts'
-import { cameraFileFor, cameraInfoFor, clicksFileFor, isKept, keysFileFor, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, resolvePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
+import { cameraFileFor, cameraInfoFor, cameraMaskFor, clicksFileFor, isKept, keysFileFor, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, resolvePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
 import { buildProjectArgs, shortCommand, cropPixels, type ExportMedia, type ExportPicture } from './project-export.ts'
 import { findChanges, findEdge, takePicture } from './look.ts'
 import { silenced } from '../shared/words.ts'
 import { cleanFileIn, cleanFileThere, loudnessOf, SoundCleaner } from './clean-sound.ts'
 import { Transcriber } from './transcribe.ts'
 import { probeMedia } from './verify.ts'
+import { AS_IT_IS, cleanBackground, OWN_PICTURE, type CameraBackground } from '../shared/cutout.ts'
+import { keepPictureWith, ownPicturePath } from './backgrounds.ts'
+import { composeArgs } from './compose.ts'
+import { MaskMaker } from './cutout.ts'
 import { cleanId, formerCleanId, isPlain, totalDuration, type CleanSound, type Click, type Project } from '../shared/project.ts'
 import { cleanClicks } from '../shared/auto-zoom.ts'
 import { MOST_STEPS } from '../shared/guide.ts'
@@ -23,6 +27,7 @@ import { guideDocx, guideHtml } from './guide-doc.ts'
 import { cleanPath, type Glide } from '../shared/upright.ts'
 import { cleanKeys, type KeyPress } from '../shared/key-labels.ts'
 import type { AssetSave, GuideSave, EditorLoad, LookSpec } from '../shared/api.ts'
+import type { EditorSource } from '../shared/types.ts'
 import type { Segment } from '../shared/transcript.ts'
 import { videoFormat } from '../shared/formats.ts'
 import type { Brand, BrandFont, DrawnPicture, EncoderInfo, MediaInfo, PreviewRequest, RecordingMeta, Rect, SaveRequest, Settings, VideoFormat } from '../shared/types.ts'
@@ -56,6 +61,8 @@ interface Deps {
   onProjectsChanged: () => void
 }
 
+const NO_BACKGROUND = 'The background behind you could not be made. Try it again, or choose “As it is” for the camera.'
+
 export class EditorController {
   private win: BrowserWindow | null = null
   private file: string | null = null
@@ -78,6 +85,10 @@ export class EditorController {
   private readonly strips = new Map<string, string>()
   private readonly waves = new Map<string, number[]>()
   private readonly transcriber = new Transcriber()
+  /** What is behind the person now, as the window says. */
+  private background: CameraBackground = AS_IT_IS
+  private readonly masks = new MaskMaker()
+  private masking: { of: string; done: Promise<boolean>; settle: (ok: boolean) => void } | null = null
 
   /** Runs FFmpeg and returns what it printed, in a way that can be stopped (see `stopPreviewJobs`). */
   private preview(args: string[], timeoutMs: number): Promise<{ ok: boolean; stdout: Buffer }> {
@@ -138,7 +149,7 @@ export class EditorController {
     ipcMain.handle('editor:save-project', (e, req: { project: Project; fileName: string; of?: string }) => (this.owns(e.sender) ? this.saveProject(req) : false))
     // looking at the video for the AI helper: everything here stays on this computer; only pressing Ask sends pictures
     ipcMain.handle('editor:look-changes', async (e, spec: { media: string; crop: Rect | null }) => {
-      const src = this.owns(e.sender) && typeof spec?.media === 'string' ? this.pathOf(spec.media) : null
+      const src = this.owns(e.sender) && typeof spec?.media === 'string' ? await this.seenPathOf(spec.media) : null
       if (!src || !existsSync(src)) return null
       this.looking ??= new AbortController()
       const { signal } = this.looking
@@ -147,7 +158,7 @@ export class EditorController {
       return findChanges(ffmpegPath(), src, spec.media === 'recording' ? cropPixels(spec.crop, meta.width, meta.height) : null, meta.duration, signal)
     })
     ipcMain.handle('editor:look-edge', async (e, spec: { media: string; crop: Rect | null; from: number; to: number }) => {
-      const src = this.owns(e.sender) && typeof spec?.media === 'string' ? this.pathOf(spec.media) : null
+      const src = this.owns(e.sender) && typeof spec?.media === 'string' ? await this.seenPathOf(spec.media) : null
       if (!src || !existsSync(src) || !Number.isFinite(spec.from) || !Number.isFinite(spec.to)) return null
       this.looking ??= new AbortController()
       const { signal } = this.looking
@@ -155,7 +166,7 @@ export class EditorController {
       return findEdge(ffmpegPath(), src, meta ? cropPixels(spec.crop, meta.width, meta.height) : null, spec.from, spec.to, signal)
     })
     ipcMain.handle('editor:look-picture', async (e, spec: LookSpec) => {
-      const src = this.owns(e.sender) && typeof spec?.media === 'string' ? this.pathOf(spec.media) : null
+      const src = this.owns(e.sender) && typeof spec?.media === 'string' ? await this.seenPathOf(spec.media) : null
       const side = (n: number): boolean => Number.isInteger(n) && n > 0 && n <= 4000
       if (!src || !existsSync(src) || !Number.isFinite(spec.time) || !side(spec.width) || !side(spec.height) || !Array.isArray(spec.hide)) return null
       this.looking ??= new AbortController()
@@ -170,6 +181,24 @@ export class EditorController {
     })
     ipcMain.handle('editor:save-guide', (e, req: GuideSave) => (this.owns(e.sender) ? this.saveGuide(req) : {}))
     ipcMain.handle('editor:grab-frame', (e, spec: { media: string; time: number; crop: Rect | null }) => (this.owns(e.sender) ? this.grabFrame(spec) : { error: 'Not available.' }))
+    // the camera with another background: the window finds the person in the pictures it is given (see cutout.ts)
+    ipcMain.handle('editor:background', (e, look: unknown) => {
+      if (!this.owns(e.sender) || !this.file) return
+      this.background = cleanBackground(look)
+      if (this.background.kind === 'none') return
+      if (OWN_PICTURE.test(this.background.picture)) keepPictureWith(this.background.picture, mediaDirFor(this.file))
+      void this.ensureMasks(false)
+    })
+    ipcMain.handle('editor:masks-next', (e, n: number) => (this.owns(e.sender) ? this.masks.next(n) : new Uint8Array()))
+    ipcMain.handle('editor:masks-put', (e, m: unknown) => (this.owns(e.sender) && m instanceof Uint8Array ? this.masks.put(m) : undefined))
+    ipcMain.handle('editor:masks-end', async (e, ok: boolean) => {
+      if (!this.owns(e.sender)) return
+      const job = this.masking
+      const good = ok && (await this.masks.end())
+      if (!good) this.masks.stop()
+      if (this.masking === job) this.masking = null
+      job?.settle(good)
+    })
     ipcMain.handle('editor:waveform', (e, id: string, buckets: number) => (this.owns(e.sender) ? this.waveform(id, buckets) : []))
     ipcMain.handle('editor:strip', (e, id: string, count: number) => (this.owns(e.sender) ? this.strip(id, count) : ''))
     ipcMain.handle('editor:save-brand', (e, brand: Brand) => (this.owns(e.sender) ? this.deps.saveBrand(brand) : brand))
@@ -190,6 +219,12 @@ export class EditorController {
       if (!this.owns(e.sender)) return
       this.cancelled = true
       this.exportProc?.kill()
+      // (waiting for the masks: they stop too, and are made another time)
+      if (this.masking) {
+        this.masks.stop()
+        this.masking.settle(false)
+        this.masking = null
+      }
     })
     ipcMain.handle('editor:discard', (e) => (this.owns(e.sender) ? this.discard() : false))
     ipcMain.handle('editor:preview-final', (e, req: PreviewRequest) => (this.owns(e.sender) ? this.previewFinal(req) : { ok: false }))
@@ -202,6 +237,11 @@ export class EditorController {
   /** A video may only be shared by this window, and only when it was saved from here. */
   maySend(page: Electron.WebContents, path: string): boolean {
     return this.owns(page) && this.savedPaths.has(path) && existsSync(path)
+  }
+
+  /** Where the files of the project in this window are, if it is the editor. */
+  folderOf(page: Electron.WebContents): string | null {
+    return this.owns(page) && this.file ? mediaDirFor(this.file) : null
   }
 
   private owns(sender: Electron.WebContents): boolean {
@@ -245,6 +285,7 @@ export class EditorController {
   }
 
   open(file: string): void {
+    this.dropCutout()
     this.file = file
     this.savedOnce = false
     this.savedPaths.clear()
@@ -313,6 +354,7 @@ export class EditorController {
     })
     this.win.on('closed', () => {
       this.win = null
+      this.dropCutout()
       // Closing the window after saving counts as finishing: the recording has been turned into a video, so it goes
       // (unless the person keeps recordings as projects, which can be opened and changed again later).
       if (this.savedOnce && this.file) {
@@ -339,8 +381,18 @@ export class EditorController {
     this.deps.load(this.win)
   }
 
+  /** Lets go of everything that was made for the camera of a recording. */
+  private dropCutout(): void {
+    this.masks.stop()
+    this.masking?.settle(false)
+    this.masking = null
+    this.background = AS_IT_IS
+    rmSync(this.cutoutDir(), { recursive: true, force: true })
+  }
+
   close(): void {
     this.file = null
+    this.dropCutout()
     rmSync(this.previewDir(), { recursive: true, force: true })
     for (const p of this.previewJobs) p.kill()
     if (this.win && !this.win.isDestroyed()) this.win.destroy()
@@ -446,16 +498,16 @@ export class EditorController {
   }
 
   /** The face camera recorded with this recording, made available to the editor like any added file. */
-  private loadCamera(file: string): { info: MediaInfo; offset: number } | null {
+  private loadCamera(file: string): EditorSource['camera'] {
     const video = cameraFileFor(file)
     const note = cameraInfoFor(file)
     if (!existsSync(video) || !existsSync(note)) return null
     try {
-      const j = JSON.parse(readFileSync(note, 'utf8')) as { offset: number; width: number; height: number; duration: number; hasAudio?: boolean }
+      const j = JSON.parse(readFileSync(note, 'utf8')) as { offset: number; width: number; height: number; duration: number; hasAudio?: boolean; background?: unknown }
       if (!(j.duration > 0) || !Number.isFinite(j.offset)) return null
       const info: MediaInfo = { id: 'camera', name: 'Face camera', kind: 'video', duration: j.duration, width: j.width, height: j.height, hasAudio: !!j.hasAudio, url: addedMediaUrl('camera') }
       this.added.set('camera', { info, path: video })
-      return { info, offset: j.offset }
+      return { info, offset: j.offset, background: cleanBackground(j.background) }
     } catch {
       return null
     }
@@ -614,6 +666,20 @@ export class EditorController {
     for (const [id, a] of this.added) {
       if (a.info.kind === 'audio') media[id] = { path: a.path, kind: 'video', hasAudio: true, duration: a.info.duration, width: 0, height: 0 }
       else media[id] = { path: a.path, kind: a.info.kind, hasAudio: a.info.hasAudio, duration: a.info.duration, width: a.info.width, height: a.info.height }
+    }
+    // the camera with another background; when that can't be made there is no video, rather than one that shows the room
+    const look = cleanBackground(project.cameraBackground)
+    if (look.kind !== 'none' && media.camera && project.clips.some((c) => c.media === 'camera')) {
+      this.cancelled = false
+      this.stage('Finding you in the picture of the camera, for the background…')
+      const seen = await this.cameraWith(look, (args, seconds) => {
+        this.stage('Putting the background behind you…')
+        return this.run(args, seconds)
+      })
+      if (this.cancelled) throw new Error('cancelled')
+      if (!seen) throw new Error(NO_BACKGROUND)
+      media.camera = { ...media.camera, path: seen }
+      this.stage('')
     }
     // Re-encode at the top tier so edits don't visibly lose quality.
     const quality = meta.yuv444 && !convert ? 'studio' : 'maximum'
@@ -956,8 +1022,8 @@ export class EditorController {
    * picture. The recording's crop is applied so the still matches what the video shows.
    */
   private async grabFrame(spec: { media: string; time: number; crop: Rect | null }): Promise<MediaInfo | { error: string }> {
-    const src = this.pathOf(spec.media)
-    if (!this.file || !src || !existsSync(src) || !Number.isFinite(spec.time)) return { error: 'That picture is no longer available.' }
+    const src = await this.seenPathOf(spec.media)
+    if (!this.file || !src || !existsSync(src) || !Number.isFinite(spec.time)) return { error: spec.media === 'camera' && this.background.kind !== 'none' ? NO_BACKGROUND : 'That picture is no longer available.' }
     const meta = spec.media === 'recording' && spec.crop ? await probeMedia(src) : null
     const crop = meta ? cropPixels(spec.crop, meta.width, meta.height) : null
     const id = `m${++this.counter}`
@@ -1019,6 +1085,67 @@ export class EditorController {
       return { error: spec.what === 'audio' && /Stream map|does not contain any stream/i.test(r.stderr) ? 'That piece has no sound to save.' : 'Could not save that piece.' }
     }
     return { path: target }
+  }
+
+  /** The file with the pictures of a piece the way they are to be seen: a camera with another background never gives its own away. */
+  private async seenPathOf(id: string): Promise<string | null> {
+    return id === 'camera' && this.background.kind !== 'none' ? this.cameraWith(this.background) : this.pathOf(id)
+  }
+
+  private cutoutDir(): string {
+    return join(app.getPath('userData'), 'cutout')
+  }
+
+  /** Makes sure that there is a mask for every picture of the camera. `wanted`: somebody is waiting for it, so it goes as fast as it can and is seen in the bar. */
+  private ensureMasks(wanted: boolean): Promise<boolean> {
+    const file = this.file
+    if (!file || !this.win || this.win.isDestroyed()) return Promise.resolve(false)
+    if (existsSync(cameraMaskFor(file))) return Promise.resolve(true)
+    if (this.masking?.of !== file) {
+      this.masking?.settle(false)
+      let settle: (ok: boolean) => void = () => undefined
+      const done = new Promise<boolean>((resolve) => (settle = resolve))
+      const job = (this.masking = { of: file, done, settle })
+      void this.masks.begin(cameraFileFor(file), cameraMaskFor(file)).then((about) => {
+        if (this.masking !== job) return
+        if (about) this.win?.webContents.send('editor:make-masks', about)
+        else {
+          this.masking = null
+          settle(false)
+        }
+      })
+    }
+    if (wanted) this.win.webContents.send('editor:masks-hurry')
+    return this.masking!.done
+  }
+
+  /** The camera with that background, as a file. Null when it can't be made: then nothing may be shown or saved instead. */
+  private async cameraWith(look: CameraBackground, step?: (args: string[], seconds: number) => Promise<void>): Promise<string | null> {
+    const file = this.file
+    if (!file) return null
+    const camera = cameraFileFor(file)
+    const mine = look.kind === 'picture' && OWN_PICTURE.test(look.picture)
+    const from = look.kind !== 'picture' ? null : mine ? ownPicturePath(look.picture, mediaDirFor(file)) : join(__dirname, '../../resources/backgrounds', `${look.picture}.webp`)
+    if (look.kind === 'picture' && (!from || !existsSync(from))) return null
+    const out = join(this.cutoutDir(), `${basename(file, '.mp4')}-${look.kind === 'blur' ? `blur-${look.amount}` : look.picture.replace(/\W/g, '')}.mp4`)
+    if (existsSync(out)) return out
+    if (!(await this.ensureMasks(true)) || this.file !== file) return null
+    const meta = await probeMedia(camera)
+    if (!meta) return null
+    mkdirSync(this.cutoutDir(), { recursive: true })
+    // (FFmpeg can't look inside the app's own file)
+    let picture: string | null = null
+    if (from) writeFileSync((picture = join(this.cutoutDir(), `picture${extname(from)}`)), readFileSync(from))
+    const part = `${out}.part.mp4`
+    const args = composeArgs({ camera, mask: cameraMaskFor(file), look, picture, width: meta.width, height: meta.height, fps: meta.fps || 30, duration: meta.duration, out: part })
+    try {
+      if (step) await step(args, meta.duration)
+      else if (!(await runFfmpeg(args, 60 * 60 * 1000)).ok) return null
+      renameSync(part, out)
+      return out
+    } finally {
+      rmSync(part, { force: true })
+    }
   }
 
   private pathOf(id: string): string | null {
@@ -1093,6 +1220,11 @@ export class EditorController {
   }
 
   /** Runs FFmpeg with progress reporting to the review window; rejects on failure or cancel. */
+  /** What is being done now, for under the bar ('': the usual). */
+  private stage(text: string): void {
+    if (this.win && !this.win.isDestroyed()) this.win.webContents.send('editor:stage', text)
+  }
+
   private async run(args: string[], seconds: number): Promise<void> {
     const total = Math.max(0.1, seconds)
     const of = this.saving ?? this.file

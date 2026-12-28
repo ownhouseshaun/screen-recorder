@@ -1,3 +1,4 @@
+import type { CameraBackground } from '../shared/cutout.ts'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { runFfmpeg, runFfmpegBinary } from './ffmpeg.ts'
 import { probeMedia } from './verify.ts'
@@ -79,6 +80,7 @@ export async function alignCamera(opts: {
   return { file: opts.video, offset, width: meta.width, height: meta.height, duration: meta.duration, hasAudio: meta.hasAudio, method }
 }
 
-export function writeCameraInfo(path: string, r: CameraResult): void {
-  writeFileSync(path, JSON.stringify({ offset: r.offset, width: r.width, height: r.height, duration: r.duration, hasAudio: r.hasAudio, method: r.method }))
+/** `background`: what the person wanted behind them when they recorded this. */
+export function writeCameraInfo(path: string, r: CameraResult, background: CameraBackground): void {
+  writeFileSync(path, JSON.stringify({ background, offset: r.offset, width: r.width, height: r.height, duration: r.duration, hasAudio: r.hasAudio, method: r.method }))
 }

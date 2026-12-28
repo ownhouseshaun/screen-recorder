@@ -6,18 +6,47 @@
 /** The size of the copy the network looks at. */
 export const SIDE = 256
 
-/** What the camera's background becomes. */
+/** What comes behind the person instead of their room. The camera itself is always recorded as it is. */
 export interface CameraBackground {
-  kind: 'blur' | 'picture'
+  kind: 'none' | 'blur' | 'picture'
   /** Blur: how much, 1–100. */
-  amount?: number
-  /** Picture: one that comes with the app (its name), or 'own'. */
-  picture?: string
+  amount: number
+  /** Picture: one that comes with the app (see PICTURES), or one of their own ("own-….jpg"). */
+  picture: string
 }
 
-/** "Rather yes" becomes yes, and "rather no" no; only what is really on the edge stays in between. */
+/** The pictures that come with the app (resources/backgrounds). They were drawn for it. */
+export const PICTURES = [
+  { id: 'studio', name: 'Dark studio' }, { id: 'paper', name: 'Light grey' }, { id: 'window', name: 'Sunny wall' },
+  { id: 'evening', name: 'Evening lights' }, { id: 'garden', name: 'Garden' }, { id: 'waves', name: 'Red waves' }
+] as const
+export const OWN_PICTURE = /^own-[0-9a-f]{16}\.jpg$/
+export const AS_IT_IS: CameraBackground = { kind: 'none', amount: 55, picture: 'studio' }
+
+/** From a file or a page: whatever isn't right becomes what it is to begin with. */
+export function cleanBackground(raw: unknown): CameraBackground {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<CameraBackground>
+  return {
+    kind: r.kind === 'blur' || r.kind === 'picture' ? r.kind : 'none',
+    amount: typeof r.amount === 'number' && Number.isFinite(r.amount) ? Math.min(100, Math.max(1, Math.round(r.amount))) : AS_IT_IS.amount,
+    picture: typeof r.picture === 'string' && (PICTURES.some((p) => p.id === r.picture) || OWN_PICTURE.test(r.picture)) ? r.picture : AS_IT_IS.picture
+  }
+}
+
+/** How far the blur reaches, as a part of the width of the picture. (It is laid over the picture twice: with this, and with a bit over half of it.) */
+export const reachOf = (amount: number): number => 0.006 + (Math.min(100, Math.max(1, amount)) / 100) * 0.055
+export const SECOND = 0.55
+/** The same as FFmpeg counts it (sigma), as a part of the width: the two together. See the shader BLUR: exp(-3x²). */
+export const sigmaOf = (amount: number): number => (reachOf(amount) * Math.hypot(1, SECOND)) / Math.sqrt(6)
+/** The blurring is done on a copy this small: it is blurred anyway. */
+export const SMALL = { w: 320, h: 180 }
+
+/**
+ * "Rather yes" becomes yes, and "rather no" no; only what is really on the edge stays in between. (These numbers and the ones below were measured against a much bigger
+ * network, on made-up people in front of difficult backgrounds. A bit of the old room next to the hair is seen sooner than a bit of hair that is missing.)
+ */
 export const firm = (v: number): number => {
-  const x = Math.min(1, Math.max(0, (v - 0.25) / 0.5))
+  const x = Math.min(1, Math.max(0, (v - 0.38) / 0.47))
   return x * x * (3 - 2 * x)
 }
 
@@ -76,7 +105,7 @@ export class EdgeFinder {
   /** Four numbers for every point: a, b, c and d. */
   readonly mix: Float32Array
 
-  constructor(w = SIDE, h = SIDE, r = 5, eps = 0.0012) {
+  constructor(w = SIDE, h = SIDE, r = 4, eps = 0.0006) {
     this.w = w
     this.h = h
     this.r = r
@@ -141,8 +170,30 @@ export function sharpMask(mix: Float32Array, side: { w: number; h: number }, rgb
 }
 
 /** What is almost nobody is nobody, and almost somebody somebody: no veil of the old background, and no holes. (Also in the shader of the live picture.) */
-export const EDGE = { from: 0.12, to: 0.88 }
+export const EDGE = { from: 0.05, to: 0.95 }
 export const edge = (v: number): number => {
   const x = Math.min(1, Math.max(0, (v - EDGE.from) / (EDGE.to - EDGE.from)))
   return x * x * (3 - 2 * x)
+}
+
+/** Makes a picture smaller by taking the mean of what falls on each point. `rgb`: three bytes a point; gives red, green and blue apart, 0–1, after each other. */
+export function shrink(rgb: Uint8Array | Uint8ClampedArray, w: number, h: number, step: 3 | 4, out: Float32Array, side = SIDE): Float32Array {
+  const n = side * side
+  for (let y = 0; y < side; y++) {
+    const y0 = Math.floor((y * h) / side), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * h) / side))
+    for (let x = 0; x < side; x++) {
+      const x0 = Math.floor((x * w) / side), x1 = Math.max(x0 + 1, Math.floor(((x + 1) * w) / side))
+      let r = 0, g = 0, b = 0
+      for (let j = y0; j < y1; j++) for (let i = x0, p = (j * w + x0) * step; i < x1; i++, p += step) {
+        r += rgb[p]
+        g += rgb[p + 1]
+        b += rgb[p + 2]
+      }
+      const k = 1 / (255 * (y1 - y0) * (x1 - x0)), at = y * side + x
+      out[at] = r * k
+      out[n + at] = g * k
+      out[2 * n + at] = b * k
+    }
+  }
+  return out
 }

@@ -2,6 +2,7 @@ import type { Transcript } from './transcript.ts'
 import type { Rect } from './types.ts'
 import { squareSize } from './hide.ts'
 import type { Backdrop } from './backdrop.ts'
+import type { CameraBackground } from './cutout.ts'
 import type { Guide } from './guide.ts'
 
 /**
@@ -505,6 +506,8 @@ export interface Project {
   guide?: Guide
   /** A coloured background round the finished picture (see shared/backdrop.ts). */
   backdrop?: Backdrop
+  /** What is behind the person in the picture of the camera (see shared/cutout.ts). Not there: their own room. */
+  cameraBackground?: CameraBackground
 }
 
 export const FADE_SECONDS = 0.3

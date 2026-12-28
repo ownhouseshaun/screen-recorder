@@ -8,6 +8,7 @@ import {
 import { buildConcatArgs, buildRemuxArgs, buildTryArgs, concatList, effectiveEncoder, type AudioInput, type RecordArgsInput } from './args.ts'
 import { cipher, registerAiIpc, stopAi } from './ai/index.ts'
 import { registerSharing, Sharing } from './share/index.ts'
+import { registerBackgrounds } from './backgrounds.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
 import { HowTo } from './howto.ts'
@@ -683,7 +684,7 @@ function showSelfView(display: Display, device: string): void {
   selfView = new BrowserWindow({
     x: area.x + area.width - w - m, y: area.y + area.height - h - m, width: w, height: h, frame: false, transparent: false, backgroundColor: '#000000',
     alwaysOnTop: true, skipTaskbar: true, focusable: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
-    hasShadow: true, show: false, title: 'You', webPreferences: { backgroundThrottling: false }
+    hasShadow: true, show: false, title: 'You', webPreferences: { preload: join(__dirname, '../preload/index.js'), backgroundThrottling: false }
   })
   const win = selfView
   win.setContentProtection(true)
@@ -1236,6 +1237,7 @@ function registerIpc(): void {
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('ai:changed')
   }
   registerAiIpc(ipcMain, getSettings, aiChanged)
+  registerBackgrounds(ipcMain, (page) => editor.folderOf(page))
   registerSharing(ipcMain, new Sharing(join(app.getPath('userData'), 'share-keys.json'), cipher), (page, path) => editor.maySend(page, path))
   ipcMain.handle('ai:open-settings', () => {
     showMainWindow()
@@ -1365,7 +1367,7 @@ async function finishCameraFor(file: string, ok: boolean): Promise<void> {
     raw: cam.rawPath, video: cam.videoPath, screen: file, cameraStart: cam.startedAt, screenStart, note: (t) => recorder.addNote(t)
   })
   rmSync(cam.rawPath, { force: true })
-  if (result) writeCameraInfo(cameraInfoFor(file), result)
+  if (result) writeCameraInfo(cameraInfoFor(file), result, getSettings().cameraBackground)
   else {
     rmSync(cam.videoPath, { force: true })
     recorder.update({ warning: 'The camera picture could not be saved, so the video has the screen only.' })

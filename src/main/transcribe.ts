@@ -2,9 +2,9 @@ import { gunzipSync } from 'node:zlib'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { availableParallelism, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
+import { join, relative } from 'node:path'
 import { app, net } from 'electron'
 import { runFfmpeg } from './ffmpeg.ts'
 import { voices } from './voices.ts'
@@ -178,7 +178,12 @@ export class Transcriber {
     if (!existsSync(bin)) throw new Error('This copy of Screen Snap doesn’t include the speech engine.')
     this.busy = true
     this.stopped = false
-    const work = mkdtempSync(join(tmpdir(), 'snap-speech-'))
+    // The speech program doesn't understand folders with é, ñ or 日 in their name, and many people have those in their own name. So it is started in the folder of the
+    // model, and everything it gets is in there too, under names without any of that.
+    mkdirSync(modelDir(), { recursive: true })
+    for (const old of readdirSync(modelDir())) if (old.startsWith('work-')) rmSync(join(modelDir(), old), { recursive: true, force: true })
+    const work = mkdtempSync(join(modelDir(), 'work-'))
+    const near = (file: string): string => relative(modelDir(), file)
     try {
       await this.ensureModel(progress)
       progress({ phase: 'audio', percent: 0 })
@@ -190,7 +195,7 @@ export class Transcriber {
       const threads = Math.max(1, Math.min(8, availableParallelism() - 1))
       const sound = samplesOf(readFileSync(wav))
       const heard = withoutSilence(sound)
-      const common = ['-m', modelPath(), '-f', wav, '-ng', '-t', String(threads)]
+      const common = ['-m', near(modelPath()), '-f', near(wav), '-ng', '-t', String(threads)]
       // which language comes first: what the engine is told beforehand depends on it
       let lang = /^[a-z]{2,3}$/.test(language) && language !== 'auto' ? language : ''
       const begin = lang ? 0 : LANGUAGE
@@ -198,7 +203,7 @@ export class Transcriber {
       if (!lang) {
         const part = join(work, 'part.wav')
         writeFileSync(part, wavOf(sound.subarray(...busiest(sound, 30))))
-        const said = await this.listen(bin, ['-m', modelPath(), '-f', part, '-ng', '-t', String(threads), '-l', 'auto', '-dl'], 30, shown(0, begin))
+        const said = await this.listen(bin, ['-m', near(modelPath()), '-f', near(part), '-ng', '-t', String(threads), '-l', 'auto', '-dl'], 30, shown(0, begin))
         lang = pickLanguage(languageHeard(said.tail), app.getPreferredSystemLanguages())
       }
       // (nothing but silence: there is nothing to hear)
@@ -207,7 +212,7 @@ export class Transcriber {
       // -ojf, -dtw: when every word is said, as exactly as the engine knows (that needs its plain way of paying attention, -nfa)
       const hear = async (given: { pcm: Int16Array; back: (t: number) => number }, again: boolean, from: number, to: number): Promise<ReturnType<typeof readPieces>> => {
         const prefix = join(work, again ? 'again' : 'out')
-        const args = [...common, '-l', lang, '-ojf', '-of', prefix, '-pp', '-nfa', '-dtw', MODEL.id, ...toldBefore(lang, again)]
+        const args = [...common, '-l', lang, '-ojf', '-of', near(prefix), '-pp', '-nfa', '-dtw', MODEL.id, ...toldBefore(lang, again)]
         const code = await this.listen(bin, args, given.pcm.length / 16000, shown(from, to))
         if (code.code !== 0) throw new Error(explainExit(code.code, code.signal, code.tail))
         const json = `${prefix}.json`
@@ -253,7 +258,7 @@ export class Transcriber {
   /** Runs the speech program and waits for it, telling how far it is all the time. `length`: of the sound, in seconds. */
   private async listen(bin: string, args: string[], length: number, progress: (percent: number) => void): Promise<{ code: number | null; signal: string | null; tail: string }> {
     const done = await new Promise<{ code: number | null; signal: string | null; tail: string }>((resolve, reject) => {
-      const child = (this.child = spawn(bin, args, { windowsHide: true }))
+      const child = (this.child = spawn(bin, args, { cwd: modelDir(), windowsHide: true }))
       let tail = ''
       let last = -1
       let [said, at, pace, pieces] = [0, Date.now(), PACE, 0]

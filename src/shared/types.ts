@@ -1,3 +1,4 @@
+import type { CameraBackground } from './cutout.ts'
 import type { AiProvider, AiTier } from './ai-providers.ts'
 import type { CleanSound, Click, Project } from './project.ts'
 import type { Glide } from './upright.ts'
@@ -56,6 +57,8 @@ export interface Settings {
   camera: boolean
   /** Which camera ('default' = the system's first). */
   cameraDevice: string
+  /** What comes behind the person in new recordings (the camera itself is recorded as it is). */
+  cameraBackground: CameraBackground
   /** The person's own colours and fonts for the editor. */
   brand: Brand
   /** Download and install new versions in the background (the app still asks before restarting). */
@@ -210,7 +213,7 @@ export interface EditorSource {
   format: VideoFormat
   brand: Brand
   /** The face camera recorded with this screen recording, if there was one. */
-  camera: { info: MediaInfo; offset: number } | null
+  camera: { info: MediaInfo; offset: number; background: CameraBackground } | null
   /** Which sounds the recording holds (computer sound, microphone). */
   tracks: { pc: boolean; mic: boolean }
   /** The computer sound and microphone taken out of the recording as files of their own (only when it holds both). */

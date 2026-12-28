@@ -177,10 +177,11 @@ export const PAGES: Page[] = [
           { do: 'In the editor, drag your face to where you want it', more: 'With the corners you make it bigger or smaller.', turn: 'Drag the face to the other corner', act: 'move' },
           { do: 'Done: it stays there for the whole video', more: 'It has a bar of its own under the video, so you can also cut it or take it out.' }
         ],
+        tip: 'Under your picture you choose what is behind you: your room as it is, blurred, or a picture. You can still change that in the editor: click your face there.',
         show: { in: 'panel', tab: 'record', mark: '#pill-camera' }
       }
     ],
-    also: 'microphone mic volume headset webcam face audio level test loud soft'
+    also: 'microphone mic volume headset webcam face audio level test loud soft background blur virtual room green screen'
   },
   {
     id: 'shots', group: 'Record', name: 'Screenshots', lead: 'For when a picture says enough.',

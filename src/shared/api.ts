@@ -1,3 +1,4 @@
+import type { CameraBackground } from './cutout.ts'
 import type { Keys, ShowMe } from './howto.ts'
 import type { SharedLink, ShareProgress, ShareResult, ShareService, ShareStatus } from './share.ts'
 import type { RawPlan } from './ai.ts'
@@ -101,7 +102,21 @@ export interface AiShotAsk {
   existing: string[]
 }
 
-export interface Api {
+/** A picture of the person's own for behind the camera. */
+export interface OwnPicture {
+  id: string
+  url: string
+}
+
+export interface OwnPicturesApi {
+  /** The newest first. `also`: one that is used, also when it was taken off the list. */
+  ownPictures(also?: string): Promise<OwnPicture[]>
+  /** Keeps a picture (a JPEG) on this computer; gives its name, or null when it isn't one. */
+  addPicture(jpeg: Uint8Array): Promise<string | null>
+  removePicture(id: string): Promise<void>
+}
+
+export interface Api extends OwnPicturesApi {
   getCapabilities(refresh?: boolean): Promise<Capabilities>
   getSettings(): Promise<Settings>
   setSettings(patch: Partial<Settings>): Promise<Settings>
@@ -173,7 +188,25 @@ export interface AssetSave {
 
 export type EditorLoad = { source: EditorSource } | { error: string }
 
-export interface EditorApi {
+/** How the pictures of the camera come, in which the person has to be found (see main/cutout.ts). */
+export interface MaskJob {
+  w: number
+  h: number
+  frames: number
+}
+
+export interface EditorApi extends OwnPicturesApi {
+  /** What is behind the person now. */
+  setBackground(look: CameraBackground): Promise<void>
+  onMakeMasks(cb: (job: MaskJob) => void): void
+  /** Somebody waits for them. */
+  onHurry(cb: () => void): void
+  masksNext(count: number): Promise<Uint8Array>
+  masksPut(masks: Uint8Array): Promise<void>
+  /** `ok`: every picture was looked at. */
+  masksEnd(ok: boolean): Promise<void>
+  /** What is being done while a video is made ('': the usual). */
+  onStage(cb: (text: string) => void): void
   load(): Promise<EditorLoad>
   reveal(): Promise<void>
   makeProxy(): Promise<string>

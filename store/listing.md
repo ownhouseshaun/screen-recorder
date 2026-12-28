@@ -19,6 +19,7 @@ RECORD
 • The whole screen, a part of it, or one window, on any monitor
 • Razor-sharp: every pixel of your screen, up to 4K and 120 frames a second
 • Your microphone, the sound of the computer and your camera, each with its own switch
+• Blur the room behind you, or put a picture there. No green screen needed, and you can change it afterwards
 • Click a spot and press Z, and the video zooms in right there
 • The app itself is never in your recording
 
@@ -53,6 +54,7 @@ Screen Snap needs Windows 10 (version 2004 or newer) or Windows 11, and a proces
 Record the whole screen, a part of it, or one window
 Sharp up to 4K and 120 frames a second
 Microphone, computer sound and camera
+Blur the background behind your camera, or use a picture
 Click and press Z to zoom in
 Take out every "um" with one button
 Remove background noise, even a TV

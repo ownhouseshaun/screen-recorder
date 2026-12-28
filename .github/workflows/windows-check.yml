@@ -16,8 +16,9 @@ jobs:
         # split over several computers, so the answer is there sooner ([windows] [clicks] = only the part about clicks).
         # "all" = everything in one go, the way the live build does it: parts can get in each other's way
         # [windows] [soak] = one recording of 40 minutes, and nothing else
+        # "background" = the camera with another background, from choosing it to the finished video
         # "safe" = the app is attacked, and everything it asks of the internet is looked at; "odd" = everything in a folder with signs that many programs trip over
-        parts: ${{ fromJSON(contains(github.event.head_commit.message, '[soak]') && '["soak"]' || contains(github.event.head_commit.message, '[clicks]') && '["clicks,whole"]' || contains(github.event.head_commit.message, '[new]') && '["formats,screenshots,aishot,ai,panel,updates"]' || '["all","clicks,whole","gone","backdrop,keys,window,guide,upright,share,noise","studio,region,cancel,updates,maximum,transcript,words,play,discard","pause,camera,quality,long,speed","formats,screenshots,aishot,ai,panel,howto","ailook,aivideo,edit,saveas,projects,switch","safe","odd,screenshots,guide,transcript,words,noise,region","odd,pause,camera,formats,saveas,projects,updates,howto"]') }}
+        parts: ${{ fromJSON(contains(github.event.head_commit.message, '[soak]') && '["soak"]' || contains(github.event.head_commit.message, '[clicks]') && '["clicks,whole"]' || contains(github.event.head_commit.message, '[new]') && '["formats,screenshots,aishot,ai,panel,updates"]' || '["all","clicks,whole","gone","backdrop,keys,window,guide,upright,share,noise","studio,region,cancel,updates,maximum,transcript,words,play,discard","pause,camera,quality,long,speed","formats,screenshots,aishot,ai,panel,howto","ailook,aivideo,edit,saveas,projects,switch","safe","background","odd,screenshots,guide,transcript,words,noise,region","odd,pause,camera,formats,saveas,projects,updates,howto"]') }}
     runs-on: windows-latest
     timeout-minutes: ${{ contains(github.event.head_commit.message, '[soak]') && 90 || 45 }}
     steps:
@@ -75,8 +76,13 @@ jobs:
         shell: bash
         run: node test/e2e/security.cjs "dist/win-unpacked/Screen Snap.exe"
 
+      - name: The camera with another background
+        if: matrix.parts == 'background'
+        shell: bash
+        run: node test/e2e/background.cjs "dist/win-unpacked/Screen Snap.exe"
+
       - name: End-to-end test of the packaged app
-        if: matrix.parts != 'safe'
+        if: matrix.parts != 'safe' && matrix.parts != 'background'
         shell: bash
         env:
           E2E_ONLY: ${{ matrix.parts }}

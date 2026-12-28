@@ -17,4 +17,6 @@ What the owner asked for, and what was found on the way. The steps themselves ar
   survives a locked screen, a lost microphone and a full disk (lane "gone"), folders with any signs in their name (lanes "odd"), and one recording of 40 minutes (`[windows] [soak]`).
 - [ ] FFmpeg: 6.0 of 2023. Files from elsewhere are only taken in when they are of an everyday kind (`src/main/parse.ts`), but a newer one is wanted. It is what records, so it gets a
   round of its own on Windows.
-- [ ] The camera's background: blurred, or a picture instead.
+- [ ] The camera's background: blurred, or a picture instead (approved and built; not live yet). Worked out on the person's own computer with a small network (`src/renderer/cutout`,
+  `src/main/cutout.ts`, `src/main/compose.ts`); tested from choosing it to the finished video by `test/e2e/background.cjs` (lane "background"). When it can't be made nothing is saved:
+  the room is never shown instead.

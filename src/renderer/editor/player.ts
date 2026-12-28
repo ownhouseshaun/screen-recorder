@@ -6,6 +6,8 @@ import { clickAt, clipClicks } from '../../shared/auto-zoom.ts'
 import { drawCard, drawOverlay, drawRing, frameFor, ringSide } from './draw.ts'
 import { AHEAD, Delay, inStep, offBy, QUIET, type Place } from './in-step.ts'
 import { clampNum, type Store } from './store.ts'
+import type { CameraBackground } from '../../shared/cutout.ts'
+import { LiveCutout } from '../cutout/live.ts'
 
 interface Els {
   frame: HTMLElement
@@ -21,6 +23,8 @@ interface Node {
   /** A flat colour laid over the piece while it fades from (or to) a colour. */
   tint: HTMLElement
   used: number
+  /** The camera with another background: drawn over the video it is made from. */
+  cut?: LiveCutout
 }
 
 const MAX_VIDEO_NODES = 8
@@ -177,6 +181,8 @@ export class Player {
       const v = document.createElement('video')
       v.preload = 'auto'
       v.playsInline = true
+      // (the picture of the camera is looked into, to find the person)
+      if (c.media === 'camera') v.crossOrigin = 'anonymous'
       v.src = url
       for (const ev of ['seeked', 'loadeddata']) v.addEventListener(ev, () => (this.repaint = true))
       v.addEventListener('error', () => c.kind === 'recording' && this.onRecordingError?.())
@@ -200,6 +206,7 @@ export class Player {
       n.el.removeAttribute('src')
       n.el.load()
     }
+    n.cut?.close()
     n.el.remove()
     n.tint.remove()
     this.nodes.delete(id)
@@ -250,6 +257,7 @@ export class Player {
         const n = this.nodes.get(c.id)
         if (n) {
           n.el.style.display = 'none'
+          if (n.cut) n.cut.canvas.style.display = 'none'
           n.tint.style.display = 'none'
           if (n.el instanceof HTMLVideoElement && !n.el.paused) n.el.pause()
         }
@@ -269,6 +277,7 @@ export class Player {
       el.style.opacity = String((live && dissolve ? f.amount : 1) * envAt(c.showEnv, t - c.start))
       this.placeNode(el, n.tint, c, crop)
       this.applyLook(el, c)
+      this.cutOut(n, c)
       n.tint.style.zIndex = String(layerOf(p, c.track) * 2 + 2)
       n.tint.style.display = live && !dissolve && f.amount < 1 ? '' : 'none'
       if (!dissolve) {
@@ -338,6 +347,44 @@ export class Player {
     if (m.getAttribute('values') !== values) m.setAttribute('values', values)
     const want = `url(#${id})`
     if (el.style.filter !== want) el.style.filter = want
+  }
+
+  /** Where the picture for behind the camera is loaded from (it is only known after a moment). */
+  backgroundUrl = ''
+  /** While the slider is being moved: seen at once, and only kept when it is let go. */
+  trying: CameraBackground | null = null
+  onNoBackground: (() => void) | null = null
+  private noBackground = false
+
+  /** The camera with another background: a picture on top of the video, at the same place and in the same shape. The video under it goes on as always (its sound, its time). */
+  private cutOut(n: Node, c: Clip): void {
+    const look = c.media === 'camera' ? (this.trying ?? this.store.project.cameraBackground) : undefined
+    if (!look || look.kind === 'none' || this.noBackground || !(n.el instanceof HTMLVideoElement)) {
+      n.cut?.close()
+      n.cut = undefined
+      return
+    }
+    if (!n.cut) {
+      n.cut = new LiveCutout(n.el, { rest: 0.3 })
+      n.cut.canvas.className = 'layer cutout'
+      n.cut.onFirst = () => (this.dirty = true)
+      n.cut.onFail = () => {
+        this.noBackground = true
+        this.invalidate()
+        this.onNoBackground?.()
+      }
+    }
+    const cv = n.cut.canvas
+    if (cv.previousSibling !== n.el) n.el.after(cv)
+    cv.style.cssText = n.el.style.cssText
+    // (until the first one is there the video itself is shown)
+    if (cv.dataset.ready) n.el.style.opacity = '0'
+    else cv.style.opacity = '0'
+    const key = `${look.kind}|${look.amount}|${look.picture}|${this.backgroundUrl}`
+    if (cv.dataset.look !== key) {
+      cv.dataset.look = key
+      n.cut.set(look, this.backgroundUrl)
+    }
   }
 
   private placeNode(el: Node['el'], tint: HTMLElement, c: Clip, crop: { x: number; y: number; width: number; height: number } | null): void {

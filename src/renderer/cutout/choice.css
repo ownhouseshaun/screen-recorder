@@ -1,0 +1,17 @@
+.cbg { display: grid; gap: 8px; }
+.cbg-kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; padding: 3px; border: 1px solid var(--border, #2a2f39); border-radius: 10px; background: var(--surface-2, #20242c); }
+.cbg-kinds button { min-height: 30px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted, #8b93a1); font: inherit; cursor: pointer; }
+.cbg-kinds button:hover { color: var(--text, #e8eaee); }
+.cbg-kinds button[aria-pressed='true'] { background: var(--bg, #101216); border-color: var(--border, #2a2f39); color: var(--text, #e8eaee); font-weight: 600; }
+.cbg-amount { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; color: var(--muted, #8b93a1); font-size: 12px; }
+.cbg-amount input { width: 100%; margin: 0; accent-color: var(--accent, #ef4444); }
+.cbg-pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.cbg-tile { position: relative; aspect-ratio: 16 / 10; }
+.cbg-tile > button:first-child { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 2px solid transparent; border-radius: 8px; background-size: cover; background-position: center; background-clip: border-box; cursor: pointer; }
+.cbg-tile > button:first-child[aria-pressed='true'] { border-color: var(--accent, #ef4444); }
+.cbg-gone { position: absolute; top: -5px; right: -5px; width: 18px; height: 18px; padding: 0; border: 1px solid var(--border, #2a2f39); border-radius: 50%; background: var(--bg, #101216); color: var(--text, #e8eaee); font-size: 11px; line-height: 1; cursor: pointer; opacity: 0; }
+.cbg-tile:hover .cbg-gone, .cbg-gone:focus-visible { opacity: 1; }
+.cbg-add { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; border: 1.5px dashed #4a5162; border-radius: 8px; color: var(--muted, #8b93a1); font-size: 11px; line-height: 1.2; text-align: center; cursor: pointer; }
+.cbg-add:hover, .cbg-add:focus-within { color: var(--text, #e8eaee); border-color: var(--muted, #8b93a1); }
+.cbg-add input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.cbg-note { margin: 0; color: var(--muted, #8b93a1); font-size: 12px; }

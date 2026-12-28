@@ -1,3 +1,5 @@
+import { AS_IT_IS } from '../shared/cutout.ts'
+import { maskWork } from './cutout/masks.ts'
 import { PAGE_OF_TOOL } from '../shared/howto.ts'
 import { showMe } from './show-me.ts'
 import { addCameraClip, isDrawn, isPlain, newProject, pruneMissing, SPEEDS, type Clip, type Project, type Overlay } from '../shared/project.ts'
@@ -267,11 +269,28 @@ async function save(saveAs: boolean): Promise<void> {
   busyCancel.textContent = 'Close'
 }
 
+/** What is being done now while a video is made, when there is more to it than putting it together. */
+let stageText = ''
+api.onStage((text) => {
+  stageText = text
+  if (text) {
+    busyDetail.textContent = text
+    busyBar.style.transform = 'scaleX(0)'
+  }
+})
+let showMasks: (part: number) => void = () => undefined
+maskWork(api, (part) => {
+  showMasks(part)
+  if (!stageText || busy.hidden) return
+  busyBar.parentElement!.classList.remove('indeterminate')
+  busyBar.style.transform = `scaleX(${part})`
+  busyDetail.textContent = `${stageText} ${Math.round(part * 100)}%`
+})
 api.onProgress((f) => {
   busy.hidden = false
   busyBar.parentElement!.classList.remove('indeterminate')
   busyBar.style.transform = `scaleX(${f})`
-  busyDetail.textContent = `${Math.round(f * 100)}%`
+  busyDetail.textContent = `${stageText ? `${stageText} ` : ''}${Math.round(f * 100)}%`
 })
 
 busyCancel.addEventListener('click', () => {
@@ -400,13 +419,13 @@ async function init(): Promise<void> {
   // a recording opened again: the edit as it was left (pieces whose file has gone missing are dropped)
   const have = new Set<string>([...(src.saved?.media ?? []).map((x) => x.id), ...(src.camera ? [src.camera.info.id] : []), ...src.trackFiles.map((x) => x.id)])
   const reopened = src.saved ? pruneMissing(src.saved.project, have) : null
-  if (reopened && reopened.clips.length) initial = reopened
   if (reopened?.guide) reopened.guide = cleanGuide(reopened.guide) ?? undefined
+  if (reopened && reopened.clips.length) initial = reopened
   // the camera recording is a piece of its own, on its own track in front of the screen
   else if (src.camera) {
     const c = src.camera.info
     const added = addCameraClip(initial, { media: c.id, name: 'Face camera', duration: c.duration, width: c.width, height: c.height, hasAudio: c.hasAudio }, src.camera.offset, m.width / m.height)
-    if (added) initial = added.project
+    if (added) initial = src.camera.background.kind === 'none' ? added.project : { ...added.project, cameraBackground: src.camera.background }
   }
   // a new recording: the background the person wants round all of them
   const usual = initial !== reopened ? usualBackdrop() : null
@@ -479,6 +498,29 @@ async function init(): Promise<void> {
   aspect.addEventListener('change', () => stg.fitAspect())
   const askAi = new AskAi(store, $('ai-ghost'), $('plan-legend'), $('stage-hint'), (t) => timeline.reveal(t))
   const panels = new Panels(store, actions, { rail: $('rail'), drawer: $('drawer'), props: $('props') }, { fit: () => stg.fitAspect(), select: aspect }, askAi)
+  // the camera with another background: shown at once here, and worked out quietly for the finished video
+  actions.chooseBackground = (v, url, done) => {
+    player.trying = done ? null : v
+    player.backgroundUrl = url
+    if (done) actions.setCameraBackground(v)
+    player.invalidate()
+  }
+  player.onNoBackground = () => panels.noBackground()
+  showMasks = (part) => panels.masksReady(part)
+  let shownLook = ''
+  const followBackground = (): void => {
+    const v = store.project.cameraBackground ?? AS_IT_IS
+    const sig = `${v.kind}|${v.amount}|${v.picture}`
+    if (sig === shownLook || !src?.camera) return
+    shownLook = sig
+    void api.setBackground(v)
+    void panels.showBackground(v).then((url) => {
+      if (url) player.backgroundUrl = url
+      player.invalidate()
+    })
+  }
+  store.on(followBackground)
+  followBackground()
   // entering the crop tool starts a crop if there isn't one
   store.on((what) => {
     if (what === 'tool' && store.cropMode && !store.project.crop) stg.fitAspect()

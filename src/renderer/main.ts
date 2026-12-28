@@ -1,3 +1,5 @@
+import { BackgroundChoice } from './cutout/choice.ts'
+import { LiveCutout } from './cutout/live.ts'
 import { showMe } from './show-me.ts'
 import { IMAGE_FORMATS, VIDEO_FORMATS } from '../shared/formats.ts'
 import { acceleratorFromKey, acceleratorLabel } from '../shared/hotkeys.ts'
@@ -225,7 +227,34 @@ let previewStream: MediaStream | null = null
 let previewKey = ''
 let cameras: { id: string; label: string }[] | null = null
 
+/** What comes behind the person, seen live in the picture of the camera. */
+let cutout: LiveCutout | null = null
+const camBackground = new BackgroundChoice(api, (v, url, done) => {
+  if (settings) settings.cameraBackground = v
+  void showBackground()
+  if (done) void save({ cameraBackground: v })
+}, { none: '' })
+$('cam-bg').append(camBackground.el)
+
+async function showBackground(): Promise<void> {
+  const v = settings.cameraBackground
+  const url = await camBackground.set(v)
+  if (v.kind === 'none' && !cutout) return
+  if (!cutout && previewStream) {
+    cutout = new LiveCutout(el.camPreview, { mirror: true, rest: 0.5 })
+    cutout.onFail = () => {
+      cutout = null
+      camBackground.cannot()
+    }
+    el.camPreview.after(cutout.canvas)
+  }
+  if (cutout) cutout.canvas.hidden = v.kind === 'none'
+  cutout?.set(v, url)
+}
+
 function stopCameraPreview(): void {
+  cutout?.close()
+  cutout = null
   previewStream?.getTracks().forEach((t) => t.stop())
   previewStream = null
   previewKey = ''
@@ -270,6 +299,7 @@ async function syncCameraPreview(): Promise<void> {
     void el.camPreview.play().catch(() => undefined)
     el.camNone.hidden = true
     el.camLive.hidden = false
+    void showBackground()
   } catch (err) {
     el.camNone.hidden = false
     el.camNone.textContent = (err as DOMException)?.name === 'NotAllowedError' ? 'Camera access is blocked' : 'Camera unavailable'
@@ -654,7 +684,6 @@ function bind(): void {
   el.tabShot.addEventListener('click', () => setTab('shot'))
   el.pillSystem.addEventListener('click', () => void save({ systemAudio: !settings.systemAudio }))
   el.pillCamera.addEventListener('click', () => void save({ camera: !settings.camera }))
-  el.cameraSelect.addEventListener('change', () => void save({ cameraDevice: el.cameraSelect.value }))
   el.pillMic.addEventListener('click', () => void save({ micEnabled: !settings.micEnabled }))
   el.pillCamera.addEventListener('click', () => void save({ camera: !settings.camera }))
   el.cameraSelect.addEventListener('change', () => void save({ cameraDevice: el.cameraSelect.value }))

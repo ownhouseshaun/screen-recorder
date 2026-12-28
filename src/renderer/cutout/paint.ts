@@ -1,4 +1,4 @@
-import { EDGE, SIDE } from '../../shared/cutout.ts'
+import { EDGE, reachOf, SECOND, SIDE, SMALL, type CameraBackground } from '../../shared/cutout.ts'
 
 /**
  * Puts a person in front of a blurred background or a picture, on the graphics card. The background is blurred without the person: otherwise their colours would run
@@ -10,12 +10,14 @@ out vec2 at; void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2
 
 /** How much of a point is the person. `cam` is upside down for the card: its first row is the top of the picture. */
 const MASK = `
-uniform sampler2D cam; uniform sampler2D mixed; uniform bool stacked;
-vec3 seen(vec2 p) { return texture(cam, stacked ? vec2(p.x, p.y * 0.5) : p).rgb; }
-float person(vec2 p) {
+uniform sampler2D cam; uniform sampler2D mixed; uniform bool stacked; uniform bool mirror;
+vec2 way(vec2 p) { return mirror ? vec2(1.0 - p.x, p.y) : p; }
+vec3 seen(vec2 q) { vec2 p = way(q); return texture(cam, stacked ? vec2(p.x, p.y * 0.5) : p).rgb; }
+float person(vec2 q) {
+  vec2 p = way(q);
   if (stacked) return texture(cam, vec2(p.x, 0.5 + clamp(p.y, 0.002, 0.998) * 0.5)).g;
   vec4 m = texture(mixed, p);
-  return smoothstep(${EDGE.from.toFixed(3)}, ${EDGE.to.toFixed(3)}, dot(m.rgb, seen(p)) + m.a);
+  return smoothstep(${EDGE.from.toFixed(3)}, ${EDGE.to.toFixed(3)}, dot(m.rgb, seen(q)) + m.a);
 }`
 
 const BEHIND = `#version 300 es
@@ -39,22 +41,18 @@ void main() {
 
 type Source = HTMLVideoElement | HTMLCanvasElement | HTMLImageElement | ImageBitmap | VideoFrame | OffscreenCanvas
 
-export interface Look {
-  kind: 'none' | 'blur' | 'picture'
-  /** 1–100. */
-  amount: number
-}
+export type Look = Pick<CameraBackground, 'kind' | 'amount'>
 
 export class Painter {
   readonly gl: WebGL2RenderingContext
   private readonly programs: Record<'behind' | 'blur' | 'finish', WebGLProgram>
   private readonly tex: Record<'cam' | 'mixed' | 'picture' | 'one' | 'two', WebGLTexture>
   private readonly frame: WebGLFramebuffer
-  /** The blurring is done on a copy this small: it is blurred anyway. */
-  private readonly small = { w: 320, h: 180 }
+  private readonly small = SMALL
   private picture = { w: 0, h: 0 }
 
-  constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas, private readonly stacked = false) {
+  /** `mirror`: the person sees themselves as in a mirror; the picture behind them stays the right way round. */
+  constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas, private readonly stacked = false, private readonly mirror = false) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true }) as WebGL2RenderingContext | null
     if (!gl) throw new Error('This computer’s graphics card can’t do this.')
     this.gl = gl
@@ -117,6 +115,7 @@ export class Painter {
     })
     gl.activeTexture(gl.TEXTURE0 + 7)
     gl.uniform1i(gl.getUniformLocation(p, 'stacked'), this.stacked ? 1 : 0)
+    gl.uniform1i(gl.getUniformLocation(p, 'mirror'), this.mirror ? 1 : 0)
     return (name) => gl.getUniformLocation(p, name)
   }
 
@@ -135,8 +134,7 @@ export class Painter {
       this.use(this.programs.behind, { cam: tex.cam, mixed: tex.mixed })
       onto(tex.one, small.w, small.h)
       // twice: much smoother than once with the same reach
-      const reach = 0.006 + (Math.min(100, Math.max(1, look.amount)) / 100) * 0.055
-      for (const size of [reach, reach * 0.55]) {
+      for (const size of [reachOf(look.amount), reachOf(look.amount) * SECOND]) {
         for (const [from, to, x, y] of [[tex.one, tex.two, 1, 0], [tex.two, tex.one, 0, small.w / small.h]] as const) {
           const u = this.use(this.programs.blur, { from })
           gl.uniform2f(u('step1'), x, y)

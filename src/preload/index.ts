@@ -8,6 +8,9 @@ function subscribe<T>(channel: string, cb: (value: T) => void): () => void {
 }
 
 const api: Api = {
+  ownPictures: (also) => ipcRenderer.invoke('backgrounds:list', also),
+  addPicture: (jpeg) => ipcRenderer.invoke('backgrounds:add', jpeg),
+  removePicture: (id) => ipcRenderer.invoke('backgrounds:remove', id),
   getCapabilities: (refresh = false) => ipcRenderer.invoke('caps:get', refresh),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),

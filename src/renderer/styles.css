@@ -1015,8 +1015,8 @@ select {
 
 .camera-row {
   display: flex;
+  flex-direction: column;
   gap: 10px;
-  align-items: center;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -1025,8 +1025,8 @@ select {
 
 .cam-thumb {
   position: relative;
-  width: 104px;
-  height: 66px;
+  width: 100%;
+  aspect-ratio: 16 / 9;
   flex: none;
   border-radius: 8px;
   overflow: hidden;
@@ -1039,6 +1039,18 @@ select {
   object-fit: cover;
   display: block;
   transform: scaleX(-1);
+}
+/* the same picture with another background, over the video it is made from */
+.cam-thumb canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+.cam-thumb canvas[data-ready='1'] {
+  opacity: 1;
 }
 
 .cam-live {

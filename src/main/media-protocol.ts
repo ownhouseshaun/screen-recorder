@@ -11,7 +11,7 @@ export const MEDIA_SCHEME = 'media'
 
 export function registerMediaScheme(): void {
   protocol.registerSchemesAsPrivileged([
-    { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+    { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
   ])
 }
 
@@ -53,6 +53,9 @@ export function handleMediaProtocol(): void {
     const size = statSync(file).size
     const range = parseRange(req.headers.get('range'), size)
     const headers: Record<string, string> = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' }
+    // The editor looks into the picture of the camera, to find the person. Only the app's own pages may: they come from a file (or from this computer, while it is being made).
+    const asker = req.headers.get('origin')
+    if (asker && /^(null|file:\/\/|http:\/\/localhost:\d+)$/.test(asker)) headers['Access-Control-Allow-Origin'] = asker
     const body = (start: number, end: number): BodyInit =>
       Readable.toWeb(createReadStream(file, { start, end })) as unknown as BodyInit
 

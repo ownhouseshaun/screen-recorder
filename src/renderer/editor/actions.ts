@@ -1,3 +1,4 @@
+import type { CameraBackground } from '../../shared/cutout.ts'
 import {
   activeClips, addAudioTrack, addCameraClip, addClip, addSound, addVideoTrack, clipEnd, deleteClip, detachSound, duplicateClip, duplicateSound, freezeFrame, insertClipPushing, newId, patchTrack,
   isFloating, removeTrack, setClipSpeed, setSoundSpeed, splitAt, splitSound, trackById, type CleanSound, type Clip, type Overlay, type Project, type Sound, type Track
@@ -189,6 +190,14 @@ export class Actions {
       const r = addCameraClip(p, { media: m.id, name: 'Face camera', duration: m.duration, width: m.width, height: m.height, hasAudio: m.hasAudio }, s.cameraOffset, s.aspect)
       return r ? r.project : null
     })
+  }
+
+  /** What is behind the person in the picture of the camera. */
+  /** Something was chosen, or the slider is being moved (then `done` is false): the player shows it at once. */
+  chooseBackground: (v: CameraBackground, url: string, done: boolean) => void = (v, _url, done) => done && this.setCameraBackground(v)
+
+  setCameraBackground(v: CameraBackground): void {
+    this.store.edit((p) => ({ ...p, cameraBackground: v.kind === 'none' ? undefined : v }))
   }
 
   /** The camera's microphone is the voice (the screen recording keeps only its computer sound) — or the screen's microphone is, and the camera goes silent. */

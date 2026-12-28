@@ -17,6 +17,8 @@ export const joinListFor = (file: string): string => file.replace(/\.mp4$/i, '.p
 /** The face camera recorded with a screen recording: raw (as the browser makes it), the finished copy, and the note about how it lines up. */
 export const cameraRawFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.webm')
 export const cameraFileFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.mp4')
+/** For every picture of the camera, where the person is in it (made for another background; see cutout.ts). Not a .mp4: those are recordings. */
+export const cameraMaskFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.mask.mkv')
 export const cameraInfoFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.json')
 /** Where the person clicked while it was recorded. */
 export const clicksFileFor = (file: string): string => file.replace(/\.mp4$/i, '.clicks.json')
@@ -105,7 +107,7 @@ export function projectSize(file: string): number {
       return 0
     }
   }
-  return [file, cameraFileFor(file), trackFileFor(file, 'pc'), trackFileFor(file, 'mic'), projectFileFor(file), mediaDirFor(file), ...segmentsOf(file)].reduce((n, f) => n + sum(f), 0)
+  return [file, cameraFileFor(file), cameraMaskFor(file), trackFileFor(file, 'pc'), trackFileFor(file, 'mic'), projectFileFor(file), mediaDirFor(file), ...segmentsOf(file)].reduce((n, f) => n + sum(f), 0)
 }
 
 const BUSY = new Set(['EBUSY', 'EPERM', 'EACCES'])
@@ -124,7 +126,7 @@ export function retryBusy<T>(run: () => T, tries = 12, pauseMs = 250): T {
 }
 
 export function removePending(file: string): void {
-  for (const p of [file, proxyPathFor(file), joinListFor(file), cameraRawFor(file), cameraFileFor(file), cameraInfoFor(file), clicksFileFor(file), keysFileFor(file), trackFileFor(file, 'pc'), trackFileFor(file, 'mic'), projectFileFor(file), keptFileFor(file), thumbFileFor(file), ...segmentsOf(file)]) {
+  for (const p of [file, proxyPathFor(file), joinListFor(file), cameraRawFor(file), cameraFileFor(file), cameraMaskFor(file), `${cameraMaskFor(file)}.part`, cameraInfoFor(file), clicksFileFor(file), keysFileFor(file), trackFileFor(file, 'pc'), trackFileFor(file, 'mic'), projectFileFor(file), keptFileFor(file), thumbFileFor(file), ...segmentsOf(file)]) {
     retryBusy(() => rmSync(p, { force: true }))
   }
   retryBusy(() => rmSync(mediaDirFor(file), { recursive: true, force: true }))

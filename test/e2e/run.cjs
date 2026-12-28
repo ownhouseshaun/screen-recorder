@@ -1377,8 +1377,10 @@ async function save(app, editor, name) {
       await editor.click(`#tr-src-${media} [data-act="transcribe"]`)
       const working = await editor.waitForSelector('#tr-stop', { timeout: 20000 }).then(() => editor.textContent('#tr-job'), () => '')
       check('Transcript: what it is doing is in sight, with a bar and a Stop button', /Downloading the speech model \(190 MB, only this once\)|Getting the sound ready|Listening/.test(working), working)
-      await editor.waitForFunction((m) => !!window.__editor.store.project.transcripts?.[m], media, { timeout: isWin ? 480000 : 60000 })
+      // (when it stops without a transcript, what the app says about it is in the log)
+      await editor.waitForFunction((m) => !!window.__editor.store.project.transcripts?.[m] || !document.querySelector('#tr-stop'), media, { timeout: isWin ? 480000 : 60000 })
       await sleep(600)
+      if (!(await editor.evaluate((m) => !!window.__editor.store.project.transcripts?.[m], media))) throw new Error(`no transcript; the app says: ${await editor.evaluate(() => document.body.innerText.split('\n').filter((l) => /couldn|could not|speech|engine|error|stopped|again/i.test(l)).join(' | ').slice(0, 600))}`)
       const got = await lines()
       if (isWin || process.env.E2E_WHISPER) check('Transcript: the real engine heard the speech ("…ask what you can do for your country")', got.length >= 1 && /fellow Americans/i.test(got.map((g) => g.text).join(' ')) && /for your country/i.test((await stored()).join(' ')), JSON.stringify([got, await stored()])) // (the list has what is heard in the video, which is shorter than the speech)
       else {

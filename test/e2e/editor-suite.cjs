@@ -515,7 +515,9 @@ async function editorSuite(c) {
   // the way a person really does it: nothing in the side panel has focus, and the mouse moves in many small steps
   await editor.evaluate(() => { document.activeElement?.blur?.(); window.__lvlGraph = document.querySelector('#lvl-sound-graph') })
   const before2 = (await musEnv())[2]
-  const hit = await editor.locator('#lvl-sound-graph circle.lvl-hit >> nth=2').boundingBox()
+  // (it is drawn again after every change: for a moment there is nothing to measure)
+  let hit = null
+  for (let n = 0; !hit && n < 40; n++) hit = (await editor.locator('#lvl-sound-graph circle.lvl-hit >> nth=2').boundingBox({ timeout: 2000 }).catch(() => null)) ?? (await sleep(50), null)
   const hx = hit.x + hit.width / 2
   const hy = hit.y + hit.height / 2
   await editor.mouse.move(hx, hy)
