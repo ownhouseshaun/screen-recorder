@@ -19,7 +19,7 @@ import { videoClicks, videoKeys } from './click-times.ts'
 import { ClickWatcher } from './clicks.ts'
 import { bringToFront, openWindows, placeOn } from './windows.ts'
 import { helperPath, openAfterUpdate, rememberOpen, takeReopen, updateAtWork } from './helper.ts'
-import { buildGrabArgs, compareBar } from './barprobe.ts'
+import { buildGrabArgs, compareBar, ENOUGH } from './barprobe.ts'
 import { availableFormats } from './ffmpeg-codecs.ts'
 import { migrateFromOldName } from './migrate.ts'
 import { ShotReview } from './shots.ts'
@@ -37,7 +37,8 @@ import { getSettings, updateSettings } from './settings.ts'
 import type { OverlayResult, SoundTrouble } from '../shared/api.ts'
 import type { CaptureMode, Capabilities, DisplayInfo, ProjectEntry, Rect, Settings } from '../shared/types.ts'
 import { acceleratorLabel } from '../shared/hotkeys.ts'
-import { awayPlacement, BAR_HEIGHT, BAR_WIDTH, barPlacement, overlaps } from './placement.ts'
+import { keepOut, ownWindow } from './own-windows.ts'
+import { awayPlacement, BAR_HEIGHT, BAR_WIDTH, barPlacement, onAScreen, overlaps } from './placement.ts'
 
 const RESOURCES = join(__dirname, '../../resources')
 const ICON = join(RESOURCES, 'icon.png')
@@ -299,8 +300,7 @@ function createMainWindow(): void {
     icon: ICON,
     webPreferences: { preload: join(__dirname, '../preload/index.js') }
   })
-  // Keeps the control panel out of every recording (WDA_EXCLUDEFROMCAPTURE on Windows 10 2004+).
-  mainWindow.setContentProtection(true)
+  ownWindow(mainWindow)
   const win = mainWindow
   let appeared = false
   const appear = (): void => {
@@ -612,6 +612,51 @@ function runCountdown(target: Target, seconds: number, note?: string, quiet = fa
 /** Small floating timer + Stop button, excluded from the recording like the Snipping Tool's bar. */
 function showBar(target: Target): void {
   closeBar()
+  barTarget = target
+  makeBar()
+  barWatch = setInterval(lookAfterBar, 1000)
+}
+
+/** What is being recorded, for as long as there has to be a bar. */
+let barTarget: Target | null = null
+let barWatch: NodeJS.Timeout | null = null
+/** It was really seen in the picture, and there is no other screen to put it on: the only reason to take it away. */
+let barInPicture = false
+let barMadeAt = 0
+/** It is taken away for a quarter of a second, to look whether it is in the picture. */
+let barAside = false
+
+/**
+ * Without the bar nobody sees that a recording is going on, or can stop it. So every second it is looked at whether it is really there, and it is brought back when it
+ * isn't: hidden by whatever, on a screen that is gone, or crashed.
+ */
+function lookAfterBar(): void {
+  if (!barTarget || barInPicture || barAside || Date.now() - barMadeAt < 1500) return
+  if (!bar || bar.isDestroyed() || bar.webContents.isCrashed()) {
+    recorder.addNote('the bar was gone: made again')
+    if (bar && !bar.isDestroyed()) bar.destroy()
+    makeBar()
+    return
+  }
+  if (!onAScreen(bar.getBounds(), screen.getAllDisplays())) {
+    const home = screen.getAllDisplays().find((d) => d.id === barTarget!.display.id) ?? screen.getPrimaryDisplay()
+    const at = barPlacement(home, barTarget.rect, screen.getAllDisplays())
+    recorder.addNote(`the bar was not on a screen (${JSON.stringify(bar.getBounds())}): put back`)
+    bar.setBounds({ x: at.x, y: at.y, width: BAR_WIDTH, height: BAR_HEIGHT })
+  }
+  if (!bar.isVisible() || bar.isMinimized()) {
+    recorder.addNote('the bar was not to be seen: shown again')
+    if (bar.isMinimized()) bar.restore()
+    bar.showInactive()
+    bar.setContentProtection(true)
+  }
+  // (another program can put itself in front of everything too)
+  bar.setAlwaysOnTop(true, 'screen-saver')
+}
+
+function makeBar(): void {
+  const target = barTarget!
+  barMadeAt = Date.now()
   const place = barPlacement(target.display, target.rect, screen.getAllDisplays())
   bar = new BrowserWindow({
     x: place.x,
@@ -638,6 +683,7 @@ function showBar(target: Target): void {
   bar.setAlwaysOnTop(true, 'screen-saver')
   if (IS_MAC) bar.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
   const win = bar
+  win.webContents.once('did-finish-load', () => !win.isDestroyed() && win.webContents.send('rec:status', recorder.getStatus()))
   win.once('ready-to-show', () => {
     win.showInactive()
     // With screens of different scaling Windows can put a new window on the wrong screen (the one the app is on):
@@ -662,6 +708,10 @@ function showBar(target: Target): void {
 }
 
 function closeBar(): void {
+  barTarget = null
+  barInPicture = false
+  if (barWatch) clearInterval(barWatch)
+  barWatch = null
   if (bar && !bar.isDestroyed()) bar.destroy()
   bar = null
   closeSelfView()
@@ -705,9 +755,9 @@ function showSelfView(display: Display, device: string): void {
  * Does the bar show up in a screen capture of its own area? Windows' "exclude from capture" flag isn't
  * honoured everywhere (virtual displays, some capture methods, newer macOS), so rather than trust it the app
  * grabs a frame the same way the recording will and compares it with what the bar actually looks like.
- * It samples several times because a window can take a moment to appear on screen, stops (and calls
- * `onLeak`) the moment the bar is seen, and treats "couldn't tell" as a leak: hiding the bar unnecessarily
- * is harmless, showing it in a video isn't.
+ * It samples several times because a window can take a moment to appear on screen, and stops (and calls
+ * `onLeak`) when the bar is really seen: also when it is taken away for a moment the picture has to change. "Couldn't tell" is
+ * no reason to take it away: a recording without a bar can't be stopped by somebody who doesn't know how.
  */
 /** Ways of capturing that were tried out since the app was opened, and whether they gave a picture. */
 const captureWorks = new Map<string, boolean>()
@@ -770,9 +820,22 @@ async function barLeaksIntoCapture(
         })
         note(`sample ${i} ${attempt.backend}: page ${before.getSize().width}x${before.getSize().height} vs grab ${width}x${height}; ` +
           results.map((r) => (r ? `${r.compared} px compared, ${(r.matched * 100).toFixed(0)}% match` : 'size mismatch')).join(' / '))
-        if (results.every((r) => r === null)) continue
+        if (!results.some((r) => r && r.compared >= ENOUGH)) continue
         decidedAny = true
         if (results.some((r) => r?.visible)) {
+          // is it the bar, or something on the screen that looks like it? without the bar the picture has to be another one
+          barAside = true
+          win.hide()
+          await new Promise((r) => setTimeout(r, 250))
+          const without = await runFfmpegBinary(buildGrabArgs(attempt), 4000).finally(() => (barAside = false))
+          if (win.isDestroyed() || startAborted) return false
+          win.showInactive()
+          win.setContentProtection(true)
+          const same = without.ok && [before, after].some((img) => img.getSize().width === width && compareBar(img.toBitmap(), width, height, without.stdout).visible)
+          if (!without.ok || same) {
+            note(`something on the screen looks like the bar (sample ${i}), also without it — it stays`)
+            break
+          }
           note(`the bar IS visible in the capture (sample ${i}) — hiding it`)
           onLeak()
           return true
@@ -780,14 +843,12 @@ async function barLeaksIntoCapture(
         break // this capture method worked; no need to try the others this round
       }
     }
-    note(decidedAny ? 'the bar never showed up in the capture — keeping it on screen' : 'could not capture to compare — hiding the bar to be safe')
+    note(decidedAny ? 'the bar never showed up in the capture — keeping it on screen' : 'could not tell — the bar stays on the screen')
     if (decidedAny) barStaysOut.add(known)
-    else onLeak()
-    return !decidedAny
+    return false
   } catch (err) {
-    note(`check failed (${(err as Error).message}) — hiding the bar to be safe`)
-    onLeak()
-    return true
+    note(`check failed (${(err as Error).message}) — the bar stays on the screen`)
+    return false
   }
 }
 
@@ -800,6 +861,10 @@ function hidePanel(): void {
 }
 
 function restorePanel(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setTitle('Screen Snap')
+    if (mainWindow.isMinimized() && panelHiddenForRecording) mainWindow.restore()
+  }
   if (panelHiddenForRecording && mainWindow && !mainWindow.isDestroyed()) mainWindow.showInactive()
   panelHiddenForRecording = false
 }
@@ -1023,6 +1088,7 @@ async function startRecording(): Promise<void> {
             barMovedAway = true
             setCountdownNote('The timer is on your other screen so it can’t appear in your video.')
           } else {
+            barInPicture = true
             bar?.hide()
             setCountdownNote(hideNote)
           }
@@ -1041,7 +1107,14 @@ async function startRecording(): Promise<void> {
     restorePanel()
     return
   }
-  if (hideBar && !barMovedAway) bar?.hide()
+  if (hideBar && !barMovedAway) {
+    bar?.hide()
+    // then there is at least something in the taskbar to stop it with
+    if (process.platform !== 'linux' && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setTitle('Recording: click here to stop')
+      mainWindow.minimize()
+    }
+  }
   // Capture starts now. The timer only starts when the first picture is really there (the state is 'recording' then).
   recorder.update({ state: 'countdown', countdown: 0 })
 
@@ -1330,6 +1403,7 @@ function registerIpc(): void {
 }
 
 recorder.on('status', (status) => {
+  keepOut('recording', status.state !== 'idle')
   if (status.state === 'recording' || status.state === 'paused') clicks.pause(status.state === 'paused')
   if (status.state === 'recording') void watchRoom()
   if (status.state === 'saving') {

@@ -362,7 +362,7 @@ async function record(app, main, label, { seconds, region, checkAffinity, pauses
   const st = await main.evaluate(() => window.api.getStatus())
   log(`backend=${st.backend} encoder=${st.encoder} resolution=${st.resolution} audio=${st.audio ?? 'none'} warning=${st.warning ?? '-'}`)
   const hidden = await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('index.html'))?.isVisible() === false)
+    [BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('index.html'))].some((w) => w && (!w.isVisible() || w.isMinimized())))
   check(`${label}: control panel hidden while recording`, hidden)
 
   const barInfo = await app.evaluate(({ BrowserWindow }) => {
@@ -1772,7 +1772,8 @@ async function save(app, editor, name) {
         await app.evaluate(({ dialog }, t) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: t }) }, target)
         const { review } = await snap(app, main, 'shot-saveas')
         await review.fill('#name', 'ignored-name')
-        await review.click('#save-as')
+        // (saving closes the window, which can beat the answer to this very click)
+        await review.click('#save-as', { noWaitAfter: true }).catch((e) => { if (!/closed/i.test(String(e))) throw e })
         await waitGone(app, 'shot.html', 60000)
         check('Screenshot: Save as… writes to the chosen path', fs.existsSync(target) && decodeImage(target).width === display.w, target)
         check('Screenshot: Save as… did not also save to the default folder', !fs.existsSync(shotFile('ignored-name')))

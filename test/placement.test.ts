@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { awayPlacement, barPlacement, BAR_HEIGHT, BAR_WIDTH, overlaps, type PlaceDisplay } from '../src/main/placement.ts'
+import { awayPlacement, barPlacement, BAR_HEIGHT, BAR_WIDTH, overlaps, type PlaceDisplay, onAScreen } from '../src/main/placement.ts'
 
 // A 1920×1080 main screen with a second 2560×1440 screen to its right (taskbar takes 40 px at the bottom).
 const main: PlaceDisplay = {
@@ -76,4 +76,15 @@ test('windows: the helper’s list is read, front-most first, and only the part 
   assert.deepEqual(onDisplay(list[0].rect, { x: 0, y: 0, width: 1920, height: 1080 }), { x: 0, y: 0, width: 1920, height: 1048 })
   assert.equal(onDisplay({ x: 1900, y: 0, width: 800, height: 600 }, { x: 0, y: 0, width: 1920, height: 1080 }), null)
   assert.deepEqual(onDisplay({ x: 1800, y: 100, width: 800, height: 600 }, { x: 1920, y: 0, width: 1280, height: 1024 }), { x: 1920, y: 100, width: 680, height: 600 })
+})
+
+test('a bar on a screen that is gone is noticed', () => {
+  const one = { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 } }
+  const two = { id: 2, bounds: { x: 1920, y: 0, width: 1280, height: 1024 }, workArea: { x: 1920, y: 0, width: 1280, height: 984 } }
+  const at = (x: number, y: number) => ({ x, y, width: 340, height: 44 })
+  assert.ok(onAScreen(at(790, 12), [one]) && onAScreen(at(2400, 12), [one, two]))
+  assert.ok(!onAScreen(at(2400, 12), [one]))
+  assert.ok(!onAScreen(at(-330, 12), [one, two]) && !onAScreen(at(500, -40), [one, two]))
+  // dragged a little over the edge by the person: that is where they want it
+  assert.ok(onAScreen(at(-60, 12), [one]))
 })

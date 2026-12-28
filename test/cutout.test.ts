@@ -131,3 +131,34 @@ test('every picture of the finished video is that very picture of the camera, wi
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('the blurred room is a room without them, light and dark parts alike, and they themselves are as sharp as they were', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'snap-blur-'))
+  try {
+    const [cam, mask, raw, out] = ['cam.mp4', 'mask.mkv', 'raw', 'out.mp4'].map((f) => join(dir, f))
+    const [W, H] = [1280, 720]
+    // a room that is nearly white on the left and dark on the right; the person is a fine black and white pattern in the middle (their mask is half as big as the picture, as in the app)
+    const px = Buffer.alloc(W * H)
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) px[y * W + x] = x >= 480 && x < 800 ? ((x >> 2) + (y >> 2)) % 2 ? 235 : 20 : x < 640 ? 245 : 40
+    const m = Buffer.alloc((W * H) / 4)
+    for (let y = 0; y < H / 2; y++) m.fill(255, (y * W) / 2 + 240, (y * W) / 2 + 400)
+    const save = (one: Buffer, w: number, h: number, ...how: string[]): void => {
+      writeFileSync(raw, Buffer.concat(Array.from({ length: 8 }, () => one)))
+      ff('-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${w}x${h}`, '-r', '30', '-i', raw, '-c:v', 'libx264', ...how)
+    }
+    save(px, W, H, '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-crf', '4', '-colorspace', 'bt709', cam)
+    save(m, W / 2, H / 2, '-crf', '10', '-pix_fmt', 'gray', '-color_range', 'pc', '-f', 'matroska', mask)
+    const r = spawnSync(ffmpeg, composeArgs({ camera: cam, mask, look: { kind: 'blur', amount: 60, picture: '' }, picture: null, width: W, height: H, fps: 30, duration: 8 / 30, out }))
+    assert.equal(r.status, 0, r.stderr.toString())
+    const got = ff('-i', out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-')
+    const row = (x: number): number => { let s = 0; for (let y = 300; y < 420; y++) s += got[y * W + x]; return s / 120 }
+    // right next to them the room is as light as it was: none of the pattern in it (that would be about 130), and nothing that ran over
+    for (const x of [20, 200, 400, 440, 462]) assert.ok(Math.abs(row(x) - 245) < 14, `left, at ${x}: ${row(x).toFixed(0)} instead of 245`)
+    for (const x of [818, 840, 900, 1100, 1260]) assert.ok(Math.abs(row(x) - 40) < 14, `right, at ${x}: ${row(x).toFixed(0)} instead of 40`)
+    let sharp = 0
+    for (let x = 520; x < 760; x++) sharp = Math.max(sharp, Math.abs(got[360 * W + x] - got[360 * W + x + 4]))
+    assert.ok(sharp > 180, `their pattern has a difference of ${sharp} left`)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

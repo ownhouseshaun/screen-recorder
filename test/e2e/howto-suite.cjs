@@ -18,7 +18,7 @@ async function howtoSuite({ app, main, editor, check, log, sleep, shot, waitForW
   await sleep(500)
   check('Guide window: pressed again it is the same window', (await windows()) === 1)
   const shielded = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('howto.html')); return w.isContentProtected ? w.isContentProtected() : null })
-  if (isWin) check('Guide window: it is not in a recording', shielded !== false, String(shielded))
+  if (isWin) check('Guide window: other programs can record it (it is only kept out of what this app records)', shielded === false, String(shielded))
 
   // every page fits, and nothing sticks out sideways, also in a small window
   const pages = await g.$$eval('#nav button', (b) => b.map((x) => x.id.slice(3)))
@@ -141,7 +141,7 @@ async function howtoSuite({ app, main, editor, check, log, sleep, shot, waitForW
   await g.click('#go-about')
   const texts = await g.$$eval('details.text', (d) => d.map((x) => { x.open = true; return [x.id, x.textContent.length, x.scrollWidth <= x.clientWidth + 1] }))
   const all = await g.textContent('#page')
-  check('Guide window: the privacy policy, what comes with the app and FFmpeg’s licence can be read there', texts.length === 3 && texts.every(([, n, fits]) => n > 3000 && fits) && /huggingface\.co/.test(all) && /GNU GENERAL PUBLIC LICENSE/.test(all) && /ffmpeg-6\.0\.tar\.xz/.test(all) && !/\*\*|\]\(http/.test(all.replace(/\*\*\*+/g, '')), JSON.stringify(texts))
+  check('Guide window: the privacy policy, what comes with the app and FFmpeg’s licence can be read there', texts.length === 3 && texts.every(([, n, fits]) => n > 3000 && fits) && /huggingface\.co/.test(all) && /GNU GENERAL PUBLIC LICENSE/.test(all) && /releases\/tag\/ffmpeg-9\.0\.2-1/.test(all) && !/\*\*|\]\(http/.test(all.replace(/\*\*\*+/g, '')), JSON.stringify(texts))
   await shot(g, 'howto-about')
 
   // "Show me in the app"

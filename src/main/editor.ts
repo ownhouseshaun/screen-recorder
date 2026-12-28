@@ -17,6 +17,7 @@ import { Transcriber } from './transcribe.ts'
 import { probeMedia } from './verify.ts'
 import { AS_IT_IS, cleanBackground, OWN_PICTURE, type CameraBackground } from '../shared/cutout.ts'
 import { keepPictureWith, ownPicturePath } from './backgrounds.ts'
+import { ownWindow } from './own-windows.ts'
 import { composeArgs } from './compose.ts'
 import { MaskMaker } from './cutout.ts'
 import { cleanId, formerCleanId, isPlain, totalDuration, type CleanSound, type Click, type Project } from '../shared/project.ts'
@@ -310,7 +311,7 @@ export class EditorController {
       icon: this.deps.icon,
       webPreferences: { preload: this.deps.preload }
     })
-    this.win.setContentProtection(true)
+    ownWindow(this.win)
     this.win.once('ready-to-show', () => {
       const w = this.win
       if (w) {

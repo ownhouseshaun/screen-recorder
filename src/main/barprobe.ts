@@ -3,6 +3,9 @@ import type { RecordArgsInput } from './args.ts'
 /** The bar's background colour (see bar.html); everything that differs from it is "structure". */
 const BG = [24, 27, 33]
 
+/** Fewer points of the bar than this say nothing. */
+export const ENOUGH = 40
+
 export interface ProbeResult {
   /** True when the bar's own pixels show up in the screen capture. */
   visible: boolean
@@ -18,7 +21,7 @@ export interface ProbeResult {
  * the distinctive pixels won't match; if it leaks, they match almost exactly.
  */
 export function compareBar(bar: Uint8Array, width: number, height: number, grab: Uint8Array): ProbeResult {
-  if (bar.length < width * height * 4 || grab.length < width * height * 3) return { visible: true, compared: 0, matched: 0 }
+  if (bar.length < width * height * 4 || grab.length < width * height * 3) return { visible: false, compared: 0, matched: 0 }
   let compared = 0
   let same = 0
   for (let p = 0; p < width * height; p++) {
@@ -29,8 +32,8 @@ export function compareBar(bar: Uint8Array, width: number, height: number, grab:
     compared++
     if (Math.abs(r - grab[p * 3]) <= 14 && Math.abs(g - grab[p * 3 + 1]) <= 14 && Math.abs(b - grab[p * 3 + 2]) <= 14) same++
   }
-  // Too little to judge: assume it leaks, because hiding the bar unnecessarily is harmless.
-  if (compared < 40) return { visible: true, compared, matched: 0 }
+  // Too little to judge (it isn't painted yet, for example): that says nothing. The bar is only taken away when it was really seen: without it nobody can stop the recording.
+  if (compared < ENOUGH) return { visible: false, compared, matched: 0 }
   const matched = same / compared
   return { visible: matched >= 0.8, compared, matched }
 }

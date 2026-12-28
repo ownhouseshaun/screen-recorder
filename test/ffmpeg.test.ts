@@ -50,6 +50,6 @@ test('it has everything that the app asks of it', () => {
   const [encoders, decoders, filters] = [ask('-encoders'), ask('-decoders'), ask('-filters')]
   for (const e of ['libx264', 'libx265', 'libvpx-vp9', 'libopus', 'aac', 'flac', 'libmp3lame', 'pcm_s16le', 'png', 'mjpeg', 'libwebp', 'gif', 'mov_text', 'srt', 'webvtt']) assert.match(encoders, new RegExp(` ${e} `), e)
   for (const d of ['h264', 'hevc', 'vp8', 'vp9', 'libdav1d', 'aac', 'mp3', 'opus', 'vorbis', 'flac', 'png', 'mjpeg', 'webp', 'gif']) assert.match(decoders, new RegExp(` ${d} `), d)
-  for (const f of ['arnndn', 'maskedmerge', 'mergeplanes', 'premultiply', 'unpremultiply', 'zoompan', 'perspective', 'paletteuse', 'sidechaincompress', 'alimiter', 'atempo', 'gblur', 'tpad', 'showinfo', ...(process.platform === 'win32' ? ['ddagrab'] : [])]) assert.match(filters, new RegExp(` ${f} `), f)
+  for (const f of ['arnndn', 'maskedmerge', 'mergeplanes', 'blend', 'zoompan', 'perspective', 'paletteuse', 'sidechaincompress', 'alimiter', 'atempo', 'gblur', 'tpad', 'showinfo', ...(process.platform === 'win32' ? ['ddagrab'] : [])]) assert.match(filters, new RegExp(` ${f} `), f)
   if (process.platform === 'win32') assert.match(ask('-devices'), / gdigrab /)
 })

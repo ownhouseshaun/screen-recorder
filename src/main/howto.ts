@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain, screen } from 'electron'
 import { pageOf, showsOf, type Keys, type ShowMe } from '../shared/howto.ts'
+import { ownWindow } from './own-windows.ts'
 
 interface Deps {
   preload: string
@@ -54,8 +55,7 @@ export class HowTo {
       icon: this.deps.icon,
       webPreferences: { preload: this.deps.preload }
     }))
-    // (like the rest of the app it is not in a recording)
-    win.setContentProtection(true)
+    ownWindow(win)
     win.once('ready-to-show', () => !win.isDestroyed() && win.show())
     win.on('closed', () => (this.win = null))
     this.deps.load(win, 'howto.html')

@@ -245,11 +245,11 @@ test('bar probe: a capture of the plain desktop (bar excluded) is not a leak', (
   assert.equal(compareBar(bgra, 60, 20, same).visible, false)
 })
 
-test('bar probe: when it cannot judge, it assumes the bar leaks', () => {
+test('bar probe: when it cannot judge, the bar is not taken away: without it nobody can stop the recording', () => {
   const blank = new Uint8Array(60 * 20 * 4)
   for (let p = 0; p < 60 * 20; p++) blank.set([33, 27, 24, 255], p * 4)
-  assert.equal(compareBar(blank, 60, 20, new Uint8Array(60 * 20 * 3)).visible, true)
-  assert.equal(compareBar(new Uint8Array(4), 60, 20, new Uint8Array(3)).visible, true)
+  assert.equal(compareBar(blank, 60, 20, new Uint8Array(60 * 20 * 3)).visible, false)
+  assert.equal(compareBar(new Uint8Array(4), 60, 20, new Uint8Array(3)).visible, false)
 })
 
 test('single-frame grab args mirror each capture backend', () => {

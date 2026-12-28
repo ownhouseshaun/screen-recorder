@@ -7,6 +7,7 @@ import { buildShotArgs } from './barprobe.ts'
 import { cropBox, pngSize } from './crop.ts'
 import { runFfmpegBinary } from './ffmpeg.ts'
 import type { CaptureMode, Rect, Settings } from '../shared/types.ts'
+import { keepOut } from './own-windows.ts'
 
 type Attempt = Omit<RecordArgsInput, 'outputPath'>
 
@@ -60,6 +61,7 @@ export class Snapper {
     if (this.running) return
     this.running = true
     this.deps.setBusy(true)
+    keepOut('picture', true)
     const restore = this.deps.hideApp()
     try {
       const s = this.deps.settings()
@@ -90,6 +92,7 @@ export class Snapper {
       this.deps.fail(`The screenshot failed: ${(err as Error).message}`)
     } finally {
       for (const n of readdirSync(shotTmpDir())) if (n.startsWith('frozen-')) rmSync(join(shotTmpDir(), n), { force: true })
+      keepOut('picture', false)
       restore()
       this.running = false
       this.deps.setBusy(false)

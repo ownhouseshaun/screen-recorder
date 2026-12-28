@@ -55,6 +55,15 @@ export function barPlacement(home: PlaceDisplay, recorded: Rect, all: PlaceDispl
   return topCentre(home)
 }
 
+/** Is most of it on one of the screens there are now? (A screen can be unplugged, or get another size.) */
+export function onAScreen(b: Rect, all: PlaceDisplay[]): boolean {
+  return all.some(({ bounds: d }) => {
+    const w = Math.min(b.x + b.width, d.x + d.width) - Math.max(b.x, d.x)
+    const h = Math.min(b.y + b.height, d.y + d.height) - Math.max(b.y, d.y)
+    return w > 0 && h > 0 && w * h >= b.width * b.height * 0.6
+  })
+}
+
 /** Fallback if the bar turns out to show up in the capture: another screen, if there is one. */
 export function awayPlacement(home: PlaceDisplay, all: PlaceDisplay[]): Placement | null {
   const other = all.find((d) => d.id !== home.id)

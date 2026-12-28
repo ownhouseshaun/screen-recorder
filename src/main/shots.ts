@@ -8,6 +8,7 @@ import { sanitizeFileName, uniquePath } from './pending.ts'
 import { shotTmpDir } from './snap.ts'
 import { imageFormat } from '../shared/formats.ts'
 import type { ShotCopyRequest, ShotSaveRequest, ShotSource, ImageFormat, Settings } from '../shared/types.ts'
+import { ownWindow } from './own-windows.ts'
 
 interface Deps {
   preload: string
@@ -113,7 +114,7 @@ export class ShotReview {
       icon: this.deps.icon,
       webPreferences: { preload: this.deps.preload }
     })
-    win.setContentProtection(true)
+    ownWindow(win)
     const entry: Entry = { win, file, name, dirty: false, closing: false }
     this.entries.set(win.webContents.id, entry)
     const id = win.webContents.id

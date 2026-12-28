@@ -17,13 +17,15 @@ export function composeArgs(o: { camera: string; mask: string; look: CameraBackg
     // (made to measure once, and used for every picture)
     ? [`[2:v]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=bicubic,crop=${W}:${H},${stored},loop=loop=-1:size=1:start=0,${time}[back]`]
     : [
-        `[c1]${small},format=gbrp16le[s]`,
+        `[c1]${small},format=gbrp12le[s]`,
         // (in this order: FFmpeg counts wrongly when it is done with the grey picture)
-        `[m2]${small},format=gbrp16le,lutrgb=${['r', 'g', 'b'].map((c) => `${c}='maxval*pow(1-val/maxval,2)'`).join(':')},split=2[w1][w2]`,
-        `[s][w1]premultiply[sp]`,
+        `[m2]${small},format=gbrp12le,lutrgb=${['r', 'g', 'b'].map((c) => `${c}='maxval*pow(1-val/maxval,2)'`).join(':')},split=2[w1][w2]`,
+        // (times and divided by the weight. There are filters called premultiply and unpremultiply for that, but in FFmpeg 9 those quietly do nothing without real transparency.
+        // And 12 bits: with 16 the sums run over in the light parts.)
+        `[s][w1]blend=all_mode=multiply[sp]`,
         `[sp]gblur=sigma=${(sigmaOf(o.look.amount) * SMALL.w).toFixed(3)}:steps=2[sb]`,
         `[w2]gblur=sigma=${(sigmaOf(o.look.amount) * SMALL.w).toFixed(3)}:steps=2[wb]`,
-        `[sb][wb]unpremultiply,format=gbrp16le,scale=${W}:${H}:flags=bicubic:out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1[back]`
+        `[sb][wb]blend=all_mode=divide,format=gbrp12le,scale=${W}:${H}:flags=bicubic:out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1[back]`
       ]
   const graph = [
     `[0:v]${time}${picture ? '[c2]' : ',split=2[c1][c2]'}`,
