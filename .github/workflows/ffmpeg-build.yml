@@ -1,0 +1,34 @@
+name: FFmpeg build
+# Builds the FFmpeg for Windows from its source (tools/ffmpeg/build.sh), only when that changes. The result goes on a page of its own (Releases → "FFmpeg for Screen Snap"), with
+# what it was made of. The app takes it from there, and only the very one whose fingerprint is in scripts/ffmpeg.cjs.
+on:
+  push:
+    branches: [editor-v3]
+    paths: ['tools/ffmpeg/**', '.github/workflows/ffmpeg-build.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        shell: pwsh
+        run: |
+          $env:MSYSTEM = 'UCRT64'
+          $env:CHERE_INVOKING = '1'
+          C:\msys64\usr\bin\bash.exe -lc "tr -d '\r' < tools/ffmpeg/build.sh > /tmp/build.sh && bash /tmp/build.sh '$env:RUNNER_TEMP\ffmpeg'"
+          exit $LASTEXITCODE
+      - name: What it can do
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/ffmpeg"
+          for k in encoders decoders filters devices protocols; do echo "== $k"; ./ffmpeg.exe -hide_banner -$k | awk '{print $2}' | tr '\r\n' '  '; echo; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg
+          path: ${{ runner.temp }}/ffmpeg/*.*
+          retention-days: 5
