@@ -13,7 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         # [store] [first]: only the first start, on several fresh computers
-        n: ${{ fromJSON(contains(github.event.head_commit.message, '[first]') && '[1, 2, 3, 4]' || '[1]') }}
+        # [store] [switch]: only somebody who goes over from the version with an installer (1: the published one, 2: the one of this branch)
+        n: ${{ fromJSON(contains(github.event.head_commit.message, '[first]') && '[1, 2, 3, 4]' || contains(github.event.head_commit.message, '[switch]') && '[1, 2]' || '[1]') }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -77,23 +78,39 @@ jobs:
           Add-Type -AssemblyName System.Runtime.WindowsRuntime
           [Environment]::OSVersion.VersionString
 
+      - name: From the version with an installer to this one
+        if: contains(github.event.head_commit.message, '[switch]')
+        shell: bash
+        run: |
+          npx electron-builder --win appx --publish never -c.extraMetadata.version=2.0.0 -c.directories.output=dist-newer \
+            -c.appx.identityName=Placeholder.ScreenSnap -c.appx.publisher=CN=ScreenSnapTest -c.appx.publisherDisplayName=Placeholder "-c.appx.displayName=Screen Snap"
+          pwsh -NoProfile -File ./scripts/store-package.ps1 -Dir dist-newer -Try > /dev/null
+          if [ "${{ matrix.n }}" = 1 ]; then
+            feed=https://github.com/ownhouseshaun/screen-recorder/releases/download/updates
+            v=$(curl -sSfL $feed/latest.yml | sed -n 's/^version: *//p' | tr -d '\r')
+            mkdir -p dist-old; curl -sSfL -o "dist-old/Screen-Snap-Setup-$v.exe" "$feed/Screen-Snap-Setup-$v.exe"
+          else
+            npx electron-builder --win nsis --publish never -c.extraMetadata.version=1.9.0 -c.directories.output=dist-old -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
+          fi
+          node test/e2e/store-switch.cjs "$(ls dist-old/Screen-Snap-Setup-*.exe)" "$(ls dist/*.appx)" "$(ls dist-newer/*.appx)"
       - name: The app in its Store package
+        if: ${{ !contains(github.event.head_commit.message, '[switch]') }}
         shell: bash
         env:
           STORE_KEEP: store-exe.txt
         run: node test/e2e/store.cjs "$(ls dist/*.appx)"
       - name: The whole test, inside the Store package
-        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[first]') }}
+        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[first]') && !contains(github.event.head_commit.message, '[switch]') }}
         shell: bash
         env:
           E2E_ONLY: panel,clicks,window,howto,screenshots,guide,upright,noise,camera,transcript,words
         run: test -f store-exe.txt && node test/e2e/run.cjs "$(cat store-exe.txt)"
       - name: Taken off again
-        if: always()
+        if: ${{ always() && !contains(github.event.head_commit.message, '[switch]') }}
         shell: bash
         run: node test/e2e/store.cjs "$(ls dist/*.appx)"
       - name: Microsoft's own test (Windows App Certification Kit)
-        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[first]') }}
+        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[first]') && !contains(github.event.head_commit.message, '[switch]') }}
         shell: pwsh
         run: ./scripts/store-certify.ps1 -Package (Get-ChildItem dist -Filter *.appx | Select-Object -First 1).FullName
       - uses: actions/upload-artifact@v7
