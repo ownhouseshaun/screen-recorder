@@ -1,0 +1,105 @@
+name: Person finder build
+# Builds the program that finds the person in front of a camera (tools/person), only when that changes. The result goes on a page of its own (Releases → "Person finder"), with what
+# it was made of. The app takes it from there, and only the very one whose fingerprint is in scripts/person.cjs.
+on:
+  push:
+    branches: [editor-v3]
+    paths: ['tools/person/**', '.github/workflows/person-build.yml']
+permissions:
+  contents: read
+env:
+  ENGINE: https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.32.0/microsoft.ml.onnxruntime.1.32.0.nupkg
+  ENGINE_SHA: a9150bc2992cbbb6722070da9910e1ffa989a8bfc67bdd5bb8e745ca755641db
+  NETWORK: https://huggingface.co/Vivek2259/rvm-mobilenetv3-onnx/resolve/fcd6656d81ae2e67e5a19ea5fb6edf1ee7f79c47/rvm_mobilenetv3_fp32.onnx
+  NETWORK_SHA: 88d4531297118f595bf2fd60f6f566aec2e559393802d1f436c380f0cbbd2828
+  # (the same network the way it was trained: what it is changed from)
+  TRAINED: https://huggingface.co/arun100520/robust-video-matting/resolve/56c074c9d0af9b7b99386729ba8e4138b5a0aa82/rvm_mobilenetv3.pth
+  TRAINED_SHA: 3c7c1d92033f7c38d6577c481d13a195d7d80a159b960f4f3119ac7b534cf4f8
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, name: win32-x64 }
+          - { os: ubuntu-22.04, name: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: What it is made of
+        run: |
+          mkdir -p made/x made/out && cd made
+          curl -fsSL --retry 6 --retry-all-errors -o engine.zip "$ENGINE" && echo "$ENGINE_SHA  engine.zip" | sha256sum -c
+          curl -fsSL --retry 6 --retry-all-errors -o out/rvm_mobilenetv3_fp32.onnx "$NETWORK" && echo "$NETWORK_SHA  out/rvm_mobilenetv3_fp32.onnx" | sha256sum -c
+          unzip -q engine.zip 'build/native/include/*' 'runtimes/win-x64/native/onnxruntime.dll' 'runtimes/linux-x64/native/libonnxruntime.so' LICENSE ThirdPartyNotices.txt -d x
+          cat x/LICENSE x/ThirdPartyNotices.txt > out/ONNXRUNTIME.txt
+          cp ../resources/licences/GPL-3.txt out/LICENSE.txt
+          cp ../tools/person/README.txt out/README.txt
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && cl /nologo /O2 /MT /W3 /D_CRT_SECURE_NO_WARNINGS /I made\x\build\native\include tools\person\person.c /Fe:made\out\person.exe /Fo:made\person.obj /link /SUBSYSTEM:CONSOLE /DYNAMICBASE /NXCOMPAT"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item made\x\runtimes\win-x64\native\onnxruntime.dll made\out
+          # the C++ runtime the engine needs: not every computer has one, so it comes along
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Where-Object FullName -notmatch 'onecore|debug' | Sort-Object FullName | Select-Object -Last 1
+          "The C++ runtime: $($crt.FullName)"
+          foreach ($f in 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item "$($crt.FullName)\$f" made\out }
+          # everything that is asked for is either here, or a part of every Windows
+          $bin = Split-Path (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1)
+          $missing = @()
+          foreach ($f in Get-ChildItem made\out\* -Include *.exe, *.dll) {
+            $needs = & "$bin\dumpbin.exe" /nologo /dependents $f.FullName | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[\w.-]+\.dll$' }
+            "$($f.Name): $($needs -join ', ')"
+            foreach ($n in $needs) { if (-not (Test-Path "made\out\$n") -and $n -notmatch '^(api-ms-win-|ext-ms-)' -and $n -notmatch '^(kernel32|advapi32|user32|shlwapi|setupapi|dbghelp|dxgi|dxcore|d3d12|ole32|oleaut32|ucrtbase|ntdll|bcrypt|cfgmgr32|shell32|ws2_32|winhttp|crypt32)\.dll$') { $missing += "$($f.Name) needs $n" } }
+          }
+          if ($missing) { $missing; exit 1 }
+      - name: Build (Linux, for the tests)
+        if: runner.os == 'Linux'
+        run: |
+          gcc -O2 -Wall -Wextra -Werror -I made/x/build/native/include -o made/out/person tools/person/person.c -ldl
+          cp made/x/runtimes/linux-x64/native/libonnxruntime.so made/out/
+          strip --strip-unneeded made/out/libonnxruntime.so
+      - name: Does it find the person?
+        run: node scripts/ffmpeg.cjs && node tools/person/try.cjs made/out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: made/out
+          retention-days: 5
+  page:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: made
+      - name: One file for each system
+        run: |
+          cd made && chmod +x linux-x64/person
+          for k in win32-x64 linux-x64; do (cd $k && ls -la && find . -type f -exec touch -d 2026-01-01 {} + && zip -X -q -9 ../person-$k.zip $(ls | sort)); done
+          curl -fsSL --retry 6 --retry-all-errors -o rvm_mobilenetv3.pth "$TRAINED" && echo "$TRAINED_SHA  rvm_mobilenetv3.pth" | sha256sum -c
+          sha256sum *.zip
+      # It is made once and never changed: a next one gets a number of its own (also in tools/person/README.txt).
+      - name: Its own page, with what it was made of
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(sed -n 's#.*releases/tag/\(person-[0-9]*\).*#\1#p' tools/person/README.txt)
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$tag is there already, and stays as it is"; exit 0; fi
+          cp .github/workflows/person-build.yml made/build.yml
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Person finder for Screen Snap ($tag)" \
+            --notes "The program that finds the person in front of a camera, as it comes with Screen Snap, under the GPL 3: tools/person/person.c with Robust Video Matting (https://github.com/PeterL1n/RobustVideoMatting) and ONNX Runtime 1.32.0 (https://github.com/microsoft/onnxruntime). Next to it is what it was made of. Not something to install: the app brings it along." \
+            made/person-win32-x64.zip made/person-linux-x64.zip tools/person/person.c made/build.yml made/rvm_mobilenetv3.pth made/linux-x64/rvm_mobilenetv3_fp32.onnx made/linux-x64/LICENSE.txt
