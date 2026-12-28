@@ -1,3 +1,4 @@
+import { showMe } from './show-me.ts'
 import { IMAGE_FORMATS, VIDEO_FORMATS } from '../shared/formats.ts'
 import { acceleratorFromKey, acceleratorLabel } from '../shared/hotkeys.ts'
 import { aiSummary, renderAi, setupAi } from './ai-settings.ts'
@@ -702,6 +703,17 @@ function bind(): void {
   })
   $('open-shot-dir').addEventListener('click', () => void api.openShotDir())
   setupSettingsScroll()
+  $('how-to').addEventListener('click', () => void api.openHowTo(tab === 'shot' ? 'shots' : undefined))
+  api.onShowMe((to) => {
+    if (to.tab) setTab(to.tab)
+    if (!to.settings) return void showMe(to.mark)
+    setSettingsOpen(true)
+    // (once the panel has grown, so there is something to scroll)
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      el.jump.querySelector<HTMLButtonElement>(`[data-target="${to.settings}"]`)?.click()
+      setTimeout(() => void showMe(to.mark), 700)
+    }))
+  })
   api.onShowAiSettings(() => {
     setSettingsOpen(true)
     // once the panel has grown, so there is something to scroll

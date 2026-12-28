@@ -1,3 +1,4 @@
+import type { Keys, ShowMe } from './howto.ts'
 import type { SharedLink, ShareProgress, ShareResult, ShareService, ShareStatus } from './share.ts'
 import type { RawPlan } from './ai.ts'
 import type { Sample } from './ai-look.ts'
@@ -152,6 +153,10 @@ export interface Api {
   aiOpenKeyPage(provider: AiProvider): Promise<void>
   onAiChanged(cb: () => void): () => void
   /** An editor asked for the AI helper's settings to be shown. */
+  /** Opens "How to use Screen Snap", on a page of it. */
+  openHowTo(page?: string): Promise<void>
+  /** Something has to be pointed out ("Show me in the app"). */
+  onShowMe(cb: (to: ShowMe) => void): void
   onShowAiSettings(cb: () => void): () => void
 }
 
@@ -215,6 +220,10 @@ export interface EditorApi {
   disconnectShare(service: ShareService): Promise<void>
   openShared(url: string): Promise<void>
   copyLink(url: string): Promise<void>
+  /** Opens "How to use Screen Snap", on a page of it. */
+  openHowTo(page?: string): Promise<void>
+  /** Something has to be pointed out ("Show me in the app"). */
+  onShowMe(cb: (to: ShowMe) => void): void
   /** Saves a written guide, asking where. Nothing comes back when the person changed their mind. */
   saveGuide(req: GuideSave): Promise<{ path?: string; error?: string }>
   /** Brings up the main window with Settings open at the AI helper. */
@@ -311,4 +320,12 @@ export interface AudioBridgeApi {
   onListDevices(fn: (opts?: { prime?: boolean }) => Promise<MicInfo[]>): void
   pcm(source: 'system' | 'mic', chunk: Float32Array): void
   levels(levels: AudioLevels): void
+}
+
+/** For the window "How to use Screen Snap". */
+export interface HowToApi {
+  load(): Promise<{ page: string; keys: Keys } | null>
+  /** Points out in the app what part `part` of a page is about. False: that part of the app isn't open. */
+  show(page: string, part: number): Promise<boolean>
+  onPage(cb: (page: string) => void): void
 }

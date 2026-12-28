@@ -210,6 +210,17 @@ export class EditorController {
     return this.file
   }
 
+  /** Points something out in the editor. False when it isn't open. */
+  showMe(to: ShowMe): boolean {
+    const win = this.win
+    if (!win || win.isDestroyed()) return false
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    win.webContents.send('show-me', to)
+    return true
+  }
+
   isOpen(): boolean {
     return !!this.win && !this.win.isDestroyed()
   }

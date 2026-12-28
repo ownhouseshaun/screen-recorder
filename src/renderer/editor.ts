@@ -1,3 +1,5 @@
+import { PAGE_OF_TOOL } from '../shared/howto.ts'
+import { showMe } from './show-me.ts'
 import { addCameraClip, isDrawn, isPlain, newProject, pruneMissing, SPEEDS, type Clip, type Project, type Overlay } from '../shared/project.ts'
 import { BACKDROP_PICTURE, backdropLayout } from '../shared/backdrop.ts'
 import { autoCount, clipClicks, remakeAutoZooms, RING_COLOR, RING_PICTURE, whenZoomed } from '../shared/auto-zoom.ts'
@@ -537,6 +539,14 @@ async function init(): Promise<void> {
   $('undo').addEventListener('click', () => {
     store.undo()
     store.emit('selection')
+  })
+  $('how-to').addEventListener('click', () => void api.openHowTo(PAGE_OF_TOOL[store.tool]))
+  api.onShowMe((to) => {
+    if (to.tool) {
+      store.setTool(to.tool)
+      store.setDrawer(true)
+    }
+    void showMe(to.mark)
   })
   $('redo').addEventListener('click', () => {
     store.redo()

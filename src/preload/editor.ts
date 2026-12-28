@@ -1,7 +1,10 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { EditorApi } from '../shared/api.ts'
+import type { ShowMe } from '../shared/howto.ts'
 
 const editor: EditorApi = {
+  openHowTo: (page) => ipcRenderer.invoke('howto:open', page),
+  onShowMe: (cb) => void ipcRenderer.on('show-me', (_e, to: ShowMe) => cb(to)),
   load: () => ipcRenderer.invoke('editor:load'),
   reveal: () => ipcRenderer.invoke('editor:reveal'),
   makeProxy: () => ipcRenderer.invoke('editor:proxy'),

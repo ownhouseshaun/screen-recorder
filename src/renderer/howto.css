@@ -1,0 +1,361 @@
+/* "How to use Screen Snap": the list of pages on the left, the page on the right. The same colours as the rest of the app. */
+:root {
+  --bg: #101216;
+  --surface: #181b21;
+  --surface-2: #20242c;
+  --border: #2a2f39;
+  --text: #e8eaee;
+  --muted: #a3abb9;
+  --accent: #ef4444;
+  --accent-strong: #dc2626;
+  --accent-soft: rgba(239, 68, 68, 0.14);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.top h1 {
+  margin: 0;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+#search {
+  flex: 0 1 340px;
+  min-width: 0;
+  padding: 7px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+#search::placeholder {
+  color: var(--muted);
+}
+
+.body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.nav {
+  flex: none;
+  width: 236px;
+  padding: 14px 10px;
+  overflow: auto;
+  border-right: 1px solid var(--border);
+}
+
+.nav h2 {
+  margin: 14px 10px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.nav button {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.nav button:hover {
+  background: var(--surface-2);
+}
+
+.nav button[aria-current='page'] {
+  background: var(--accent-soft);
+  color: #ffb4b4;
+  font-weight: 600;
+}
+
+.page {
+  flex: 1;
+  min-width: 0;
+  padding: 26px 34px 40px;
+  overflow: auto;
+  outline: 0;
+}
+
+.page h2 {
+  margin: 0 0 6px;
+  font-size: 25px;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.lead {
+  max-width: 660px;
+  margin: 0 0 22px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.part {
+  max-width: 860px;
+}
+
+.part + .part {
+  margin-top: 34px;
+  padding-top: 26px;
+  border-top: 1px solid var(--border);
+}
+
+.part h3 {
+  margin: 0 0 14px;
+  font-size: 17px;
+}
+
+.with.tall {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.42fr) 1fr;
+  gap: 28px;
+  align-items: start;
+}
+
+.pic {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.pic img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.with.wide .pic {
+  margin-bottom: 20px;
+}
+
+.dot {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent-strong);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pic .dot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 3px rgba(16, 18, 22, 0.9);
+}
+
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 15px;
+}
+
+.steps b {
+  display: block;
+}
+
+.steps span,
+.list dd {
+  color: var(--muted);
+}
+
+.list {
+  display: grid;
+  grid-template-columns: minmax(120px, 230px) 1fr;
+  gap: 0 22px;
+  margin: 0;
+}
+
+.list dt,
+.list dd {
+  margin: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.list dt {
+  font-weight: 600;
+}
+
+.do {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 4px;
+}
+
+.show {
+  padding: 9px 16px;
+  background: var(--accent-strong);
+  color: #fff;
+  font-weight: 600;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.show:hover {
+  background: #c81e1e;
+}
+
+.note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.tip {
+  margin: 18px 0 0;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 13.5px;
+}
+
+/* ---------- the first page ---------- */
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+  margin: 0 0 26px;
+  padding: 0;
+  list-style: none;
+}
+
+.cards li {
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.cards .dot {
+  margin-bottom: 10px;
+}
+
+.cards b {
+  display: block;
+  font-size: 15px;
+}
+
+.cards span {
+  color: var(--muted);
+}
+
+.wants {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.go {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.go:hover {
+  border-color: #485061;
+  background: var(--surface-2);
+}
+
+.go i {
+  color: var(--muted);
+  font-style: normal;
+}
+
+.found {
+  display: grid;
+  gap: 10px;
+  max-width: 720px;
+}
+
+.found .go span {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 860px) {
+  .nav {
+    width: 200px;
+  }
+
+  .page {
+    padding: 22px 22px 34px;
+  }
+
+  .with.tall {
+    grid-template-columns: 1fr;
+  }
+
+  .with.tall .pic {
+    max-width: 340px;
+  }
+}

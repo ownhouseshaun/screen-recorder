@@ -47,6 +47,8 @@ const api: Api = {
   aiModels: () => ipcRenderer.invoke('ai:models'),
   aiOpenKeyPage: (provider) => ipcRenderer.invoke('ai:key-page', provider),
   onAiChanged: (cb) => subscribe('ai:changed', () => cb()),
+  openHowTo: (page) => ipcRenderer.invoke('howto:open', page),
+  onShowMe: (cb) => void subscribe('show-me', cb),
   onShowAiSettings: (cb) => subscribe('ai:show-settings', () => cb())
 }
 
