@@ -5,7 +5,7 @@
   "description": "Screen recorder and screenshot tool with full HD / 4K quality for Windows and macOS",
   "main": "out/main/index.js",
   "author": "ShaunOwnhouse",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "engines": {
     "node": ">=22.18"
