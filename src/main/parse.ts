@@ -48,6 +48,32 @@ export interface MediaInfo {
  */
 export const lookedAt = (stderr: string): boolean => /at least one output file must be specified|moov atom not found|invalid data found/i.test(stderr)
 
+const KINDS = ['mov', 'matroska', 'avi', 'asf', 'mpeg', 'mpegts', 'mpegvideo', 'mp3', 'wav', 'w64', 'aac', 'ogg', 'flac', 'gif', 'apng', 'image2', 'png_pipe', 'jpeg_pipe', 'webp_pipe', 'bmp_pipe']
+/** What FFmpeg calls the ways of writing down pictures, sound and subtitles that are in everyday use (and a few it reads under another name). */
+const CODECS = new Set([
+  'h264', 'hevc', 'av1', 'vp8', 'vp9', 'mpeg4', 'mpeg1video', 'mpeg2video', 'h263', 'msmpeg4v2', 'msmpeg4v3', 'wmv1', 'wmv2', 'wmv3', 'vc1', 'mjpeg', 'prores', 'dnxhd', 'rawvideo', 'png', 'gif', 'apng', 'webp', 'bmp',
+  'aac', 'mp3', 'mp2', 'opus', 'vorbis', 'flac', 'alac', 'ac3', 'eac3', 'wmav1', 'wmav2', 'wmapro', 'amr_nb', 'amr_wb', 'adpcm_ms', 'adpcm_ima_wav', 'adpcm_ima_qt',
+  ...['s16le', 's16be', 's24le', 's24be', 's32le', 's32be', 'f32le', 'f32be', 'f64le', 's8', 'u8', 'alaw', 'mulaw'].map((k) => `pcm_${k}`),
+  'subrip', 'ass', 'mov_text', 'webvtt', 'text'
+])
+const READERS = [...CODECS, 'mp3float', 'mp2float', 'libdav1d', 'libaom-av1', 'libvpx', 'libvpx-vp9', 'libopus', 'libvorbis', 'amrnb', 'amrwb', 'mpegvideo', 'msmpeg4']
+
+/**
+ * Before the `-i` of a file from elsewhere. FFmpeg reads hundreds of kinds of files, most of which nobody has ever heard of, and mistakes in how it reads those are found
+ * all the time. A file that somebody made to misuse one is not even looked into.
+ */
+export const FROM_ELSEWHERE = ['-format_whitelist', KINDS.join(','), '-codec_whitelist', READERS.join(',')]
+
+/**
+ * Is it really a video, a sound or a picture, of a kind that is in everyday use? A list of other files can call itself "video.mp4" too: FFmpeg would then open those,
+ * and what is in them would get into the video without the person knowing.
+ */
+export function isMediaFile(stderr: string): boolean {
+  const kind = /^Input #0, ([^ ]+), from /m.exec(stderr)?.[1].split(',')[0] ?? ''
+  const inside = [...stderr.matchAll(/^ *Stream #0:\d+[^:\n]*: (?:Video|Audio|Subtitle): (\w+)/gm)].map((m) => m[1])
+  return KINDS.includes(kind) && inside.every((c) => CODECS.has(c))
+}
+
 export function parseMediaInfo(stderr: string): MediaInfo | null {
   const video = stderr.split(/\r?\n/).find((l) => /Stream #.*: Video:/.test(l))
   if (!video) return null

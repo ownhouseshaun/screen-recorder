@@ -15,6 +15,14 @@ import type { RecordingStatus } from '../shared/types.ts'
 
 type Attempt = Omit<RecordArgsInput, 'outputPath'>
 
+export interface Alongside {
+  pause: () => Promise<void>
+  /** Does this way of capturing give a picture right now? */
+  works: (a: Attempt) => Promise<boolean>
+  /** The capture is being started: goes on with it, or stays paused when that fails. */
+  goOn: (launched: Promise<void>) => Promise<void>
+}
+
 export interface RecordedInfo extends Verdict {
   /** Last lines FFmpeg printed (warnings/errors). */
   stderr: string
@@ -24,6 +32,8 @@ export interface RecordedInfo extends Verdict {
   note?: string
   /** When each part of the video was captured (empty when that isn't known). */
   stretches: Stretch[]
+  /** It couldn't be put together now. The pieces are still there: that is tried again when the app starts. */
+  unfinished?: true
 }
 
 const BACKEND_LABELS: Record<Attempt['backend'], string> = {
@@ -44,10 +54,12 @@ const LIGHTEN_AGAIN_MS = 30000
 const behindLimit = (): number => Number(process.env.SCREEN_SNAP_BEHIND_S) || 4
 const STOP_TIMEOUT_MS = 20000
 const STOP_RETRY_MS = 5000
-/** How many times we'll auto-restart a capture that crashes mid-recording. */
-const MAX_AUTO_RESTARTS = 5
-/** Don't restart more often than this — prevents tight crash loops. */
-const MIN_RESTART_INTERVAL_MS = 3000
+/** A capture that broke off is tried again after this long, for as long as it takes. */
+const COME_BACK_MS = 700
+/** Two of them this close together: then there is no hurry. */
+const TIGHT_MS = 5000
+const NO_SCREEN = 'Windows isn’t showing the screen right now: it is locked, or a question is waiting for your answer. The recording goes on by itself as soon as the screen is back. Stop saves what you have so far.'
+const NO_ROOM = /No space left on device|not enough space on the disk/i
 
 export class Recorder extends EventEmitter {
   private proc: ChildProcess | null = null
@@ -85,8 +97,11 @@ export class Recorder extends EventEmitter {
   private transition: Promise<void> | null = null
   private resumeWarning: string | undefined
   private stopping: Promise<void> | null = null
-  private autoRestartCount = 0
-  private lastAutoRestart = 0
+  /** The picture has gone, and is waited for. */
+  private waiting = false
+  private lastBreak = 0
+  /** What records along with the screen (the camera): it has to wait together with it, or it would be behind from then on. */
+  alongside: Alongside | null = null
   private log: WriteStream | null = null
   private logPath = ''
   private stderrTail = ''
@@ -114,7 +129,8 @@ export class Recorder extends EventEmitter {
     this.logPath = logPath
     this.stderrTail = ''
     this.log?.end()
-    this.log = createWriteStream(logPath)
+    // (a log that can't be written, on a full disk, must not get in the way of the recording)
+    this.log = createWriteStream(logPath).on('error', () => undefined)
     for (const n of this.pendingNotes) this.log.write(`# ${n}\n`)
     this.pendingNotes = []
     this.attempt = null
@@ -125,9 +141,9 @@ export class Recorder extends EventEmitter {
     this.pieceCount = 0
     this.doneSeconds = this.doneBytes = this.doneDropped = 0
     this.resumeWarning = undefined
-    this.autoRestartCount = 0
+    this.waiting = false
     this.notBefore = 0
-    this.lastAutoRestart = 0
+    this.lastBreak = 0
 
     const errors: string[] = []
     for (const [i, attempt] of attempts.entries()) {
@@ -222,7 +238,7 @@ export class Recorder extends EventEmitter {
         this.clocks.set(piecePath, clock)
         const out = outputSize(attempt.rect, attempt.outputHeight)
         this.update({
-          state: this.status.state === 'saving' ? 'saving' : 'recording', resuming: false, elapsed: this.doneSeconds + (Date.now() - this.startedAt) / 1000, bytes: this.doneBytes,
+          state: this.status.state === 'saving' ? 'saving' : 'recording', resuming: false, interrupted: false, elapsed: this.doneSeconds + (Date.now() - this.startedAt) / 1000, bytes: this.doneBytes,
           droppedFrames: this.doneDropped, speed: null, error: undefined,
           encoder: ENCODER_LABELS[effectiveEncoder(attempt.encoder, attempt.quality)] ?? attempt.encoder,
           backend: BACKEND_LABELS[attempt.backend],
@@ -243,32 +259,8 @@ export class Recorder extends EventEmitter {
         }, 500)
         proc.once('exit', () => {
           if (this.stopping || this.pausing || this.retired.has(proc)) return
-          const now = Date.now()
-          const canRestart =
-            this.attempt &&
-            this.autoRestartCount < MAX_AUTO_RESTARTS &&
-            now - this.lastAutoRestart > MIN_RESTART_INTERVAL_MS
-          if (canRestart) {
-            // Capture crashed mid-recording (e.g. gdigrab "error 5" access denied). Auto-restart it
-            // so the person gets the full recording as joined pieces instead of a cut-short file.
-            this.autoRestartCount++
-            this.lastAutoRestart = now
-            if (this.ticker) clearInterval(this.ticker)
-            this.ticker = null
-            this.doneSeconds += (now - this.startedAt) / 1000
-            this.doneBytes = this.status.bytes
-            this.doneDropped = this.status.droppedFrames
-            this.proc = null
-            this.log?.write(`\n# capture crashed — auto-restarting (${this.autoRestartCount}/${MAX_AUTO_RESTARTS})\n`)
-            // Track the restart in this.transition so that stop() waits for it instead of returning
-            // early because proc is null — otherwise hitting Stop during the restart window silently
-            // drops the recording without opening the editor.
-            this.transition = this.doResume(this.attempt!).catch(() => {
-              this.stopping = this.finish('Could not restart screen capture after it was interrupted.')
-            }).finally(() => (this.transition = null))
-          } else {
-            this.stopping = this.finish(`Recording stopped unexpectedly: ${stderrTail.trim().split(/\r?\n/).pop() ?? ''}`)
-          }
+          if (NO_ROOM.test(stderrTail)) this.stopping = this.finish('Your disk is full, so the recording stopped. What was recorded until then is saved.')
+          else this.transition = this.comeBack(attempt, piecePath).finally(() => (this.transition = null))
         })
         resolve()
       }
@@ -292,6 +284,8 @@ export class Recorder extends EventEmitter {
       this.retired.delete(old)
       this.notBefore = Date.now() + LIGHTEN_AGAIN_MS
       this.log?.write(`\n! that did not work: ${(err as Error).message}\n`)
+      // (and the old one broke off in the meantime: nobody else looks after that)
+      if (old.exitCode !== null && !this.stopping) await this.comeBack(attempt, piece)
       return
     }
     this.attempt = light
@@ -301,6 +295,54 @@ export class Recorder extends EventEmitter {
     this.doneSeconds = before + (to - from) / 1000
     await this.catchUp(old, to, piece)
     await this.closeProcess(old)
+  }
+
+  /**
+   * The picture broke off: Windows took the screen away (it was locked, "Do you want to allow this app…", another resolution), or the capture crashed. The recording
+   * goes on in a new piece as soon as there is a picture again, however often that happens and however long it takes. Until then it is as if it was paused, and
+   * Stop saves what there is. (It once tried only once. When that failed nothing was recorded any more, and Stop did nothing at all.)
+   */
+  private async comeBack(attempt: Attempt, piece: string): Promise<void> {
+    const broke = Date.now()
+    const tight = broke - this.lastBreak < TIGHT_MS
+    this.lastBreak = broke
+    this.waiting = true
+    if (this.ticker) clearInterval(this.ticker)
+    this.ticker = null
+    this.proc = null
+    const seconds = (broke - this.startedAt) / 1000
+    const before = this.doneSeconds
+    this.doneSeconds += seconds
+    this.doneBytes = this.status.bytes
+    this.doneDropped = this.status.droppedFrames
+    this.log?.write(`\n# the picture broke off after ${seconds.toFixed(1)}s of this piece: ${this.stderrTail.trim().split(/\r?\n/).pop() ?? ''}\n`)
+    this.update({ state: 'paused', resuming: true, interrupted: true, speed: null, elapsed: this.doneSeconds })
+    const along = this.alongside
+    await along?.pause()
+    // (the timer should say how long the video is)
+    const real = existsSync(piece) ? (await probeMedia(piece))?.duration : undefined
+    if (real && real > 0 && real < seconds + 5) this.doneSeconds = before + real
+    for (let n = 0; this.waiting; n++) {
+      if (n || tight) for (let t = 0; t < (tight ? 3 : 1) * COME_BACK_MS && this.waiting; t += 100) await new Promise((r) => setTimeout(r, 100))
+      if (n === 2) this.update({ warning: NO_SCREEN })
+      // (a camera goes on at the very moment the picture does, so it is looked at first whether there is one)
+      if (along && !(await along.works(attempt))) continue
+      if (!this.waiting) break
+      const launched = this.launch(attempt, segmentPathFor(this.finalPath, ++this.pieceCount), FIRST_FRAME_TIMEOUT_MS)
+      const together = along?.goOn(launched)
+      try {
+        await launched
+        await together
+        this.waiting = false
+        this.log?.write(`\n# there is a picture again after ${((Date.now() - broke) / 1000).toFixed(1)}s (try ${n + 1})\n`)
+        if (this.status.warning === NO_SCREEN) this.update({ warning: undefined })
+        return
+      } catch (err) {
+        await together
+        if (n < 3) this.log?.write(`\n# still no picture: ${(err as Error).message}\n`)
+      }
+    }
+    if (this.status.warning === NO_SCREEN) this.update({ warning: undefined })
   }
 
   /** Pauses: the capture stops and the piece recorded so far is closed. Resume starts a new piece from here. */
@@ -362,13 +404,19 @@ export class Recorder extends EventEmitter {
   async stop(): Promise<void> {
     const pressed = Date.now()
     if (this.stopping) return this.stopping
+    const waited = this.waiting
+    if (waited) {
+      this.waiting = false
+      this.update({ state: 'saving', resuming: false, interrupted: false })
+      this.starting?.kill('SIGKILL')
+    }
     if (this.lightening) {
       this.update({ state: 'saving' })
       this.starting?.kill('SIGKILL')
     }
     if (this.transition) await this.transition
     if (this.stopping) return this.stopping
-    if (!this.proc && this.status.state !== 'paused') return
+    if (!this.proc && this.status.state !== 'paused' && !waited) return
     this.stopping = this.finish(undefined, pressed)
     return this.stopping
   }
@@ -483,11 +531,28 @@ export class Recorder extends EventEmitter {
     return { verdict }
   }
 
+  /** Whatever goes wrong while the recording is put together (a full disk…), the app must not hang, and what was recorded must stay. */
   private async finish(error?: string, pressed?: number): Promise<void> {
+    try {
+      await this.finishUp(error, pressed)
+    } catch (err) {
+      const reason = (err as Error).message
+      this.log?.write(`\n! could not be finished: ${reason}\n`)
+      this.log?.end()
+      this.log = null
+      this.proc = null
+      this.pieces = []
+      this.stopping = null
+      this.update({ state: 'idle', resuming: false, interrupted: false })
+      this.emit('recorded', this.finalPath, { ok: false, reason, unfinished: true, stderr: this.stderrTail, log: this.logPath, stretches: [] } satisfies RecordedInfo)
+    }
+  }
+
+  private async finishUp(error?: string, pressed?: number): Promise<void> {
     const proc = this.proc
     if (this.ticker) clearInterval(this.ticker)
     this.ticker = null
-    this.update({ state: 'saving', resuming: false })
+    this.update({ state: 'saving', resuming: false, interrupted: false })
 
     if (proc && pressed) await this.catchUp(proc, pressed)
     if (proc) await this.closeProcess(proc)

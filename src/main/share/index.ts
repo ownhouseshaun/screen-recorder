@@ -104,7 +104,7 @@ export class Sharing {
       to = null
       tell('link', 100)
       const link = await makeLink(k, o.service, this.call, await this.access(k, null), file)
-      clipboard.writeText(link.url)
+      await clipboard.writeText(link.url).catch(() => undefined)
       return { ok: true, link }
     } catch (e) {
       const stopped = job.signal.aborted
@@ -167,6 +167,6 @@ export function registerSharing(ipc: IpcMain, sharing: Sharing, allowed: (page: 
   })
   ipc.handle('share:copy', (_e, url: unknown) => {
     const safe = safeUrl(url)
-    if (safe) clipboard.writeText(safe)
+    if (safe) void clipboard.writeText(safe).catch(() => undefined)
   })
 }

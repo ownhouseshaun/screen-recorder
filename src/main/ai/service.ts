@@ -53,6 +53,7 @@ export interface Backend {
   anthropicBase?: string
 }
 
+const ANTHROPIC = 'https://api.anthropic.com'
 const TIMEOUT_MS = 120_000
 /** Looking at many pictures takes a service longer. */
 const LOOKING_MS = 300_000
@@ -95,7 +96,9 @@ function describe(kind: AiErrorKind, provider: AiProvider, detail = ''): AiError
 
 async function askAnthropic(b: Backend, system: string, turns: Turn[], signal?: AbortSignal): Promise<Reply> {
   if (!b.key) throw describe('key', 'anthropic')
-  const client = new Anthropic({ apiKey: b.key, fetch: b.fetch as never, baseURL: b.anthropicBase, maxRetries: 1, timeout: patience(turns) })
+  // The library also goes by settings of the computer (ANTHROPIC_BASE_URL and others). Another program's setting could send the key elsewhere: this app has none.
+  for (const k of Object.keys(process.env)) if (/^ANTHROPIC_/i.test(k)) delete process.env[k]
+  const client = new Anthropic({ apiKey: b.key, authToken: null, fetch: b.fetch as never, baseURL: b.anthropicBase ?? ANTHROPIC, maxRetries: 1, timeout: patience(turns) })
   const messages: Anthropic.MessageParam[] = turns.map((t) => ({
     role: t.role,
     content: t.stills?.length

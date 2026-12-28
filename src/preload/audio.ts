@@ -27,7 +27,8 @@ const bridge: AudioBridgeApi = {
   onCameraStop: (fn) => handle('camera:stop', fn as Handler),
   cameraChunk: (chunk) => ipcRenderer.send('camera:chunk', chunk),
   pcm: (source, chunk) => ipcRenderer.send('audio:pcm', source, chunk),
-  levels: (levels) => ipcRenderer.send('audio:levels', levels)
+  levels: (levels) => ipcRenderer.send('audio:levels', levels),
+  trouble: (t) => ipcRenderer.send('audio:trouble', t)
 }
 
 contextBridge.exposeInMainWorld('audioBridge', bridge)

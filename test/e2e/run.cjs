@@ -27,6 +27,8 @@ const { windowSuite, WINDOWS } = require('./window-suite.cjs')
 const { keysSuite } = require('./keys-suite.cjs')
 const { backdropSuite } = require('./backdrop-suite.cjs')
 const { wholeSuite } = require('./whole-suite.cjs')
+const { goneSuite } = require('./gone-suite.cjs')
+const { soakSuite } = require('./soak-suite.cjs')
 const { clicksSuite } = require('./clicks-suite.cjs')
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -37,7 +39,13 @@ fs.mkdirSync(RESULTS, { recursive: true })
 
 const target = process.argv[2]
 const isWin = process.platform === 'win32'
-const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-e2e-'))
+// E2E_ODD=1: everything in a folder like that of somebody whose name isn't written with the 26 plain letters (Windows has no : * ? " < > | in names)
+const base = process.env.E2E_ODD ? path.join(os.tmpdir(), 'José Müller 日本 & Söhne’s 100% #1') : os.tmpdir()
+if (process.env.E2E_ODD) {
+  fs.mkdirSync(base, { recursive: true })
+  for (const k of ['TEMP', 'TMP', 'TMPDIR']) process.env[k] = base
+}
+const userData = fs.mkdtempSync(path.join(base, 'sr-e2e-'))
 const outDir = path.join(userData, 'saved')
 
 const ONLY = (process.env.E2E_ONLY || '').split(',').filter((x) => x && x !== 'all')
@@ -489,7 +497,7 @@ async function snap(app, main, label, { region, delay = 0 } = {}) {
 
 const shotFile = (name, ext = 'png') => path.join(shotDir, `${name}.${ext}`)
 const idleNow = async (main) => (await main.evaluate(() => window.api.getStatus())).state === 'idle'
-const clipboardSize = (app) => app.evaluate(({ clipboard }) => clipboard.readImage().getSize())
+const clipboardSize = (app) => app.evaluate(async ({ clipboard, nativeImage }) => { const it = (await clipboard.read()).find((x) => x.types.includes('image/png')); return it ? nativeImage.createFromBuffer(Buffer.from(await (await it.getType('image/png')).arrayBuffer())).getSize() : { width: 0, height: 0 } })
 
 /** Drags across the canvas (fractions of its size) with the mouse. */
 async function dragOnCanvas(page, from, to) {
@@ -1159,6 +1167,13 @@ async function save(app, editor, name) {
 
     // 2) The editor, used the way a person uses it: cut, comment, shapes, media, music, title card, brand, crop → save
     if (only('whole')) await wholeSuite({ app, main, userData, isWin, check, log, sleep, setSettings, waitForWindow, waitGone, FFMPEG })
+    // (not part of "everything": it takes most of an hour)
+    if (ONLY.includes('soak')) await soakSuite({ app, main, userData, isWin, check, log, sleep, setSettings, waitForWindow, ff, info, FFMPEG })
+    if (only('gone')) {
+      const probe = (f) => { const m = /Duration: (\d+):(\d+):(\d+\.\d+)/.exec(info(f)); return m ? { duration: +m[1] * 3600 + +m[2] * 60 + +m[3] } : null }
+      const loud = (f, from, seconds) => Number(/max_volume: (-?[\d.]+) dB/.exec(ff(['-hide_banner', '-ss', String(Math.max(0, from)), '-t', String(seconds), '-i', f, '-map', '0:a:0', '-af', 'volumedetect', '-f', 'null', '-']).stderr)?.[1] ?? -99)
+      await goneSuite({ app, main, userData, isWin, check, log, sleep, setSettings, waitForWindow, waitGone, probe, loud })
+    }
 
     if (only('clicks')) await clicksSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, finishSaved, waitForWindow, ff, FFMPEG })
 

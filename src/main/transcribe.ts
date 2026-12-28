@@ -121,7 +121,7 @@ export class Transcriber {
   /** Downloads the model the first time (progress as 0–100), keeping it under the app's own data folder. */
   async ensureModel(progress: (p: TranscribeProgress) => void): Promise<void> {
     if (this.hasModel()) return
-    const override = process.env.SCREEN_SNAP_MODEL_URL
+    const override = !app.isPackaged && process.env.SCREEN_SNAP_MODEL_URL
     const url = override && LOCAL_URL.test(override) ? override : MODEL.url
     mkdirSync(modelDir(), { recursive: true })
     const part = `${modelPath()}.part`
@@ -133,6 +133,8 @@ export class Transcriber {
     if (!res.ok || !res.body) throw new Error(`The speech model couldn’t be downloaded (${res.status}). Check the internet connection and try again.`)
     const total = Number(res.headers.get('content-length')) || MODEL.bytes
     const out = createWriteStream(part)
+    let bad: Error | null = null
+    out.on('error', (e) => (bad = e))
     const hash = createHash('sha256')
     let got = 0
     let shown = -1
@@ -141,6 +143,7 @@ export class Transcriber {
       for (;;) {
         const { done, value } = await reader.read()
         if (done) break
+        if (bad) throw bad
         hash.update(value)
         got += value.length
         if (!out.write(value)) await once(out, 'drain')
@@ -151,7 +154,8 @@ export class Transcriber {
         }
       }
       out.end()
-      await once(out, 'close')
+      if (!out.closed) await once(out, 'close')
+      if (bad) throw bad
     } catch (err) {
       out.destroy()
       rmSync(part, { force: true })

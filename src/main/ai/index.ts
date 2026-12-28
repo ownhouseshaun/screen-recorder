@@ -72,7 +72,7 @@ function connection(s: Settings): { b: Backend } | { problem: string } {
     b: {
       provider: s.aiProvider, tier: s.aiTier, model: '', base: base.base, key,
       fetch: ((input: string | URL | Request, init?: RequestInit) => net.fetch(input as string, init as never)) as typeof fetch,
-      anthropicBase: !app.isPackaged ? process.env.SCREEN_SNAP_AI_ANTHROPIC_URL : undefined
+      anthropicBase: (!app.isPackaged && process.env.SCREEN_SNAP_AI_ANTHROPIC_URL) || undefined
     }
   }
 }

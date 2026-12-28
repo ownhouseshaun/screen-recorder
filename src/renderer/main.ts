@@ -566,12 +566,13 @@ function renderStatus(s: RecordingStatus): void {
     idle: 'Ready', selecting: 'Choose what to record…', countdown: 'Starting…', recording: 'Recording', paused: 'Paused', saving: 'Finishing…',
     snapping: 'Taking screenshot…'
   }[s.state]
+  if (s.interrupted) el.chip.textContent = 'Waiting…'
   el.recordLabel.textContent =
     s.state === 'saving' ? 'Finishing recording…' : s.state === 'selecting' ? 'Choose what to record' : 'Start recording'
 
   el.recView.classList.toggle('paused', paused)
   el.pauseBtn.disabled = Boolean(s.resuming)
-  el.pauseText.textContent = paused ? (s.resuming ? 'Resuming…' : 'Resume') : 'Pause'
+  el.pauseText.textContent = paused ? (s.interrupted ? 'Waiting…' : s.resuming ? 'Resuming…' : 'Resume') : 'Pause'
   el.pauseIcon.className = `ico ${paused ? 'play' : 'bars'}`
   if (recording) {
     el.timer.textContent = formatTime(s.elapsed)

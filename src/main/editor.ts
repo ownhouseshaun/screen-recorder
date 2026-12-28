@@ -7,7 +7,7 @@ import { buildCopyArgs, buildProxyArgs, TRACK_NAMES } from './args.ts'
 import { chooseEncoder, ffmpegPath, needsBasicTuning, runFfmpeg, runFfmpegBinary } from './ffmpeg.ts'
 import { mediaUrl, addedMediaUrl } from './media-protocol.ts'
 import { showInFolder } from './store-files.ts'
-import { ProgressParser, parseMediaInfo } from './parse.ts'
+import { FROM_ELSEWHERE, isMediaFile, ProgressParser, parseMediaInfo } from './parse.ts'
 import { cameraFileFor, cameraInfoFor, clicksFileFor, isKept, keysFileFor, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, resolvePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
 import { buildProjectArgs, shortCommand, cropPixels, type ExportMedia, type ExportPicture } from './project-export.ts'
 import { findChanges, findEdge, takePicture } from './look.ts'
@@ -660,12 +660,20 @@ export class EditorController {
 
   private async addMedia(paths: string[], kind: 'clip' | 'music' | 'any'): Promise<MediaInfo[]> {
     const out: MediaInfo[] = []
+    const refused: string[] = []
     for (const path of paths.slice(0, 40)) {
       if (!existsSync(path) || !statSync(path).isFile()) continue
       const ext = extOf(path)
       const allowed = kind === 'music' ? [...AUDIO_EXT, ...VIDEO_EXT] : kind === 'clip' ? [...VIDEO_EXT, ...IMAGE_EXT] : [...VIDEO_EXT, ...IMAGE_EXT, ...AUDIO_EXT]
-      if (!allowed.includes(ext)) continue
-      const { stderr } = await runFfmpeg(['-hide_banner', '-i', path])
+      if (!allowed.includes(ext)) {
+        refused.push(basename(path))
+        continue
+      }
+      const { stderr } = await runFfmpeg(['-hide_banner', ...FROM_ELSEWHERE, '-i', path])
+      if (!isMediaFile(stderr)) {
+        refused.push(basename(path))
+        continue
+      }
       const d = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(stderr)
       const duration = d ? Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3]) : 0
       let info: Omit<MediaInfo, 'id' | 'url' | 'name'> | null = null
@@ -684,12 +692,21 @@ export class EditorController {
           info = { kind: image ? 'image' : 'video', duration: image ? 0 : v.duration, width: v.width, height: v.height, hasAudio: !image && v.hasAudio }
         }
       }
-      if (!info) continue
+      if (!info) {
+        refused.push(basename(path))
+        continue
+      }
       const id = `m${++this.counter}`
       const full: MediaInfo = { ...info, id, name: basename(path), url: addedMediaUrl(id) }
       this.added.set(id, { info: full, path })
       out.push(full)
     }
+    // (not waited for: what did fit is added in the meantime)
+    if (refused.length && this.win && !this.win.isDestroyed())
+      void dialog.showMessageBox(this.win, {
+        type: 'info', buttons: ['OK'], message: refused.length === 1 ? `“${refused[0].slice(0, 80)}” can’t be added` : `${refused.length} files can’t be added`,
+        detail: `Screen Snap can’t read ${refused.length === 1 ? 'this file' : `these files: ${refused.slice(0, 5).join(', ').slice(0, 300)}`}. Save it as MP4 (a video), MP3 (a sound) or PNG (a picture) and try again.`
+      })
     return out
   }
 

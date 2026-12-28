@@ -11,6 +11,7 @@ import { registerSharing, Sharing } from './share/index.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
 import { HowTo } from './howto.ts'
+import { guardSession, guardWindows } from './guard.ts'
 import { openPath, showInFolder } from './store-files.ts'
 import { EditorController } from './editor.ts'
 import { videoClicks, videoKeys } from './click-times.ts'
@@ -28,10 +29,11 @@ import { macDisplayOrder } from './mac-helper.ts'
 import { handleMediaProtocol, registerMediaScheme, setAddedMediaResolver } from './media-protocol.ts'
 import { cameraFileFor, cameraInfoFor, cameraRawFor, clicksFileFor, damagedOf, joinListFor, keysFileFor, listKept, listPending, pendingDir, projectSize, readKept, recoverInterrupted, removePending, resolvePending, segmentsOf, setAside, thumbFileFor } from './pending.ts'
 import { alignCamera, convertCamera, writeCameraInfo } from './camera.ts'
-import { Recorder, type RecordedInfo } from './recorder.ts'
+import { Recorder, type Alongside, type RecordedInfo } from './recorder.ts'
+import { GETTING_LOW, inWords, roomLeft, TOO_LITTLE } from './room.ts'
 import { checkStructure } from './verify.ts'
 import { getSettings, updateSettings } from './settings.ts'
-import type { OverlayResult } from '../shared/api.ts'
+import type { OverlayResult, SoundTrouble } from '../shared/api.ts'
 import type { CaptureMode, Capabilities, DisplayInfo, ProjectEntry, Rect, Settings } from '../shared/types.ts'
 import { acceleratorLabel } from '../shared/hotkeys.ts'
 import { awayPlacement, BAR_HEIGHT, BAR_WIDTH, barPlacement, overlaps } from './placement.ts'
@@ -84,6 +86,7 @@ const updating = updateAtWork()
 if (updating) openAfterUpdate()
 // Already open: the copy that is running comes to the front (see 'second-instance'), and this one must not touch anything.
 const isFirst = !updating && app.requestSingleInstanceLock()
+guardWindows()
 if (!isFirst) app.exit(0)
 
 function loadPage(win: BrowserWindow, page: Page, query: Record<string, string> = {}): void {
@@ -929,6 +932,11 @@ async function startRecording(): Promise<void> {
   const s = getSettings()
   startAborted = false
   recorder.update({ error: undefined, warning: undefined })
+  stoppedFor = undefined
+  soundNote = ''
+  recorder.update({ soundTrouble: undefined })
+  const room = await roomLeft(pendingDir())
+  if (room < TOO_LITTLE) throw new Error(`There is not enough room on your disk to record (${inWords(room)} left). Delete something, or saved projects you no longer need, and try again.`)
   if (IS_MAC) await ensureMacPermissions(s)
 
   hidePanel()
@@ -951,7 +959,7 @@ async function startRecording(): Promise<void> {
 
   let audioInputs: AudioInput[] = []
   let audioLabel: string | undefined
-  let warning: string | undefined
+  let warning: string | undefined = room < GETTING_LOW ? `There is only ${inWords(room)} left on your disk. The recording stops by itself, and is saved, before it is full.` : undefined
   if (s.systemAudio || s.micEnabled) {
     try {
       const res = await audio.start(await audioConfig(s), true)
@@ -1045,6 +1053,7 @@ async function startRecording(): Promise<void> {
       audio.startCamera(cameraRawFor(finalPath)).then(
         (startedAt) => {
           cameraSession = { startedAt, clockAtLaunch, stopping: null, rawPath: cameraRawFor(finalPath), videoPath: cameraFileFor(finalPath) }
+          recorder.alongside = cameraAlongside(clockAtLaunch)
           recorder.update({ camera: true })
           showSelfView(display, s.cameraDevice)
         },
@@ -1077,6 +1086,36 @@ async function startRecording(): Promise<void> {
   }
   recorder.update({ audio: audioLabel, warning, countdown: undefined })
 }
+
+/** Why the app stopped the recording by itself. */
+let stoppedFor: string | undefined
+let lookedAtRoom = 0
+/** A full disk would cut the recording off, and there would be no room to finish it. So it is stopped before that. */
+async function watchRoom(): Promise<void> {
+  if (Date.now() - lookedAtRoom < 5000) return
+  lookedAtRoom = Date.now()
+  const room = await roomLeft(pendingDir())
+  if (room >= TOO_LITTLE || recorder.getStatus().state !== 'recording') return
+  stoppedFor = `Your disk is almost full (${inWords(room)} left), so the recording was stopped and saved. Make some room before you record again.`
+  await recorder.stop()
+}
+
+/** When Windows takes the screen away for a while, the camera waits together with the picture, and goes on at the same moment. */
+const cameraAlongside = (clockAtLaunch: boolean): Alongside => ({
+  pause: () => audio.pauseCamera(),
+  works: async (a) => (await runFfmpeg(buildTryArgs(a), 4000)).ok,
+  goOn: async (launched) => {
+    if (clockAtLaunch) {
+      // (as after a pause: the new piece's clock starts when FFmpeg connects to the sound)
+      let failed = false
+      const connected = audio.nextConnect(20000).then((yes) => (yes && !failed ? audio.resumeCamera() : undefined))
+      await launched.then(() => connected, () => {
+        failed = true
+        return audio.pauseCamera()
+      })
+    } else await launched.then(() => audio.resumeCamera(), () => undefined)
+  }
+})
 
 /** Notices the clicks while recording; `clickArea` = the part of the desktop being recorded (null = clicks aren't wanted). */
 const clicks = new ClickWatcher()
@@ -1290,6 +1329,7 @@ function registerIpc(): void {
 
 recorder.on('status', (status) => {
   if (status.state === 'recording' || status.state === 'paused') clicks.pause(status.state === 'paused')
+  if (status.state === 'recording') void watchRoom()
   if (status.state === 'saving') {
     const seen = clicks.stop()
     if (clickArea) recorder.addNote(`clicks noticed: ${seen.filter((k) => !k.up).length}; to zoom in on: ${clicks.spots().length}; sound connected at ${audio.firstConnectAt ? new Date(audio.connectAfter(recorder.firstSpawnAt)).toISOString() : '-'}`)
@@ -1334,11 +1374,17 @@ async function finishCameraFor(file: string, ok: boolean): Promise<void> {
 
 recorder.on('recorded', async (file: string, info: RecordedInfo) => {
   keepClicks(file, info)
+  recorder.alongside = null
   void audio.stop()
   closeBar()
   restorePanel()
   await finishCameraFor(file, info.ok)
   // Never open the review window on a recording that doesn't play — say what went wrong instead.
+  if (info.unfinished) {
+    recorder.update({ pending: newestPending(), error: `The recording could not be finished: ${info.reason ?? ''}\nNothing is lost: it is still there. Make some room on your disk if it is full, then close Screen Snap and open it again, and it is put together.\nFull details: ${info.log}` })
+    showMainWindow()
+    return
+  }
   if (!info.ok) {
     setAside([file, ...segmentsOf(file)])
     const [kept] = damagedOf(file)
@@ -1350,10 +1396,29 @@ recorder.on('recorded', async (file: string, info: RecordedInfo) => {
     showMainWindow()
     return
   }
-  recorder.update({ pending: basename(file), ...(info.note ? { warning: info.note } : {}) })
+  const say = [stoppedFor, info.note, soundNote].filter(Boolean).join('\n')
+  recorder.update({ pending: basename(file), ...(say ? { warning: say } : {}) })
   // Always open the editor for the new recording — the person just stopped recording and expects
   // to review it. If the editor was open with an older project, switch it to the new recording.
   editor.open(file)
+})
+
+/** What to say when the recording is done, about sound that was missing for a while. */
+let soundNote = ''
+audio.on('trouble', (t: SoundTrouble) => {
+  const { state, elapsed } = recorder.getStatus()
+  if (state !== 'recording' && state !== 'paused') return
+  const at = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, '0')}`
+  const mic = t.source === 'mic'
+  const said = {
+    gone: mic ? 'Your microphone is gone: it was unplugged, or its battery is empty. The recording goes on without your voice until it is back.' : 'The sound of the computer can’t be recorded right now. The recording goes on without it until it is back.',
+    instead: `Your microphone is gone: it was unplugged, or its battery is empty. The recording goes on with “${t.device || 'another microphone'}”.`,
+    back: ''
+  }[t.state]
+  recorder.addNote(`sound at ${at}: ${t.source} ${t.state} ${t.device}`)
+  if (t.state === 'gone') soundNote = `${mic ? 'Your microphone was' : 'The sound of the computer was'} gone at ${at}, so a part of this video has no ${mic ? 'voice' : 'computer sound'}.`
+  if (t.state === 'instead') soundNote = `Your microphone was gone at ${at}. From there the video has the sound of “${t.device || 'another microphone'}”.`
+  recorder.update({ warning: said || undefined, soundTrouble: { gone: mic ? 'no mic' : 'no sound', instead: 'other mic', back: undefined }[t.state] })
 })
 
 audio.on('levels', (levels) => mainWindow?.webContents.send('audio:levels', levels))
@@ -1377,6 +1442,7 @@ void app.whenReady().then(async () => {
   if (!isFirst) return
   if (process.platform === 'win32') app.setAppUserModelId('com.shaunownhouse.screensnap')
   migrateFromOldName()
+  guardSession()
   clearShotTmp()
   handleMediaProtocol()
   registerIpc()

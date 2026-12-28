@@ -358,3 +358,28 @@ test('the list of models comes from the service, and a missing list is explained
   await assert.rejects(listModels(backend({ base: locked.url })), (e: AiError) => e.kind === 'key')
   locked.server.close()
 })
+
+test('a setting of the computer can’t send the Anthropic key anywhere else', async () => {
+  // (another program can have set these; the library goes by them when it isn't told otherwise)
+  const names = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS'] as const
+  const before = names.map((n) => process.env[n])
+  process.env.ANTHROPIC_BASE_URL = 'https://somewhere.example/else'
+  process.env.ANTHROPIC_AUTH_TOKEN = 'the-token-of-another-program'
+  process.env.ANTHROPIC_CUSTOM_HEADERS = 'x-extra: something'
+  const asked: Array<{ url: string; headers: Headers }> = []
+  try {
+    const call = (async (url: string, init: RequestInit) => {
+      asked.push({ url: String(url), headers: new Headers(init.headers) })
+      return new Response(JSON.stringify(anthropicMessage(PLAN).body), { headers: { 'content-type': 'application/json' } })
+    }) as unknown as typeof fetch
+    await askPlan(backend({ provider: 'anthropic', model: 'claude-sonnet-5-6', fetch: call }), 'S', 'U')
+  } finally {
+    names.forEach((n, i) => (before[i] === undefined ? delete process.env[n] : (process.env[n] = before[i])))
+  }
+  assert.ok(asked.length > 0)
+  for (const a of asked) {
+    assert.match(a.url, /^https:\/\/api\.anthropic\.com\//)
+    assert.equal(a.headers.get('authorization'), 'Bearer sk-test-12345678')
+    assert.equal(a.headers.get('x-extra'), null)
+  }
+})

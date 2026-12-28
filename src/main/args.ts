@@ -281,9 +281,10 @@ export function buildRecordArgs(o: RecordArgsInput): string[] {
   args.push(...encoderArgs(encoder, o.quality, out.width * out.height * o.fps, o.basicTuning), '-g', String(o.fps * 2))
   args.push(...COLOR_TAGS)
   if (audio.maps.length) args.push(...audioEncodeArgs(o.quality))
-  // Fragmented MP4 stays playable up to the last keyframe if the app or PC crashes mid-recording.
+  // Fragmented MP4 stays playable up to its last piece if the app or PC crashes mid-recording. The pieces are a second long and go to the disk at once: with a screen on
+  // which little happens they used to wait until there was enough to write, and after six seconds there was still nothing on the disk.
   // A deep muxing queue lets audio wait for a slow-starting video encoder instead of aborting.
-  args.push('-max_muxing_queue_size', '8192', '-f', 'mp4', '-movflags', '+frag_keyframe+empty_moov+default_base_moof')
+  args.push('-max_muxing_queue_size', '8192', '-f', 'mp4', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '1000000', '-flush_packets', '1')
   args.push('-stats_period', '0.5', '-progress', 'pipe:1', o.outputPath)
   return args
 }

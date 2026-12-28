@@ -3,8 +3,85 @@ import type { AudioConfigPayload } from '../shared/api.ts'
 const bridge = window.audioBridge
 
 let ctx: AudioContext | null = null
-let streams: MediaStream[] = []
 let meterTimer: ReturnType<typeof setInterval> | null = null
+
+/** One sound that is being recorded. What it comes from can be replaced while it runs; the rest stays as it is, so the recording never notices. */
+interface Source {
+  name: 'system' | 'mic'
+  into: GainNode
+  from: MediaStreamAudioSourceNode | null
+  stream: MediaStream | null
+  /** Opens it again. `second`: with whatever there is, when the one that was chosen can't be had. */
+  open: (second: boolean) => Promise<MediaStream>
+  /** It comes from another device than the one that was chosen. */
+  instead: boolean
+  busy: boolean
+}
+let sources: Source[] = []
+/** The device the computer plays its sound on. */
+let playsOn = ''
+const TRY_AGAIN_MS = 2000
+
+const speakers = async (): Promise<string> => {
+  const d = (await navigator.mediaDevices.enumerateDevices()).find((x) => x.kind === 'audiooutput' && x.deviceId === 'default')
+  return d ? `${d.groupId} ${d.label}` : ''
+}
+
+function plug(s: Source, stream: MediaStream): void {
+  const before = { from: s.from, stream: s.stream }
+  s.stream = stream
+  s.from = ctx!.createMediaStreamSource(stream)
+  s.from.connect(s.into)
+  before.from?.disconnect()
+  before.stream?.getTracks().forEach((t) => {
+    t.onended = null
+    t.stop()
+  })
+  // (unplugged, its battery empty, or taken away by Windows)
+  for (const t of stream.getAudioTracks()) t.onended = () => void again(s, true)
+}
+
+/**
+ * A device has gone, or the computer plays its sound on another one now (a headset that was plugged in): opens it again, for as long as it takes. In between
+ * there is silence, so picture and sound stay together. `gone`: there is nothing to go on with in the meantime, and the person has to know.
+ */
+async function again(s: Source, gone: boolean): Promise<void> {
+  if (s.busy || !sources.includes(s)) return
+  s.busy = true
+  try {
+    for (let n = 0; sources.includes(s); n++) {
+      for (const second of s.name === 'mic' ? [false, true] : [false]) {
+        // (it works with another one already: that is only left for the one that was chosen)
+        if (second && s.instead && !gone) return
+        const stream = await s.open(second).catch(() => null)
+        if (!stream) continue
+        if (!sources.includes(s)) return stream.getTracks().forEach((t) => t.stop())
+        const was = s.instead
+        plug(s, stream)
+        s.instead = second
+        if (second) bridge.trouble({ source: s.name, state: 'instead', device: stream.getAudioTracks()[0]?.label ?? '' })
+        else if (gone || was) bridge.trouble({ source: s.name, state: 'back', device: '' })
+        return
+      }
+      if (!gone) return
+      if (n === 0) bridge.trouble({ source: s.name, state: 'gone', device: '' })
+      await new Promise((r) => setTimeout(r, TRY_AGAIN_MS))
+    }
+  } finally {
+    s.busy = false
+  }
+}
+
+navigator.mediaDevices.addEventListener('devicechange', () => {
+  void (async () => {
+    if (!sources.length) return
+    if (ctx && ctx.state !== 'running') await ctx.resume().catch(() => undefined)
+    const now = await speakers()
+    const moved = now !== playsOn
+    playsOn = now
+    for (const s of sources) if (s.name === 'system' ? moved : s.instead) void again(s, false)
+  })()
+})
 
 function errorText(err: unknown): string {
   const e = err as DOMException
@@ -23,8 +100,8 @@ function peak(analyser: AnalyserNode, buf: Float32Array): number {
 async function stop(): Promise<void> {
   if (meterTimer) clearInterval(meterTimer)
   meterTimer = null
-  streams.forEach((s) => s.getTracks().forEach((t) => t.stop()))
-  streams = []
+  for (const s of sources) s.stream?.getTracks().forEach((t) => { t.onended = null; t.stop() })
+  sources = []
   if (ctx) await ctx.close().catch(() => undefined)
   ctx = null
 }
@@ -39,7 +116,7 @@ async function start(cfg: AudioConfigPayload): Promise<{ started: string[]; erro
   // Each source is captured on its own (computer sound and microphone are never merged here), so the recording keeps
   // them apart and the editor can treat them separately. FFmpeg makes the mix.
   const meters: Record<'system' | 'mic', AnalyserNode | null> = { system: null, mic: null }
-  const attach = (stream: MediaStream, volume: number, name: 'system' | 'mic'): void => {
+  const attach = (stream: MediaStream, volume: number, name: 'system' | 'mic', open: Source['open']): void => {
     const capture = new AudioWorkletNode(ctx!, 'pcm-capture', {
       numberOfInputs: 1,
       numberOfOutputs: 1,
@@ -51,13 +128,13 @@ async function start(cfg: AudioConfigPayload): Promise<{ started: string[]; erro
     // The worklet only runs while something pulls on it, so route it to a silent output.
     const silent = new GainNode(ctx!, { gain: 0 })
     capture.connect(silent).connect(ctx!.destination)
-    const source = ctx!.createMediaStreamSource(stream)
     const gain = new GainNode(ctx!, { gain: volume })
     const analyser = new AnalyserNode(ctx!, { fftSize: 1024 })
-    source.connect(gain)
     gain.connect(capture)
     gain.connect(analyser)
-    streams.push(stream)
+    const source: Source = { name, into: gain, from: null, stream: null, open, instead: false, busy: false }
+    sources.push(source)
+    plug(source, stream)
     meters[name] = analyser
     started.push(name)
   }
@@ -78,7 +155,7 @@ async function start(cfg: AudioConfigPayload): Promise<{ started: string[]; erro
       )
     })
 
-  const openSystem = async (): Promise<void> => {
+  const system = async (): Promise<MediaStream> => {
     // Chromium's desktop source with audio = WASAPI loopback of everything the PC is playing.
     const stream = await withTimeout(
       navigator.mediaDevices.getUserMedia({
@@ -91,14 +168,14 @@ async function start(cfg: AudioConfigPayload): Promise<{ started: string[]; erro
       t.stop()
       stream.removeTrack(t)
     })
-    attach(stream, cfg.systemVolume, 'system')
+    return stream
   }
 
-  const openMic = async (): Promise<void> => {
-    const stream = await withTimeout(
+  const mic = (second: boolean): Promise<MediaStream> =>
+    withTimeout(
       navigator.mediaDevices.getUserMedia({
         audio: {
-          deviceId: cfg.mic === 'default' ? undefined : { exact: cfg.mic! },
+          deviceId: second || cfg.mic === 'default' ? undefined : { exact: cfg.mic! },
           echoCancellation: false,
           autoGainControl: false,
           noiseSuppression: cfg.noiseSuppression
@@ -106,16 +183,16 @@ async function start(cfg: AudioConfigPayload): Promise<{ started: string[]; erro
       }),
       8000
     )
-    attach(stream, cfg.micVolume, 'mic')
-  }
 
   const jobs: { label: string; run: Promise<void> }[] = []
-  if (cfg.system) jobs.push({ label: 'Computer sound', run: openSystem() })
-  if (cfg.mic) jobs.push({ label: 'Microphone', run: openMic() })
+  if (cfg.system) jobs.push({ label: 'Computer sound', run: system().then((s) => attach(s, cfg.systemVolume, 'system', system)) })
+  if (cfg.mic) jobs.push({ label: 'Microphone', run: mic(false).then((s) => attach(s, cfg.micVolume, 'mic', mic)) })
   const settled = await Promise.allSettled(jobs.map((j) => j.run))
   settled.forEach((r, i) => {
     if (r.status === 'rejected') errors.push(`${jobs[i].label}: ${errorText(r.reason)}`)
   })
+
+  playsOn = await speakers().catch(() => '')
 
   const buf = new Float32Array(1024)
   meterTimer = setInterval(() => {

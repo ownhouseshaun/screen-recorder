@@ -326,6 +326,15 @@ export interface AudioBridgeApi {
   onListDevices(fn: (opts?: { prime?: boolean }) => Promise<MicInfo[]>): void
   pcm(source: 'system' | 'mic', chunk: Float32Array): void
   levels(levels: AudioLevels): void
+  trouble(t: SoundTrouble): void
+}
+
+/** A microphone, or the sound of the computer, that went away while it was recorded. */
+export interface SoundTrouble {
+  source: 'system' | 'mic'
+  /** gone: silence for now; instead: it goes on with another device; back: it is all right again. */
+  state: 'gone' | 'instead' | 'back'
+  device: string
 }
 
 /** For the window "How to use Screen Snap". */

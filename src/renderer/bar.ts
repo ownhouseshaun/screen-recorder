@@ -51,10 +51,14 @@ function render(s: RecordingStatus): void {
       : s.state === 'recording'
         ? zoomed
           ? 'Zoom ✓'
-          : formatTime(s.elapsed)
+          : s.soundTrouble
+            ? `${formatTime(s.elapsed)} · ${s.soundTrouble}`
+            : formatTime(s.elapsed)
         : s.state === 'paused'
           ? s.resuming
-            ? 'Resuming…'
+            ? s.interrupted
+              ? 'Waiting for the screen…'
+              : 'Resuming…'
             : `Paused ${formatTime(s.elapsed)}`
         : s.state === 'saving'
           ? 'Finishing…'

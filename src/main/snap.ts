@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, clipboard, desktopCapturer, nativeImage, screen, type Display } from 'electron'
+import { app, desktopCapturer, nativeImage, screen, type Display } from 'electron'
+import { copyPicture } from './copy-picture.ts'
 import type { RecordArgsInput } from './args.ts'
 import { buildShotArgs } from './barprobe.ts'
 import { cropBox, pngSize } from './crop.ts'
@@ -83,7 +84,7 @@ export class Snapper {
       if (!picked) return
       const png = cropCapture(frames.get(picked.display.id)!, picked.display, picked.rect)
 
-      if (s.shotClipboard) clipboard.writeImage(nativeImage.createFromBuffer(png, { scaleFactor: 1 }))
+      if (s.shotClipboard) await copyPicture(png)
       this.deps.open(png)
     } catch (err) {
       this.deps.fail(`The screenshot failed: ${(err as Error).message}`)

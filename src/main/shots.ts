@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { BrowserWindow, clipboard, dialog, ipcMain, nativeImage } from 'electron'
+import { BrowserWindow, dialog, ipcMain, nativeImage } from 'electron'
+import { copyPicture } from './copy-picture.ts'
 import { buildImageConvertArgs } from './args.ts'
 import { runFfmpeg } from './ffmpeg.ts'
 import { sanitizeFileName, uniquePath } from './pending.ts'
@@ -63,11 +64,10 @@ export class ShotReview {
       const en = entry(e)
       return en ? this.save(en, req) : { ok: false }
     })
-    ipcMain.handle('shot:copy', (e, req: ShotCopyRequest) => {
+    ipcMain.handle('shot:copy', async (e, req: ShotCopyRequest) => {
       const en = entry(e)
       if (!en) return false
-      clipboard.writeImage(nativeImage.createFromBuffer(this.bytes(en, req.png), { scaleFactor: 1 }))
-      return true
+      return copyPicture(this.bytes(en, req.png))
     })
     ipcMain.handle('shot:discard', async (e, edited: boolean) => {
       const en = entry(e)

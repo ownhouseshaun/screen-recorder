@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { BrowserWindow, ipcMain, type IpcMainEvent } from 'electron'
 import type { AudioInput } from './args.ts'
 import { spawnSystemAudio } from './mac-helper.ts'
-import type { CameraOpenPayload, CameraOpenResult } from '../shared/api.ts'
+import type { CameraOpenPayload, CameraOpenResult, SoundTrouble } from '../shared/api.ts'
 import type { AudioLevels, CameraInfo, MicInfo } from '../shared/types.ts'
 
 export interface AudioConfig {
@@ -138,6 +138,9 @@ export class AudioCapture extends EventEmitter {
       this.micLevel = levels.mic
       if (!this.helper) this.emit('levels', levels)
     })
+    ipcMain.on('audio:trouble', (e, t: SoundTrouble) => {
+      if (e.sender === this.win?.webContents) this.emit('trouble', t)
+    })
   }
 
   private ensureWindow(): Promise<void> {
@@ -191,7 +194,8 @@ export class AudioCapture extends EventEmitter {
   /** Starts recording the open camera into `file`; resolves with the wall-clock time recording began. */
   async startCamera(file: string): Promise<number> {
     this.camFile?.end()
-    this.camFile = createWriteStream(file)
+    // (a disk that is full: then the camera's picture ends there, and the recording goes on)
+    this.camFile = createWriteStream(file).on('error', () => undefined)
     const res = await this.request<{ startedAt: number }>('camera:start', undefined, 15000)
     return res.startedAt
   }

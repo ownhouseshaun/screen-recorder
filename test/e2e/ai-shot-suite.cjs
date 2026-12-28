@@ -107,7 +107,7 @@ async function aiShotSuite({ app, main, check, shot, sleep, display, decodeImage
     await shot(page, 'ask-shot-plan')
     await page.click('#copy')
     await sleep(400)
-    const copied = await app.evaluate(({ clipboard }) => clipboard.readImage().getSize())
+    const copied = await app.evaluate(async ({ clipboard, nativeImage }) => { const it = (await clipboard.read()).find((x) => x.types.includes('image/png')); return it ? nativeImage.createFromBuffer(Buffer.from(await (await it.getType('image/png')).arrayBuffer())).getSize() : { width: 0, height: 0 } })
     check('Ask AI (screenshot): a plan that isn’t applied is not in the picture that is copied', copied.width === display.w && copied.height === display.h, JSON.stringify(copied))
 
     // ---- tick, apply, undo ----

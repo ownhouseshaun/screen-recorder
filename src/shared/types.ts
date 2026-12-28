@@ -125,6 +125,8 @@ export interface RecordingStatus {
   countdown?: number
   /** Paused, and picking up again (the capture is starting back up). */
   resuming?: boolean
+  /** Together with `resuming`: Windows took the screen away; it goes on as soon as there is a picture again. */
+  interrupted?: boolean
   /** The webcam is being recorded with the screen. */
   camera?: boolean
   /** How often Z was pressed after a click, to zoom in there, in this recording. */
@@ -143,6 +145,8 @@ export interface RecordingStatus {
   lastShot?: string
   error?: string
   warning?: string
+  /** Something is wrong with the sound right now, in a word or two, for the bar. */
+  soundTrouble?: string
 }
 
 export interface AudioLevels {
