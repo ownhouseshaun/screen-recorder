@@ -18,7 +18,9 @@ export const joinListFor = (file: string): string => file.replace(/\.mp4$/i, '.p
 export const cameraRawFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.webm')
 export const cameraFileFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.mp4')
 /** For every picture of the camera, where the person is in it (made for another background; see cutout.ts). Not a .mp4: those are recordings. */
-export const cameraMaskFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.mask.mkv')
+export const cameraMaskFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.person.mkv')
+/** The ones of 1.1.272 to 1.1.282, which cut off hands and were late: they are made again, and these go. */
+export const formerMaskFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.mask.mkv')
 export const cameraInfoFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.json')
 /** Where the person clicked while it was recorded. */
 export const clicksFileFor = (file: string): string => file.replace(/\.mp4$/i, '.clicks.json')
@@ -138,7 +140,7 @@ export async function removeWhenFree(file: string, tries = 40): Promise<void> {
 }
 
 export function removePending(file: string, tries?: number): void {
-  for (const p of [file, proxyPathFor(file), joinListFor(file), cameraRawFor(file), cameraFileFor(file), cameraMaskFor(file), `${cameraMaskFor(file)}.part`, cameraInfoFor(file), clicksFileFor(file), keysFileFor(file), trackFileFor(file, 'pc'), trackFileFor(file, 'mic'), projectFileFor(file), keptFileFor(file), thumbFileFor(file), ...segmentsOf(file)]) {
+  for (const p of [file, proxyPathFor(file), joinListFor(file), cameraRawFor(file), cameraFileFor(file), cameraMaskFor(file), `${cameraMaskFor(file)}.part`, formerMaskFor(file), `${formerMaskFor(file)}.part`, cameraInfoFor(file), clicksFileFor(file), keysFileFor(file), trackFileFor(file, 'pc'), trackFileFor(file, 'mic'), projectFileFor(file), keptFileFor(file), thumbFileFor(file), ...segmentsOf(file)]) {
     retryBusy(() => rmSync(p, { force: true }), tries)
   }
   retryBusy(() => rmSync(mediaDirFor(file), { recursive: true, force: true }), tries)

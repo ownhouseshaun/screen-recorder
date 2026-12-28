@@ -1,8 +1,7 @@
 /** What a worker can be asked (see worker.ts). */
 export type Ask =
   | { what: 'live'; picture: ImageBitmap; first: boolean }
-  | { what: 'sure'; rgb: Uint8Array; w: number; h: number; count: number }
-  | { what: 'mask'; rgb: Uint8Array; all: Float32Array; w: number; h: number; count: number }
+  | { what: 'all'; rgb: Uint8Array; w: number; h: number; count: number }
 
 export class Helper {
   private readonly worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })

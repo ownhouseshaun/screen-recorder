@@ -1,4 +1,4 @@
-import type { CameraBackground } from '../../shared/cutout.ts'
+import { LIVE, type CameraBackground } from '../../shared/cutout.ts'
 import { Painter } from './paint.ts'
 import { Helper } from './team.ts'
 
@@ -99,12 +99,12 @@ export class LiveCutout {
     let full: ImageBitmap | null = null
     try {
       full = await createImageBitmap(this.video)
-      const small = await createImageBitmap(full, { resizeWidth: 256, resizeHeight: 256, resizeQuality: 'medium' })
-      const mix = await this.helper!.ask<Float32Array>({ what: 'live', picture: small, first: this.first }, [small])
+      const small = await createImageBitmap(full, { resizeWidth: LIVE.w, resizeHeight: LIVE.h, resizeQuality: 'medium' })
+      const mask = await this.helper!.ask<Uint8Array>({ what: 'live', picture: small, first: this.first }, [small])
       if (!this.closed) {
         this.first = false
         if (this.canvas.width !== full.width || this.canvas.height !== full.height) Object.assign(this.canvas, { width: full.width, height: full.height })
-        this.painter!.setMask(mix)
+        this.painter!.setMask(mask, LIVE)
         this.painter!.draw(full, this.look)
         this.count++
         this.took = performance.now() - t

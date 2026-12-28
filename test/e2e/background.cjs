@@ -98,7 +98,7 @@ async function main() {
     await shown(ed, 'editor')
     const inEd = await seen(ed, '#pips canvas.cutout').catch(() => null)
     check('Background: the editor shows what was chosen, and the choice is with the camera', inEd && ROOM.every((r) => orange(colour(inEd, r))) && (await ed.getAttribute('#background-props [data-kind=picture]', 'aria-pressed')) === 'true', inEd && ROOM.map((r) => colour(inEd, r)).join(' / '))
-    const mask = camera.replace(/\.camera\.mp4$/, '.camera.mask.mkv')
+    const mask = camera.replace(/\.camera\.mp4$/, '.camera.person.mkv')
     const quiet = await until(() => fs.existsSync(mask), 120000)
     check('Background: it is worked out quietly in the meantime, for every single picture', quiet && frames(mask) === frames(camera) && frames(camera) > 60, `${frames(mask)} of ${frames(camera)}`)
 
@@ -195,7 +195,7 @@ async function main() {
     await until(() => !app.windows().some((w) => !w.isClosed() && w.url().includes('editor.html')), 30000)
     await panel.evaluate((id) => window.api.deleteProject(id), list[0]?.id)
     await sleep(800)
-    check('Background: a project can be deleted right after it was closed, and everything that was made for it goes', !fs.readdirSync(pend).some((f) => /mask|camera/.test(f)) && !(fs.existsSync(path.join(dir, 'data', 'cutout')) && fs.readdirSync(path.join(dir, 'data', 'cutout')).length), fs.readdirSync(pend).join(', '))
+    check('Background: a project can be deleted right after it was closed, and everything that was made for it goes', !fs.readdirSync(pend).some((f) => /person|mask|camera/.test(f)) && !(fs.existsSync(path.join(dir, 'data', 'cutout')) && fs.readdirSync(path.join(dir, 'data', 'cutout')).length), fs.readdirSync(pend).join(', '))
 
     // ---- thrown away at once ----
     // (Windows doesn't delete a file that a program has open, and right after recording several of them are busy with it)
@@ -206,7 +206,7 @@ async function main() {
     await panel.evaluate(() => window.api.toggleRecording())
     const ed2 = await page('editor.html', 90000)
     await ed2.waitForFunction(() => window.__editor?.store?.project, null, { timeout: 60000 })
-    const busy = await until(() => fs.readdirSync(pend).some((f) => f.endsWith('.mask.mkv.part')), 20000, 30)
+    const busy = await until(() => fs.readdirSync(pend).some((f) => f.endsWith('.person.mkv.part')), 20000, 30)
     const t1 = Date.now()
     await ed2.evaluate(() => window.editor.discard()).catch(() => undefined)
     const gone = await until(() => fs.readdirSync(pend).length === 0, 15000, 50)

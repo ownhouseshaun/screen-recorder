@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, renameSync, rmSync } from 'node:fs'
 import type { MaskJob } from '../shared/api.ts'
+import { FULL } from '../shared/cutout.ts'
 import { ffmpegPath, letGo } from './ffmpeg.ts'
 import { probeMedia } from './verify.ts'
 
@@ -10,9 +11,6 @@ import { probeMedia } from './verify.ts'
  * finds them runs in the editor's window, see renderer/cutout), and FFmpeg puts the person in front of whatever was chosen (compose.ts). The camera's own file is never
  * changed.
  */
-
-/** The size the masks are made in. The edges are as sharp as in a picture of this size, and the camera is mostly shown small. */
-const WIDE = 640
 
 /** How many bytes are kept ready. */
 const ENOUGH = 40_000_000
@@ -42,8 +40,8 @@ export class MaskMaker {
     const turn = this.turn
     const [meta] = await Promise.all([probeMedia(camera), before])
     if (turn !== this.turn || !meta || !meta.width || !meta.height) return null
-    const w = WIDE
-    const h = Math.max(2, Math.round((WIDE * meta.height) / meta.width / 2) * 2)
+    // (the size the network looks at, whatever the shape of the picture: the mask is stretched to it again when it is used)
+    const { w, h } = FULL
     this.size = w * h
     this.out = out
     this.part = `${out}.part`

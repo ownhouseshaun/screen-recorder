@@ -1,4 +1,4 @@
-import { EDGE, reachOf, SECOND, SIDE, SMALL, type CameraBackground } from '../../shared/cutout.ts'
+import { reachOf, SECOND, SMALL, type CameraBackground } from '../../shared/cutout.ts'
 
 /**
  * Puts a person in front of a blurred background or a picture, on the graphics card. The background is blurred without the person: otherwise their colours would run
@@ -16,8 +16,14 @@ vec3 seen(vec2 q) { vec2 p = way(q); return texture(cam, stacked ? vec2(p.x, p.y
 float person(vec2 q) {
   vec2 p = way(q);
   if (stacked) return texture(cam, vec2(p.x, 0.5 + clamp(p.y, 0.002, 0.998) * 0.5)).g;
-  vec4 m = texture(mixed, p);
-  return smoothstep(${EDGE.from.toFixed(3)}, ${EDGE.to.toFixed(3)}, dot(m.rgb, seen(q)) + m.a);
+  // the mask is much smaller than the picture: read softly between its points (as FFmpeg's bicubic does), or its steps would be seen
+  vec2 size = vec2(textureSize(mixed, 0)); vec2 t = p * size - 0.5; vec2 f = fract(t); t -= f;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)); vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f); vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)); vec2 w3 = f * f * (-0.5 + 0.5 * f);
+  vec2 w12 = w1 + w2; vec2 at0 = (t - 0.5) / size; vec2 at3 = (t + 2.5) / size; vec2 at12 = (t + 0.5 + w2 / w12) / size;
+  float r = texture(mixed, vec2(at0.x, at0.y)).r * w0.x * w0.y + texture(mixed, vec2(at12.x, at0.y)).r * w12.x * w0.y + texture(mixed, vec2(at3.x, at0.y)).r * w3.x * w0.y
+    + texture(mixed, vec2(at0.x, at12.y)).r * w0.x * w12.y + texture(mixed, vec2(at12.x, at12.y)).r * w12.x * w12.y + texture(mixed, vec2(at3.x, at12.y)).r * w3.x * w12.y
+    + texture(mixed, vec2(at0.x, at3.y)).r * w0.x * w3.y + texture(mixed, vec2(at12.x, at3.y)).r * w12.x * w3.y + texture(mixed, vec2(at3.x, at3.y)).r * w3.x * w3.y;
+  return clamp(r, 0.0, 1.0);
 }`
 
 const BEHIND = `#version 300 es
@@ -70,8 +76,6 @@ export class Painter {
       gl.bindTexture(gl.TEXTURE_2D, t)
       gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, this.small.w, this.small.h)
     }
-    gl.bindTexture(gl.TEXTURE_2D, this.tex.mixed)
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, SIDE, SIDE)
     this.frame = gl.createFramebuffer()!
   }
 
@@ -98,11 +102,12 @@ export class Painter {
     this.picture = { w, h }
   }
 
-  /** The numbers of EdgeFinder for the picture that is drawn next. */
-  setMask(mix: Float32Array): void {
+  /** What is the person in the picture that is drawn next (a byte for every point). */
+  setMask(mask: Uint8Array, { w, h }: { w: number; h: number }): void {
     const gl = this.gl
     gl.bindTexture(gl.TEXTURE_2D, this.tex.mixed)
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SIDE, SIDE, gl.RGBA, gl.FLOAT, mix)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, mask)
   }
 
   private use(p: WebGLProgram, textures: Partial<Record<string, WebGLTexture>>): (name: string) => WebGLUniformLocation | null {

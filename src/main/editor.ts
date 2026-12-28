@@ -8,7 +8,7 @@ import { chooseEncoder, ffmpegPath, needsBasicTuning, runFfmpeg, runFfmpegBinary
 import { mediaUrl, addedMediaUrl } from './media-protocol.ts'
 import { showInFolder } from './store-files.ts'
 import { FROM_ELSEWHERE, isMediaFile, ProgressParser, parseMediaInfo } from './parse.ts'
-import { cameraFileFor, cameraInfoFor, cameraMaskFor, clicksFileFor, isKept, keysFileFor, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, removeWhenFree, resolvePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
+import { cameraFileFor, cameraInfoFor, cameraMaskFor, clicksFileFor, formerMaskFor, isKept, keysFileFor, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, removeWhenFree, resolvePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
 import { buildProjectArgs, shortCommand, cropPixels, type ExportMedia, type ExportPicture } from './project-export.ts'
 import { findChanges, findEdge, takePicture } from './look.ts'
 import { silenced } from '../shared/words.ts'
@@ -1105,6 +1105,7 @@ export class EditorController {
     const file = this.file
     if (!file || !this.win || this.win.isDestroyed()) return Promise.resolve(false)
     if (existsSync(cameraMaskFor(file))) return Promise.resolve(true)
+    rmSync(formerMaskFor(file), { force: true })
     if (this.masking?.of !== file) {
       this.masking?.settle(false)
       let settle: (ok: boolean) => void = () => undefined

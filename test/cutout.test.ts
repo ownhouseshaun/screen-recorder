@@ -6,10 +6,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createRequire } from 'node:module'
 import { composeArgs } from '../src/main/compose.ts'
-import { AS_IT_IS, cleanBackground, EdgeFinder, firm, PICTURES, sharpMask, shrink, SIDE, sigmaOf, steady } from '../src/shared/cutout.ts'
+import { AS_IT_IS, Calm, cleanBackground, PICTURES, shrink, sigmaOf } from '../src/shared/cutout.ts'
 
 const ffmpeg = createRequire(import.meta.url)('../scripts/ffmpeg.cjs') as string
-const N = SIDE * SIDE
 const ff = (...args: string[]): Buffer => {
   const r = spawnSync(ffmpeg, ['-v', 'error', '-y', ...args], { maxBuffer: 1e9 })
   assert.equal(r.status, 0, r.stderr.toString())
@@ -24,35 +23,63 @@ test('what is behind the person is always something the app knows', () => {
   for (const p of PICTURES) assert.ok(existsSync(join(import.meta.dirname, `../resources/backgrounds/${p.id}.webp`)), p.id)
 })
 
-test('the mask is firm, follows somebody who moves at once, and doesn’t flicker', () => {
-  assert.equal(firm(0.2), 0)
-  assert.equal(firm(0.95), 1)
-  const last = steady(new Float32Array(4), [1, 0, 1, 0], true)
-  assert.deepEqual([...last], [1, 0, 1, 0])
-  // the network is a little less sure for one picture: hardly anything of that is seen
-  steady(last, [0.74, 0.5, 1, 0], false)
-  assert.ok(last[0] > 0.9 && last[1] < 0.1, [...last].join())
-  // somebody walked in, and somebody went away
-  steady(last, [1, 1, 0, 0], false)
-  assert.ok(last[1] > 0.9 && last[2] < 0.1, [...last].join())
+/** A grey picture with a light square in it, with the grain of a webcam: red, green and blue after each other. */
+const W = 96, H = 64
+const seen = (at: number, seed: number): Float32Array => {
+  let r = seed * 7919 + 1
+  const grain = (): number => ((r = (r * 48271) % 2147483647) / 2147483647 - 0.5) * 0.16
+  const one = Float32Array.from({ length: W * H }, (_, i) => (i % W >= at && i % W < at + 24 && i / W > 16 ? 0.75 : 0.3))
+  return Float32Array.from({ length: W * H * 3 }, (_, i) => one[i % (W * H)] + grain())
+}
+/** What a network says that isn't quite sure: right, give or take a little, with another opinion every time. */
+const said = (at: number, seed: number, unsure: number): Float32Array => {
+  let r = seed * 104729 + 3
+  return Float32Array.from({ length: W * H }, (_, i) => {
+    r = (r * 48271) % 2147483647
+    return Math.min(1, Math.max(0, (i % W >= at && i % W < at + 24 && i / W > 16 ? 0.85 : 0.15) + (r / 2147483647 - 0.5) * unsure))
+  })
+}
+
+test('where nothing moves the outline doesn’t flicker, however grainy the picture is', () => {
+  const calm = new Calm({ w: W, h: H })
+  const free = new Calm({ w: W, h: H })
+  let [with_, without] = [0, 0]
+  let a = new Uint8Array(W * H), b = new Uint8Array(W * H)
+  for (let k = 0; k < 24; k++) {
+    free.forget()
+    const [now, raw] = [calm.next(seen(30, k), said(30, k, 0.9)), free.next(seen(30, k), said(30, k, 0.9))]
+    if (k > 6) for (let i = 0; i < W * H; i++) {
+      with_ += Math.abs(now[i] - a[i])
+      without += Math.abs(raw[i] - b[i])
+    }
+    a = now
+    b = raw
+  }
+  assert.ok(with_ < without * 0.45, `it changes ${(with_ / without).toFixed(2)} times as much as without`)
 })
 
-test('the edge is where the picture has it, not where the network thought it was', () => {
-  // a light person in front of something dark; the mask is two points too wide on both sides
-  const big = 512
-  const rgb = new Uint8Array(big * big * 3)
-  for (let y = 0; y < big; y++) for (let x = 0; x < big; x++) rgb.fill(x >= 200 && x < 330 ? 205 : 40, (y * big + x) * 3, (y * big + x) * 3 + 3)
-  const small = shrink(rgb, big, big, 3, new Float32Array(N * 3))
-  assert.ok(Math.abs(small[128 * SIDE + 130] - 205 / 255) < 0.01 && Math.abs(small[128 * SIDE + 20] - 40 / 255) < 0.01)
-  const mask = new Float32Array(N)
-  for (let y = 0; y < SIDE; y++) for (let x = 98; x < 167; x++) mask[y * SIDE + x] = 1
-  const mix = new EdgeFinder().run([0, 1, 2].map((c) => small.subarray(c * N, (c + 1) * N)), mask)
-  const out = sharpMask(mix, { w: SIDE, h: SIDE }, rgb, big, big, 3, new Uint8Array(big * big))
-  const row = (x: number): number => out[256 * big + x]
-  assert.ok(row(265) > 250 && row(20) < 5)
-  // the network alone would say 1 from 196 to 334
-  assert.ok(row(203) > 200 && row(326) > 200, `the person is whole: ${row(203)} ${row(326)}`)
-  assert.ok(row(197) < 125 && row(332) < 125, `and it ends with the picture: ${row(197)} ${row(203)} ${row(326)} ${row(332)}`)
+test('where somebody moves it is there at once: nothing of the room stays behind them, and nothing of them is cut off', () => {
+  const calm = new Calm({ w: W, h: H })
+  let out = new Uint8Array(W * H)
+  for (let k = 0; k < 8; k++) out = calm.next(seen(20, k), said(20, k, 0.1))
+  // a hand that goes 12 points further with every picture
+  for (let k = 1; k <= 4; k++) {
+    const at = 20 + k * 12
+    out = calm.next(seen(at, 50 + k), said(at, 50 + k, 0.1))
+    const row = out.subarray(40 * W, 41 * W)
+    for (let x = 0; x < W; x++) {
+      if (x >= at && x < at + 24) assert.ok(row[x] > 235, `picture ${k}: a piece of the hand is missing at ${x} (${row[x]})`)
+      else assert.ok(row[x] < 20, `picture ${k}: a piece of the room is seen at ${x} (${row[x]})`)
+    }
+  }
+})
+
+test('a smaller picture is the mean of the big one, of any shape', () => {
+  const big = new Uint8Array(200 * 100 * 4)
+  for (let i = 0; i < 200 * 100; i++) big.set(i % 200 < 100 ? [255, 0, 51, 9] : [0, 255, 102, 9], i * 4)
+  const small = shrink(big, 200, 100, 4, { w: 20, h: 8 })
+  const at = (x: number, y: number): number[] => [0, 1, 2].map((c) => Math.round(small[c * 160 + y * 20 + x] * 100) / 100)
+  assert.deepEqual([at(3, 4), at(15, 7)], [[1, 0, 0.2], [0, 1, 0.4]])
 })
 
 test('the finished picture: the person as they were, another room, and nothing of them in the blur', () => {

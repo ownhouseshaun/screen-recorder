@@ -8,13 +8,14 @@ Screen Snap includes, or downloads, the following. Each is used under its own li
 | [Electron](https://www.electronjs.org) | the app shell | MIT |
 | [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript) (`@anthropic-ai/sdk` 1.25.0) | talking to Anthropic when the optional Ask AI helper is set to use it | Apache-2.0 (full text in the package's `LICENSE` file, included in the app) |
 | [ONNX Runtime Web](https://onnxruntime.ai) (`onnxruntime-web` 1.31.1) | runs the small network that finds a person in the picture of the camera | MIT (text below) |
-| [MediaPipe Selfie Segmentation](https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter) by Google, in the form of [onnx-community](https://huggingface.co/onnx-community/mediapipe_selfie_segmentation) | that small network, for another background behind the camera | Apache-2.0 (text below) |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | the speech-recognition program of the Transcript tool (built from release v1.9.6 by this project's build) | MIT, Copyright (c) 2023-2026 The ggml authors |
 | [Whisper](https://github.com/openai/whisper) "small" model, as converted and compressed for whisper.cpp | the speech model the Transcript tool downloads the first time it is used | MIT, Copyright (c) 2022 OpenAI |
 | [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict) (`resources/words-en.gz`, shortened, with some quick ways of saying small words added) | how English words are said, to find exactly where they begin and end | BSD-style, Copyright (C) 1993-2015 Carnegie Mellon University (below) |
 | RNNoise model "beguiling-drafter" from [rnnoise-models](https://github.com/GregorR/rnnoise-models) (`resources/noise.rnnn`) | taking background noise out, with FFmpeg's own filter | not subject to copyright, says its maker |
 
 The small networks in `src/shared/sounds/weights.ts` and `um-weights.ts` (see `tools/word-borders`) and in `resources/voices.bin` (see `tools/one-voice`) were made by this project. They learned from the [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/corpus/) (CC BY 4.0), [LibriSpeech](https://www.openslr.org/12) by Vassil Panayotov and others (CC BY 4.0) and [DisfluencySpeech](https://huggingface.co/datasets/amaai-lab/DisfluencySpeech) (Apache-2.0), with the [Montreal Forced Aligner](https://montreal-forced-aligner.readthedocs.io) (MIT; its English model CC BY 4.0) and the voice encoder of [Resemblyzer](https://github.com/resemble-ai/Resemblyzer) (Apache-2.0) as teachers. None of that speech, and neither of those programs, is in the app, except for one sentence: the example voice in “How to use Screen Snap” (`src/renderer/howto/*.mp3`) is a recording from DisfluencySpeech (Apache-2.0), changed by Screen Snap itself to show what it does.
+
+The small network that finds the person in front of a camera (`src/renderer/cutout/person.onnx`, see `tools/person-finder`) was made by this project too. It began as [MobileNetV4](https://huggingface.co/timm/mobilenetv4_conv_small.e2400_r224_in1k) from timm by Ross Wightman (Apache-2.0, text below) and learned from photos of [Open Images](https://storage.googleapis.com/openimages/web/index.html) (CC BY 2.0, by their photographers on Flickr), in which [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) (MIT) had marked the people. None of those photos, and not BiRefNet, is in the app.
 
 The test sample `test/fixtures/jfk.wav` is an excerpt of a 1961 speech by President John F. Kennedy and is in the public domain. It is also the television that can be heard in the example of “Remove the TV and noise”.
 
@@ -50,7 +51,7 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-## Apache licence 2.0 (MediaPipe Selfie Segmentation)
+## Apache licence 2.0 (MobileNetV4)
 
 Apache License
 
