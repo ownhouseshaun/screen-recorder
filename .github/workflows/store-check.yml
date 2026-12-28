@@ -1,0 +1,94 @@
+name: Store check
+# The Microsoft Store version on a real Windows computer: the package, Microsoft's own test (the Windows App Certification Kit) and the app used from inside it.
+# Only on request ([store] in the message): the name in the package is a stand-in, so that this needs nothing from Partner Center.
+on:
+  push:
+    branches: [editor-v3]
+permissions:
+  contents: read
+jobs:
+  store:
+    if: contains(github.event.head_commit.message, '[store]')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The speech engine for the Transcript tool: whisper.cpp, built from a pinned release as one program with no extra files, and shipped
+      # inside the app (it needs a processor with AVX2, which is every PC since about 2013). It is cached, so most runs skip the build.
+      - name: Cache the speech engine
+        id: whisper-cache
+        uses: actions/cache@v4
+        with:
+          path: resources/whisper/win
+          key: whisper-win-v1.9.6-96ec4d9-a
+      - name: Build the speech engine (whisper.cpp)
+        if: steps.whisper-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          git clone --quiet --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp build/whisper-src
+          test "$(git -C build/whisper-src rev-parse HEAD)" = "96ec4d9823e9d0211944172da35f9f29134af990"
+          cmake -S build/whisper-src -B build/whisper -A x64 -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF \
+            -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_OPENMP=OFF \
+            -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build build/whisper --config Release --target whisper-cli -j 4
+          mkdir -p resources/whisper/win
+          cp "$(find build/whisper -name whisper-cli.exe | head -1)" resources/whisper/win/whisper-cli.exe
+      - name: Check the speech engine starts
+        shell: bash
+        run: |
+          ls -la resources/whisper/win
+          resources/whisper/win/whisper-cli.exe -h 2>&1 | head -3
+
+      - run: npm run build
+      - name: Package for Microsoft Store
+        shell: bash
+        run: |
+          npx electron-builder --win appx --publish never -c.extraMetadata.version=1.9.0 \
+            -c.appx.identityName=Placeholder.ScreenSnap -c.appx.publisher=CN=ScreenSnapTest -c.appx.publisherDisplayName=Placeholder "-c.appx.displayName=Screen Snap"
+          ls -la dist
+      - name: Declare microphone and camera, sign it for this computer
+        shell: pwsh
+        run: ./scripts/store-package.ps1 -Try
+      # Windows' own media stack (used by Media Player and Photos) must be present to test playback.
+      - name: Make sure Windows Media Foundation is installed
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "$env:SystemRoot\System32\mfplat.dll")) {
+            Install-WindowsFeature Server-Media-Foundation | Format-List
+          }
+          Get-ChildItem "$env:SystemRoot\System32" -Filter 'mf*.dll' | Select-Object -First 8 Name | Format-Table -HideTableHeaders
+          Get-Command powershell.exe | Select-Object -ExpandProperty Source
+          Add-Type -AssemblyName System.Runtime.WindowsRuntime
+          [Environment]::OSVersion.VersionString
+
+      - name: The app in its Store package
+        shell: bash
+        env:
+          STORE_KEEP: store-exe.txt
+        run: node test/e2e/store.cjs "$(ls dist/*.appx)"
+      - name: The whole test, inside the Store package
+        if: always()
+        shell: bash
+        env:
+          E2E_ONLY: panel,clicks,window,howto,screenshots
+        run: test -f store-exe.txt && node test/e2e/run.cjs "$(cat store-exe.txt)"
+      - name: Taken off again
+        if: always()
+        shell: bash
+        run: node test/e2e/store.cjs "$(ls dist/*.appx)"
+      - name: Microsoft's own test (Windows App Certification Kit)
+        if: always()
+        shell: pwsh
+        run: ./scripts/store-certify.ps1 -Package (Get-ChildItem dist -Filter *.appx | Select-Object -First 1).FullName
+      - uses: actions/upload-artifact@v7
+        if: always()
+        continue-on-error: true
+        with:
+          name: store-check
+          path: test-results
+          retention-days: 3

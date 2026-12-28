@@ -259,27 +259,7 @@ jobs:
 
       - name: Declare microphone and camera in Store package
         shell: pwsh
-        run: |
-          $pkg = Get-ChildItem dist -Filter *.appx | Select-Object -First 1
-          $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter makeappx.exe |
-            Where-Object FullName -like '*\x64\*' | Sort-Object FullName -Descending | Select-Object -First 1
-          $dir = Join-Path $env:RUNNER_TEMP 'appx'
-          & $makeappx.FullName unpack /p $pkg.FullName /d $dir /o | Out-Null
-          # makeappx regenerates these on pack and refuses to pack them; brackets need -LiteralPath.
-          foreach ($f in 'AppxBlockMap.xml', '[Content_Types].xml', 'AppxSignature.p7x') {
-            Remove-Item -LiteralPath (Join-Path $dir $f) -ErrorAction SilentlyContinue
-          }
-          $manifest = Join-Path $dir 'AppxManifest.xml'
-          $xml = Get-Content $manifest -Raw
-          foreach ($cap in 'microphone', 'webcam') {
-            if ($xml -notmatch "DeviceCapability Name=`"$cap`"") {
-              $xml = $xml -replace '</Capabilities>', "  <DeviceCapability Name=`"$cap`"/></Capabilities>"
-            }
-          }
-          Set-Content -Path $manifest -Value $xml -Encoding UTF8
-          & $makeappx.FullName pack /d $dir /p $pkg.FullName /o | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "makeappx pack failed" }
-          Select-String -Path $manifest -Pattern 'Capability'
+        run: ./scripts/store-package.ps1
 
       - uses: actions/upload-artifact@v7
         if: env.STORE_READY == '1'

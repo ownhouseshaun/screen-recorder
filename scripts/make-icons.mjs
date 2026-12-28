@@ -118,8 +118,29 @@ writeFileSync(`${out}/mac/trayRec@2x.png`, png(32, trayRec))
 const mark = (u, v) => (snip(u, v, { m: 0.2, l: 0.2, t: 0.075, dot: 0.13 }) ? RED : NONE)
 const wide = (u, v) => mark(u - (310 / 150 - 1) / 2, v)
 mkdirSync(`${out}/appx`, { recursive: true })
-writeFileSync(`${out}/appx/StoreLogo.png`, png(50, app))
-writeFileSync(`${out}/appx/Square44x44Logo.png`, png(44, app))
-writeFileSync(`${out}/appx/Square150x150Logo.png`, png(150, mark))
-writeFileSync(`${out}/appx/Wide310x150Logo.png`, png(310, 150, wide))
+// Every size Windows asks for (a screen at 150 % takes scale-150, the taskbar takes a targetsize), so nothing is blown up and blurry.
+const whole = (u, v) => {
+  // on the taskbar and in the Start menu there is no margin round it
+  if (!roundedSquare(u, v, 0.2)) return NONE
+  return snip(u, v, { m: 0.22, l: 0.21, t: 0.08, dot: 0.14 }) ? RED : DARK
+}
+const TILES = [['StoreLogo', 50, 50, app], ['Square44x44Logo', 44, 44, whole], ['SmallTile', 71, 71, mark], ['Square150x150Logo', 150, 150, mark], ['LargeTile', 310, 310, mark], ['Wide310x150Logo', 310, 150, wide]]
+for (const [name, w, h, draw] of TILES) {
+  writeFileSync(`${out}/appx/${name}.png`, png(w, ...(w === h ? [draw] : [h, draw])))
+  for (const scale of [125, 150, 200, 400]) {
+    const [W, H] = [Math.round((w * scale) / 100), Math.round((h * scale) / 100)]
+    writeFileSync(`${out}/appx/${name}.scale-${scale}.png`, png(W, ...(w === h ? [draw] : [H, draw])))
+  }
+}
+for (const size of [16, 24, 32, 48, 256]) {
+  writeFileSync(`${out}/appx/Square44x44Logo.targetsize-${size}.png`, png(size, whole))
+  // "unplated": the taskbar shows it without a coloured square behind it
+  writeFileSync(`${out}/appx/Square44x44Logo.targetsize-${size}_altform-unplated.png`, png(size, whole))
+  writeFileSync(`${out}/appx/Square44x44Logo.targetsize-${size}_altform-lightunplated.png`, png(size, whole))
+}
+// for the page in the Store
+if (out === 'resources') {
+  mkdirSync('store/images', { recursive: true })
+  writeFileSync('store/images/icon-300.png', png(300, whole))
+}
 console.log('icons written to', out)
