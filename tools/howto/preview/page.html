@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Screen Snap how-to guide preview</title>
-<meta name="claude:search" content="A working preview of one page of an in-app how-to guide for the Screen Snap screen recorder. The page shows the real app while a mouse demonstrates how to take the ums out of a video, lets the viewer practise the same clicks, and plays the sound before and after. Dark interface with red accents, like an interactive product tour or tutorial.">
+<meta name="claude:search" content="A working preview of two pages of an in-app how-to guide for the Screen Snap screen recorder: record your screen, and take out the ums. A mouse demonstrates each task on pictures of the real app, the viewer practises the same clicks, and the ums page plays the sound before and after. Dark interface with red accents, like an interactive product tour or tutorial.">
 <meta name="viewport" content="width=device-width">
 <style>
 :root{color-scheme:dark;--bg:#101216;--s:#181b21;--s2:#20242c;--b:#2a2f39;--ink:#e8eaee;--m:#a3abb9;--a:#ef4444;--a2:#dc2626;--y:#fbbf24}
@@ -19,10 +19,12 @@ nav{border-right:1px solid var(--b);padding:14px 10px;font-size:14.5px}
 nav h2{margin:15px 10px 4px;font-size:13px;font-weight:600;color:var(--m)}
 nav button{display:block;width:100%;text-align:left;border:0;background:none;padding:7px 10px;border-radius:8px}
 nav button:hover{background:var(--s2)}
+nav button em{float:right;font-style:normal;font-size:13px;color:#7ee0a3}
 nav button[aria-current]{background:rgba(239,68,68,.15);color:#ffb4b4;font-weight:600}
 main{padding:24px 30px 60px;max-width:1010px}
 h1{font-size:32px;line-height:1.1;letter-spacing:-.015em;margin:0 0 6px;text-wrap:balance}
 .lead{margin:0 0 18px;color:var(--m);font-size:17px}
+.both{display:none;gap:8px;margin-bottom:16px}.both button{flex:1;border:1px solid var(--b);background:var(--s);border-radius:10px;min-height:44px;font-size:15px}
 .modes{display:inline-flex;gap:4px;padding:4px;background:var(--s);border:1px solid var(--b);border-radius:12px;margin-bottom:14px}
 .modes button{border:0;background:none;border-radius:9px;padding:9px 18px;font-weight:600;color:var(--m);min-height:44px}
 .modes button[aria-pressed=true]{background:var(--a2);color:#fff}
@@ -41,6 +43,7 @@ h1{font-size:32px;line-height:1.1;letter-spacing:-.015em;margin:0 0 6px;text-wra
 .hey.on{transform:translate(-50%,0)}
 .busy{position:absolute;inset:0;z-index:6;display:none;place-content:center;justify-items:center;gap:14px;background:rgba(10,11,14,.72);font-weight:600;font-size:19px}
 .busy.on{display:grid}
+.busy u{display:grid;place-items:center;width:150px;height:150px;border-radius:50%;background:rgba(16,18,22,.92);border:5px solid var(--a);text-decoration:none;font-size:80px;line-height:1;font-weight:700}
 .busy i{display:block;width:240px;height:8px;border-radius:9px;background:var(--b);overflow:hidden}
 .busy i::after{content:'';display:block;height:100%;background:var(--a);animation:fill 1.5s ease-out forwards}
 @keyframes fill{from{width:4%}to{width:100%}}
@@ -81,7 +84,7 @@ h2.t{font-size:25px;line-height:1.15;margin:0 0 4px}
 .note{margin-top:34px;padding:15px 18px;border-radius:12px;background:var(--s);border:1px solid var(--b);color:#cfd4dd;font-size:15.5px}
 .toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,90px);background:#f4f5f7;color:#14161a;padding:12px 18px;border-radius:11px;font-weight:600;font-size:15px;transition:transform .3s;z-index:20;max-width:min(92vw,560px);text-align:center}
 .toast.on{transform:translate(-50%,0)}
-@media(max-width:820px){.all{grid-template-columns:minmax(0,1fr)}nav{display:none}main{padding:18px 14px 60px}h1{font-size:27px}header input{display:none}.stage{height:clamp(290px,50vh,460px)}}
+@media(max-width:820px){.all{grid-template-columns:minmax(0,1fr)}nav{display:none}.both{display:flex}main{padding:18px 14px 60px}h1{font-size:27px}header input{display:none}.stage{height:clamp(290px,50vh,460px)}}
 @media(prefers-reduced-motion:reduce){.cam,.cur,.cam img{transition:none}.hot.hint{animation:none}}
 </style>
 </head>
@@ -90,8 +93,9 @@ h2.t{font-size:25px;line-height:1.15;margin:0 0 4px}
 <div class="all">
 <nav id="nav" aria-label="Pages"></nav>
 <main>
-<h1>Take out the “ums”</h1>
-<p class="lead">Three clicks, and they are gone from the sound and the picture.</p>
+<div class="both" id="both"><button data-page="record">Record your screen</button><button data-page="ums">Take out the “ums”</button></div>
+<h1 id="title">Record your screen</h1>
+<p class="lead" id="lead">Switch on your microphone, press the red button, and press Stop when you are done.</p>
 <div class="modes" role="group" aria-label="Watch or try"><button id="m-watch" aria-pressed="true">Watch how it’s done</button><button id="m-try" aria-pressed="false">Try it yourself</button></div>
 <div class="stage" id="stage">
   <div class="cam" id="cam"></div>
@@ -99,19 +103,19 @@ h2.t{font-size:25px;line-height:1.15;margin:0 0 4px}
   <span class="ring" id="ring"></span>
   <svg class="cur" id="cur" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2l15 11.2-6.7.9 3.9 7.3-3 1.6-3.9-7.4L4 20.4z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>
   <div class="hey" id="hey" role="status"></div>
-  <div class="busy" id="busy">The app listens to what you said…<i></i></div>
+  <div class="busy" id="busy"></div>
   <div class="end" id="end"></div>
 </div>
 <div class="say" aria-live="polite"><span class="n" id="n">1</span><div><b id="do"></b><span id="more"></span></div></div>
 <div class="go"><button class="p" id="pause">Pause</button><span id="dots" style="display:flex;flex:1"></span></div>
-<section id="hear">
+<section id="hear" hidden>
 <h2 class="t">Hear the difference</h2>
 <p class="lead" style="margin:0">The same recording, before and after. Switch while it plays.</p>
 <div class="ab"><button id="before" aria-pressed="false"></button><button id="after" aria-pressed="false"></button></div>
 <canvas class="wave" id="wave" role="img" aria-label="The sound as a wave, with the ums in yellow"></canvas>
 <p class="words" id="words"></p>
 </section>
-<p class="note"><b>This is a preview.</b> Only this one page works. The pictures are real pictures of your app; the video in it and the voice are examples. In the app, “Show me in the app” takes people to the real button.</p>
+<p class="note"><b>This is a preview.</b> Two pages work: “Record your screen” and “Take out the ‘ums’”. The pictures are real pictures of your app; the house, the video and the voice are examples. In the app, “Show me in the app” takes people to the real button.</p>
 </main>
 </div>
 <div class="toast" id="toast" role="status"></div>
@@ -119,29 +123,39 @@ h2.t{font-size:25px;line-height:1.15;margin:0 0 4px}
 {
 const DATA = /*DATA*/;
 const $ = (i) => document.getElementById(i), calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-const NAV = [['', ['Start here']], ['Record', ['Record your screen', 'Click and zoom', 'Sound and camera', 'Screenshots']], ['Edit', ['Cut and arrange', 'Cut by words', '*Take out the “ums”', 'Remove the TV and noise', 'Captions and subtitles', 'Comments and shapes', 'Hide something private', 'Titles, music, background', 'Ask AI']], ['Finish', ['Save your video', 'Upright version', 'Step-by-step guide']], ['Help', ['All shortcuts', 'Something isn’t working']]];
+const NAV = [['', ['Start here']], ['Record', ['*record', 'Click and zoom', 'Sound and camera', 'Screenshots', 'Settings']], ['Edit', ['Cut and arrange', 'Cut by words', '*ums', 'Remove the TV and noise', 'Captions and subtitles', 'Comments and shapes', 'Hide something private', 'Titles, music, background', 'Ask AI']], ['Finish', ['Save your video', 'Upright version', 'Step-by-step guide']], ['Help', ['All shortcuts', 'Something isn’t working']]];
 let bye; const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(bye); bye = setTimeout(() => $('toast').classList.remove('on'), 3200) };
-$('nav').innerHTML = NAV.map(([g, p]) => (g ? `<h2>${g}</h2>` : '') + p.map((x) => x[0] === '*' ? `<button aria-current="page">${x.slice(1)}</button>` : `<button data-later>${x}</button>`).join('')).join('');
-$('nav').onclick = (e) => { if (e.target.dataset.later !== undefined) toast('I build this page once you like how this one works.') };
 $('find').onkeydown = (e) => { if (e.key === 'Enter') toast('Searching works in the finished guide.') };
 
 let gone; const hey = (t) => { $('hey').textContent = t; $('hey').classList.add('on'); clearTimeout(gone); gone = setTimeout(() => $('hey').classList.remove('on'), 2400) };
 
 // ----- the scenes: a picture of the app, what to do, and what part of it is in sight (per cent of the picture)
 const R = 920 / 1360;
-const SCENES = [
-  { pic: 0, view: [0, 4.7, 50], do: 'Open Transcript', more: 'It is in the list on the left of the editor.', turn: 'Click Transcript' },
-  { pic: 1, view: [0, 4.7, 50], do: 'Press Transcribe', more: 'The app writes down what you said, on your own computer.', turn: 'Press Transcribe', busy: true },
-  { pic: 2, view: [0, 11, 44], do: 'Press “Take out 5 ‘ums’”', more: 'The ones it found are yellow in the text below.', turn: 'Press “Take out 5 ‘ums’”' },
-  { pic: 3, view: [0, 11, 44], then: [0, 52, 100], do: 'Done: all five are gone', more: 'Your video is 4.6 seconds shorter. Undo brings them back.' }
-].map((s) => ({ ...s, at: DATA.at[s.pic] }));
+const PAGES = {
+  record: { name: 'Record your screen', lead: 'Switch on your microphone, press the red button, and press Stop when you are done.', hear: false, won: 'Three clicks, and you have a recording.', scenes: [
+    { pic: 4, view: [22, 19, 56], small: [32.2, 21, 35.6], do: 'Switch on your microphone', more: 'Red means it is on. “Whole screen” is chosen already; you can also pick a part of it, or one window.', turn: 'Click Microphone' },
+    { pic: 5, view: [22, 19, 56], small: [32.2, 21, 35.6], do: 'Press the red button', more: 'Or press Alt + Shift + R in any program. It counts down, and then it records.', turn: 'Press the red button', busy: 'count' },
+    { pic: 6, view: [24, 0, 60], small: [36, 0, 32], first: [0, 0, 100], do: 'Show what you want to show, then press Stop', more: 'The little bar is not in your video, and neither is Screen Snap itself.', turn: 'Press Stop' },
+    { pic: 0, view: [0, 0, 100], do: 'Done: the editor opens with your video', more: 'Now you can cut it, take out the “ums”, and save it.' }
+  ] },
+  ums: { name: 'Take out the “ums”', lead: 'Three clicks, and they are gone from the sound and the picture.', hear: true, won: 'Three clicks, and they are gone.', scenes: [
+    { pic: 0, view: [0, 4.7, 50], small: [0, 5.7, 31], do: 'Open Transcript', more: 'It is in the list on the left of the editor.', turn: 'Click Transcript' },
+    { pic: 1, view: [0, 4.7, 50], small: [0, 5.7, 31], do: 'Press Transcribe', more: 'The app writes down what you said, on your own computer.', turn: 'Press Transcribe', busy: 'listen' },
+    { pic: 2, view: [0, 11, 44], small: [0, 12, 31], do: 'Press “Take out 5 ‘ums’”', more: 'The ones it found are yellow in the text below.', turn: 'Press “Take out 5 ‘ums’”' },
+    { pic: 3, view: [0, 11, 44], small: [0, 12, 31], then: [0, 52, 100], do: 'Done: all five are gone', more: 'Your video is 4.6 seconds shorter. Undo brings them back.' }
+  ] }
+};
+for (const p of Object.values(PAGES)) p.scenes.forEach((s, i) => { s.at = i < p.scenes.length - 1 ? DATA.at[s.pic] : null });
+let SCENES = PAGES.record.scenes, page = 'record';
 $('cam').innerHTML = DATA.pics.map((p) => `<img src="${p}" alt="" draggable="false">`).join('');
 const imgs = [...$('cam').children], stage = $('stage'), cur = $('cur');
 let now = 0, mode = 'watch', run = 0, paused = false, cam = [0, 0, 1], mouse = [60, 60];
 const box = () => ({ w: stage.clientWidth, h: stage.clientHeight });
 /** Puts the camera on a part of the picture; it never shows anything outside it. */
+const small = () => box().w < 600;
+const viewOf = (s) => small() && s.small ? s.small : s.view;
 const look = ([x, y, w], still) => {
-  const b = box(); if (b.w < 600 && w < 60) { y += 1; w = 31 }
+  const b = box();
   const z = 100 / w, H = b.w * R * z;
   const X = Math.min(0, Math.max(b.w - b.w * z, -x / 100 * b.w * z)), Y = Math.min(0, Math.max(b.h - H, -y / 100 * b.w * R * z));
   cam = [X, Y, z];
@@ -153,11 +167,14 @@ const move = (x, y, still) => { mouse = [x, y]; cur.style.transition = still ? '
 const ring = (x, y) => { const r = $('ring'); r.style.left = x + 'px'; r.style.top = y + 'px'; r.animate([{ opacity: 1, transform: 'scale(.6)' }, { opacity: 0, transform: 'scale(3.4)' }], { duration: 620, easing: 'ease-out' }) };
 const tell = (s, i, turn) => { $('n').textContent = i + 1; $('do').textContent = turn ? 'Your turn: ' + s.turn[0].toLowerCase() + s.turn.slice(1) : s.do; $('more').textContent = turn ? 'If you don’t see it, a red frame will show you.' : s.more };
 const dots = () => { $('dots').innerHTML = SCENES.map((s, i) => `<button class="d ${i < now ? 'done' : i === now ? 'now' : ''}" aria-label="Step ${i + 1}: ${s.do}" data-i="${i}"><i></i></button>`).join('') };
-const show = (i, still) => { now = i; imgs.forEach((m, k) => m.classList.toggle('on', k === SCENES[i].pic)); look(SCENES[i].view, still); dots() };
+const show = (i, still) => { now = i; imgs.forEach((m, k) => m.classList.toggle('on', k === SCENES[i].pic)); look(viewOf(SCENES[i]), still); dots() };
 const wait = async (ms, id) => { for (let t = 0; t < ms; t += 40) { await new Promise((r) => setTimeout(r, 40)); if (id !== run) throw 0; while (paused && id === run) await new Promise((r) => setTimeout(r, 60)) } };
-const busy = async (id) => { $('busy').classList.remove('on'); void $('busy').offsetWidth; $('busy').classList.add('on'); try { await wait(1600, id) } finally { $('busy').classList.remove('on') } };
+const busy = async (id, kind) => {
+  const b = $('busy'); b.innerHTML = kind === 'count' ? '<u>3</u>' : 'The app listens to what you said…<i></i>'; b.classList.add('on');
+  try { if (kind === 'count') for (const n of [3, 2, 1]) { b.firstChild.textContent = n; await wait(620, id) } else await wait(1600, id) } finally { b.classList.remove('on') }
+};
 const finish = (tried) => {
-  $('end').innerHTML = `<b>${tried ? 'Well done, you can do it.' : 'That’s all there is to it.'}</b><p>${tried ? 'That is exactly how it works in the app.' : 'Three clicks. Now try it yourself: nothing can go wrong here.'}</p><div>${tried ? '<button class="big" data-do="app">Show me in the app</button><button class="big q" data-do="hear">Hear the difference</button><button class="big q" data-do="again">Again</button>' : '<button class="big" data-do="try">Try it yourself</button><button class="big q" data-do="watch">Watch again</button>'}</div>`;
+  $('end').innerHTML = `<b>${tried ? 'Well done, you can do it.' : 'That’s all there is to it.'}</b><p>${tried ? 'That is exactly how it works in the app.' : PAGES[page].won + ' Now try it yourself: nothing can go wrong here.'}</p><div>${tried ? '<button class="big" data-do="app">Show me in the app</button>' + (PAGES[page].hear ? '<button class="big q" data-do="hear">Hear the difference</button>' : '<button class="big q" data-do="next">Next: take out the “ums”</button>') + '<button class="big q" data-do="again">Again</button>' : '<button class="big" data-do="try">Try it yourself</button><button class="big q" data-do="watch">Watch again</button>'}</div>`;
   $('end').classList.add('on'); cur.style.opacity = 0; if (!tried) $('pause').textContent = 'Watch again';
 };
 async function watch(from = 0) {
@@ -165,12 +182,13 @@ async function watch(from = 0) {
   try {
     for (let i = from; i < SCENES.length; i++) {
       const s = SCENES[i]; tell(s, i); show(i, calm);
+      if (s.first && !calm) { look(s.first, true); await wait(1500, id); look(viewOf(s)) }
       if (i === from) move(box().w * .72, box().h * .7, true);
       await wait(i === from ? 1300 : 900, id);
-      if (!s.at) { if (s.then) { look(s.then); move(box().w * .55, box().h * .93) } await wait(3600, id); break }
+      if (!s.at) { if (s.then) { look(s.then); move(box().w * .55, box().h * .93) } await wait(s.then ? 3600 : 2600, id); break }
       const p = spot(s.at); move(p.l + p.w * .55, p.t + p.h * .6);
       await wait(1250, id); ring(...mouse); cur.animate([{ scale: 1 }, { scale: .8 }, { scale: 1 }], 220);
-      await wait(420, id); if (s.busy) await busy(id);
+      await wait(420, id); if (s.busy) await busy(id, s.busy);
     }
     finish(false);
   } catch (e) { if (e) throw e }
@@ -178,7 +196,7 @@ async function watch(from = 0) {
 let idle;
 const ask = (i) => {
   const s = SCENES[i]; show(i, calm); $('hot').classList.remove('hint'); clearTimeout(idle);
-  if (!s.at) { tell(s, i); $('hot').style.display = 'none'; const id = run; setTimeout(() => { if (id === run) { look(s.then) } }, 1100); setTimeout(() => { if (id === run && mode === 'try') finish(true) }, 3400); return }
+  if (!s.at) { tell(s, i); $('hot').style.display = 'none'; const id = run; setTimeout(() => { if (id === run && s.then) look(s.then) }, 1100); setTimeout(() => { if (id === run && mode === 'try') finish(true) }, 3400); return }
   tell(s, i, true); $('hot').style.display = ''; place(); $('hot').setAttribute('aria-label', s.turn);
   idle = setTimeout(() => $('hot').classList.add('hint'), 6000);
 };
@@ -191,14 +209,14 @@ stage.onclick = async (e) => {
   if (!hit) { $('hot').classList.add('hint'); hey('Not quite. Click inside the red frame.'); return }
   ring(e.clientX ? e.clientX - b.left : spot(SCENES[now].at).l + 20, e.clientY ? e.clientY - b.top : spot(SCENES[now].at).t + 10);
   clearTimeout(idle); const s = SCENES[now], id = run, next = now + 1;
-  if (s.busy) { try { await busy(id) } catch { return } }
+  if (s.busy) { try { await busy(id, s.busy) } catch { return } }
   if (id === run) ask(next);
 };
-$('end').onclick = (e) => { const d = e.target.dataset.do; if (d === 'try' || d === 'again') attempt(); if (d === 'watch') watch(); if (d === 'hear') $('hear').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); if (d === 'app') toast('In the finished guide this opens the real button in your app.') };
+$('end').onclick = (e) => { const d = e.target.dataset.do; if (d === 'try' || d === 'again') attempt(); if (d === 'watch') watch(); if (d === 'next') open_('ums'); if (d === 'hear') $('hear').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); if (d === 'app') toast('In the finished guide this opens the real button in your app.') };
 $('m-watch').onclick = () => watch(); $('m-try').onclick = attempt;
 $('pause').onclick = () => { if (mode === 'try') return attempt(); if ($('end').classList.contains('on')) return watch(); paused = !paused; $('pause').textContent = paused ? 'Go on' : 'Pause' };
 $('dots').onclick = (e) => { const d = e.target.closest('.d'); if (d && mode === 'watch') watch(+d.dataset.i) };
-const ro = new ResizeObserver(() => { look(SCENES[now].view, true); if (mode === 'try') place() }); ro.observe(stage);
+const ro = new ResizeObserver(() => { look(viewOf(SCENES[now]), true); if (mode === 'try') place() }); ro.observe(stage);
 
 // ----- before and after
 const [A, B] = DATA.sounds.map((src) => { const a = new Audio(src); a.preload = 'auto'; return a });
@@ -224,7 +242,19 @@ const draw = () => {
 const tick = () => { draw(); if (on && !on.paused) requestAnimationFrame(tick) };
 cv.onclick = (e) => { if (!on) return play(A); const b = cv.getBoundingClientRect(); on.currentTime = Math.max(0, Math.min((on === A ? LEN : SHORT) - .1, (e.clientX - b.left - 14) / (b.width - 28) * LEN)); draw() };
 const rw = new ResizeObserver(draw); rw.observe(cv);
-face(); show(0, true); tell(SCENES[0], 0); Promise.all(imgs.map((m) => m.decode().catch(() => 0))).then(() => watch());
+// ----- the pages of this preview
+const nav = () => { $('nav').innerHTML = NAV.map(([g, p]) => (g ? `<h2>${g}</h2>` : '') + p.map((x) => { const k = x[0] === '*' && x.slice(1); return k ? `<button data-page="${k}"${k === page ? ' aria-current="page"' : ''}>${PAGES[k].name}<em>works</em></button>` : `<button data-later>${x}</button>` }).join('')).join('') };
+$('nav').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.page) return open_(b.dataset.page); toast('I build this page once you like how these two work.') };
+function open_(k) {
+  page = k; SCENES = PAGES[k].scenes; now = 0; if (on) { on.pause(); face() }
+  $('title').textContent = PAGES[k].name; $('lead').textContent = PAGES[k].lead; $('hear').hidden = !PAGES[k].hear;
+  if (location.hash.slice(1) !== k) history.replaceState(null, '', '#' + k);
+  nav(); scrollTo(0, 0); watch();
+}
+$('both').onclick = (e) => { if (e.target.dataset.page) open_(e.target.dataset.page) };
+addEventListener('hashchange', () => { const k = location.hash.slice(1); if (PAGES[k] && k !== page) open_(k) });
+face(); nav(); show(0, true); tell(SCENES[0], 0);
+Promise.all(imgs.map((m) => m.decode().catch(() => 0))).then(() => open_(PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'record'));
 }
 </script>
 </body>

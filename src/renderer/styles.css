@@ -92,6 +92,26 @@ input:focus-visible {
   color: var(--muted);
 }
 
+.top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.how-to {
+  padding: 2px 11px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.how-to:hover {
+  border-color: #485061;
+}
+
 .chip.recording {
   background: rgba(239, 68, 68, 0.15);
   color: #fca5a5;

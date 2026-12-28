@@ -24,8 +24,11 @@ const { open, sleep, OUT } = require('./pictures.cjs')
     await shot(panel, 'rec-2', marks)
     await panel.click('#record')
     const bar = await page('bar.html')
-    await sleep(4300)
-    await shot(bar, 'rec-bar', { stop: '#stop', pause: '#pause' })
+    await sleep(5200)
+    // (a small window that is always on top does not let itself be photographed the ordinary way)
+    const png = await app.evaluate(async ({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('bar.html')); w.showInactive(); await new Promise((r) => setTimeout(r, 900)); return (await w.webContents.capturePage()).toPNG().toString('base64') })
+    fs.writeFileSync(path.join(OUT, 'rec-bar.png'), Buffer.from(png, 'base64'))
+    out['rec-bar'] = await bar.evaluate(() => ({ size: [innerWidth, innerHeight], at: Object.fromEntries([...document.querySelectorAll('button')].map((b) => { const r = b.getBoundingClientRect(); return [b.id || b.title, [r.x, r.y, r.width, r.height]] })), html: document.body.innerText }))
   } catch (e) {
     console.error(e)
   } finally {
