@@ -89,11 +89,15 @@ export class Calm {
     here.fill(0)
     for (let y = 0; y < h; y++) for (let x = 0, row = y * w, b = ((y / BLOCK) | 0) * bw; x < w; x++) here[b + ((x / BLOCK) | 0)] += rgb[row + x] * 0.3 + rgb[n + row + x] * 0.6 + rgb[2 * n + row + x] * 0.1
     for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) here[y * bw + x] /= Math.min(BLOCK, h - y * BLOCK) * Math.min(BLOCK, w - x * BLOCK)
+    // (in a dark room everything differs less, and somebody who moves would seem to sit still)
+    let mean = 0
+    for (const v of here) mean += v / here.length
+    const light = Math.min(8, Math.max(1, 0.35 / Math.max(mean, 0.01)))
     // something moves here, or right next to it: then nothing of the answer before counts
     for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
       let d = 0
       for (let j = Math.max(0, y - 1); j <= Math.min(bh - 1, y + 1); j++) for (let i = Math.max(0, x - 1); i <= Math.min(bw - 1, x + 1); i++) d = Math.max(d, Math.abs(here[j * bw + i] - before[j * bw + i]))
-      still[y * bw + x] = first ? 0 : 0.75 * Math.min(1, Math.max(0, 1 - (d - 0.012) / 0.02))
+      still[y * bw + x] = first ? 0 : 0.75 * Math.min(1, Math.max(0, 1 - (d * light - 0.012) / 0.02))
     }
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x
@@ -128,6 +132,31 @@ export function shrink(rgb: Uint8Array | Uint8ClampedArray, w: number, h: number
       out[n + at] = g * k
       out[2 * n + at] = b * k
     }
+  }
+  return out
+}
+
+/** For the powers below: 1024 steps are finer than a camera sees. */
+const STEPS = 1024
+
+/**
+ * The light evened out, for the network only: as bright as a normal picture, whatever the evening is like. It learned with the very same (even() in
+ * tools/person-finder/data.py), so what is changed here has to be changed there too, and learned again.
+ */
+export function even(rgb: Float32Array, { w, h }: { w: number; h: number }, out = new Float32Array(rgb.length)): Float32Array {
+  const n = w * h
+  const light = (i: number): number => rgb[i] * 0.3 + rgb[n + i] * 0.6 + rgb[2 * n + i] * 0.1
+  const some = new Float32Array(Math.ceil(w / 4) * Math.ceil(h / 4))
+  for (let y = 0, k = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) some[k++] = light(y * w + x)
+  some.sort()
+  const gain = Math.min(4, Math.max(0.8, 0.85 / Math.max(some[Math.floor(some.length * 0.97)], 0.05)))
+  let mean = 0
+  for (let i = 0; i < n; i++) mean += Math.min(1, light(i) * gain)
+  const power = Math.min(1.3, Math.max(0.45, Math.log(0.42) / Math.log(Math.min(0.98, Math.max(mean / n, 0.02)))))
+  const table = Float32Array.from({ length: STEPS + 2 }, (_, i) => Math.min(1, i / STEPS) ** power)
+  for (let i = 0; i < rgb.length; i++) {
+    const at = Math.min(1, Math.max(0, rgb[i] * gain)) * STEPS, k = at | 0
+    out[i] = table[k] + (table[k + 1] - table[k]) * (at - k)
   }
   return out
 }

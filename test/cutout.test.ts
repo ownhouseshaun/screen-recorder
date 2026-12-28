@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createRequire } from 'node:module'
 import { composeArgs } from '../src/main/compose.ts'
-import { AS_IT_IS, Calm, cleanBackground, PICTURES, shrink, sigmaOf } from '../src/shared/cutout.ts'
+import { AS_IT_IS, Calm, cleanBackground, even, PICTURES, shrink, sigmaOf } from '../src/shared/cutout.ts'
 
 const ffmpeg = createRequire(import.meta.url)('../scripts/ffmpeg.cjs') as string
 const ff = (...args: string[]): Buffer => {
@@ -71,6 +71,37 @@ test('where somebody moves it is there at once: nothing of the room stays behind
       if (x >= at && x < at + 24) assert.ok(row[x] > 235, `picture ${k}: a piece of the hand is missing at ${x} (${row[x]})`)
       else assert.ok(row[x] < 20, `picture ${k}: a piece of the room is seen at ${x} (${row[x]})`)
     }
+  }
+})
+
+test('in a dark room too: whoever moves there is not taken for somebody who sits still', () => {
+  const calm = new Calm({ w: W, h: H })
+  // (an evening with one lamp, a tenth of the light, and an arm that is hardly lighter than the couch behind it)
+  const dark = (at: number, seed: number): Float32Array => seen(at, seed).map((v) => (0.3 + (v - 0.3) / 3) * 0.1)
+  let out = new Uint8Array(W * H)
+  for (let k = 0; k < 8; k++) out = calm.next(dark(20, k), said(20, k, 0.1))
+  out = calm.next(dark(32, 60), said(32, 60, 0.1))
+  const row = out.subarray(40 * W, 41 * W)
+  for (let x = 0; x < W; x++) {
+    if (x >= 32 && x < 56) assert.ok(row[x] > 235, `a piece of the hand is missing at ${x} (${row[x]})`)
+    else assert.ok(row[x] < 20, `a piece of the room is seen at ${x} (${row[x]})`)
+  }
+})
+
+test('the light is evened out exactly as it was when the network learned', () => {
+  // (the numbers come from even() in tools/person-finder/data.py, for the same picture)
+  const cases: Array<[number, number[], number]> = [[0.12, [0.3768, 0.3011, 0.4063, 0.3171], 0.3831], [0.3, [0.3292, 0.1991, 0.3899, 0.2235], 0.4125], [1, [0.3292, 0.1991, 0.3899, 0.2235], 0.4125]]
+  for (const [k, points, mean] of cases) {
+    const n = W * H, rgb = new Float32Array(n * 3)
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      rgb[y * W + x] = (((x * 7 + y * 3) % 97) / 96) * k
+      rgb[n + y * W + x] = (((x * 5 + y * 11) % 89) / 88) * k * 0.8
+      rgb[2 * n + y * W + x] = (((x * 3 + y * 13) % 83) / 82) * k * 0.6
+    }
+    const got = even(rgb, { w: W, h: H })
+    const at = [[3, 4, 0], [50, 20, 1], [90, 60, 2], [17, 33, 0]].map(([x, y, c]) => got[c * n + y * W + x])
+    at.forEach((v, i) => assert.ok(Math.abs(v - points[i]) < 0.002, `light ${k}, point ${i}: ${v} instead of ${points[i]}`))
+    assert.ok(Math.abs(got.reduce((a, b) => a + b, 0) / got.length - mean) < 0.002, `light ${k}: the mean`)
   }
 })
 

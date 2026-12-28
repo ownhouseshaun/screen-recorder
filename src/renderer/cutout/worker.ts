@@ -1,6 +1,6 @@
 import * as ort from 'onnxruntime-web/wasm'
 import modelUrl from './person.onnx?url'
-import { Calm, LIVE, shrink } from '../../shared/cutout.ts'
+import { Calm, even, LIVE, shrink } from '../../shared/cutout.ts'
 import type { Ask } from './team.ts'
 
 /**
@@ -13,7 +13,8 @@ const network = (): Promise<ort.InferenceSession> =>
   (ready ??= fetch(modelUrl).then((r) => r.arrayBuffer()).then((b) => ort.InferenceSession.create(new Uint8Array(b), { executionProviders: ['wasm'] })))
 
 /** How much of every point is the person, 0–1. `rgb`: red, green and blue after each other, 0–1. */
-async function person(rgb: Float32Array, { w, h }: { w: number; h: number }): Promise<Float32Array> {
+async function person(seen: Float32Array, { w, h }: { w: number; h: number }): Promise<Float32Array> {
+  const rgb = even(seen, { w, h })
   const out = await (await network()).run({ rgb: new ort.Tensor('float32', rgb, [1, 3, h, w]) })
   return out.person.data as Float32Array
 }
