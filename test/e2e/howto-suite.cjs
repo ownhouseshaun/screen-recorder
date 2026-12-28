@@ -162,6 +162,8 @@ async function howtoSuite({ app, main, editor, check, log, sleep, shot, waitForW
   check('Guide window: no errors on any page', !bad.length, bad.slice(0, 3).join(' | '))
   await g.keyboard.press('Escape').catch(() => undefined) // (it is gone before the key is let go)
   await waitGone(app, 'howto.html', 8000)
+  // (the page is gone a moment before its window is)
+  for (let i = 0; i < 50 && (await windows()); i++) await sleep(100)
   check('Guide window: Esc closes it, and Screen Snap stays open', (await windows()) === 0 && (await main.isVisible('#record')))
   // ("Show me" left the settings open; the tests after this one expect them as they were)
   if (await main.isVisible('#settings-wrap')) await main.click('#settings-toggle')
