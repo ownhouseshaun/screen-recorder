@@ -17,10 +17,12 @@ export function personPath(): string {
 /** How many processors it gets: half of them for a finished video; seen live no more than two, because then a recording may be running. */
 const threads = (live: boolean): number => Math.max(1, Math.min(live ? 2 : 6, Math.floor(availableParallelism() / (live ? 4 : 2))))
 
-/** `quiet`: whatever else the computer does goes first. */
-export function rank(p: ChildProcess, quiet: boolean): void {
+const RANKS = { usual: constants.priority.PRIORITY_NORMAL, behind: constants.priority.PRIORITY_BELOW_NORMAL, last: constants.priority.PRIORITY_LOW }
+
+/** What goes first on this computer: a recording ("usual"), then what is seen live ("behind"), and what nobody waits for ("last") gets what is left. */
+export function rank(p: ChildProcess, as: keyof typeof RANKS): void {
   try {
-    if (p.pid) setPriority(p.pid, quiet ? constants.priority.PRIORITY_BELOW_NORMAL : constants.priority.PRIORITY_NORMAL)
+    if (p.pid) setPriority(p.pid, RANKS[as])
   } catch {
     // (not allowed here, or it has ended already)
   }
@@ -66,7 +68,7 @@ class Live {
     this.size = size
     this.took = []
     const p = (this.p = startPerson(size, { live: true, look: this.look, ...(this.careful ? { threads: 1 } : {}) }))
-    rank(p, true)
+    rank(p, 'behind')
     const gone = (): void => {
       if (this.p !== p) return
       this.p = null

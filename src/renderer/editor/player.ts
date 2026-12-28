@@ -365,7 +365,7 @@ export class Player {
       return
     }
     if (!n.cut) {
-      n.cut = new LiveCutout(window.editor, n.el, { rest: 0.3 })
+      n.cut = new LiveCutout(window.editor, n.el, { rest: 0.1 })
       n.cut.canvas.className = 'layer cutout'
       n.cut.onFirst = () => (this.dirty = true)
       n.cut.onFail = () => {

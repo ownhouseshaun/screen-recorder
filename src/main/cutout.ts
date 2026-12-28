@@ -34,7 +34,7 @@ export class MaskMaker {
     const all = [from, person, to]
     const ends = all.map((p) => {
       this.follow(p)
-      rank(p, this.quiet)
+      rank(p, this.quiet ? 'last' : 'usual')
       return new Promise<boolean>((resolve) => {
         p.once('error', () => resolve(false))
         p.once('close', (code) => resolve(code === 0))
@@ -71,7 +71,7 @@ export class MaskMaker {
   /** Somebody waits for it: as fast as the computer can. */
   hurry(): void {
     this.quiet = false
-    for (const p of this.running) rank(p, false)
+    for (const p of this.running) rank(p, 'usual')
   }
 
   /** Stops it, whatever it is doing. The answer comes when no program has a file of the recording open any more. */
