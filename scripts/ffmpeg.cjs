@@ -10,9 +10,10 @@ const zlib = require('node:zlib')
 
 const VERSION = '9.0.2'
 const PYPI = 'https://files.pythonhosted.org/packages/'
-/** Always the very same files: `sha256` is of what is downloaded. The ones of PyPI come out of the package "imageio-ffmpeg" 0.8.2 (a zip). */
+/** Always the very same files: `sha256` is of what is downloaded. The others are ready-made, and come out of the package "imageio-ffmpeg" 0.8.2 (a zip). */
 const BUILDS = {
-  'win32-x64': { by: 'Gyan Doshi (gyan.dev)', url: `${PYPI}d9/07/73b19acba7237928a8199c5526d9370b842bf51db457c4cbe835d7d2b9cd/imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl`, sha256: 'c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7' },
+// (built from the source by tools/ffmpeg/build.sh: it says why)
+  'win32-x64': { by: 'Screen Snap, from the source', source: 'https://github.com/ownhouseshaun/screen-recorder/releases/tag/ffmpeg-9.0.2-1', url: 'https://github.com/ownhouseshaun/screen-recorder/releases/download/ffmpeg-9.0.2-1/ffmpeg.exe', sha256: 'bad3d9f7713ee4fb00fd5b446f0d038f4b57fd0b50c323824ed82227692d9adf' },
   'linux-x64': { by: 'BtbN (FFmpeg-Builds)', url: `${PYPI}5d/14/3b70aad546d18016d41ab45f41046ea0ab857a9b353fdf12f3f07a7a6f15/imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_x86_64.whl`, sha256: '4749aa8d7c46c0c194373e97d0dba0b8cee66cd1c4fcea84a91ac37d46f79dc1' },
   'darwin-x64': { by: 'imageio-ffmpeg', url: `${PYPI}9a/ba/3fec33193ac1ac28eb1a096d753955fa1db6cb09affc9eb935f3f6abbb2f/imageio_ffmpeg-0.8.2-py3-none-macosx_10_13_x86_64.whl`, sha256: 'f9cbd6416cf0238f0e94167d91b3326b22d4588eeae1fd788c2e7cac9fc0c7c5' },
   'darwin-arm64': { by: 'imageio-ffmpeg', url: `${PYPI}dc/4d/6dd3d55215c69761ffcdd5042ac761cc8b70f2777f363e0e7850336523d0/imageio_ffmpeg-0.8.2-py3-none-macosx_12_0_arm64.whl`, sha256: '113f7c0b6ea4bbc67005ddb0d8b63ed27a35b01c13c79ea9c459442f627aa4f3' }
@@ -57,7 +58,7 @@ function fetchIt() {
   fs.copyFileSync(path.join(__dirname, '..', 'resources', 'licences', 'GPL-3.txt'), path.join(FOLDER, 'LICENSE.txt'))
   fs.writeFileSync(path.join(FOLDER, 'README.txt'), [
     `FFmpeg ${VERSION}, https://ffmpeg.org`, '', 'A program of its own, by the FFmpeg developers. Screen Snap starts it to record, edit and save.',
-    'It is under the GNU General Public License, version 3 or later: see LICENSE.txt.', '', `Built by: ${build.by}`, `Source code: https://ffmpeg.org/releases/ffmpeg-${VERSION}.tar.xz`, ''
+    'It is under the GNU General Public License, version 3 or later: see LICENSE.txt.', '', `Built by: ${build.by}`, `Source code: ${build.source ?? `https://ffmpeg.org/releases/ffmpeg-${VERSION}.tar.xz`}`, ''
   ].join('\n'))
   fs.writeFileSync(stamp, build.sha256)
   console.log(`FFmpeg ${VERSION} for ${kind}`)
