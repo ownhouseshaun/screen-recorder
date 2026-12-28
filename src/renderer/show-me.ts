@@ -1,8 +1,9 @@
 /** Points something out: it comes into view, and a red frame beats round it for a few seconds. Used by "Show me in the app". */
 export async function showMe(selector: string): Promise<void> {
-  const find = (): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>(selector)].find((e) => e.getClientRects().length > 0)
-  // (a panel can take a moment to be there)
-  for (let i = 0; i < 20 && !find(); i++) await new Promise((r) => setTimeout(r, 100))
+  // several places ("a, b"): the first one that is there; a panel can take a moment to open, so the others get their turn a little later
+  const places = selector.split(',')
+  const find = (n = places.length): HTMLElement | undefined => places.slice(0, n).flatMap((s) => [...document.querySelectorAll<HTMLElement>(s)]).find((e) => e.getClientRects().length > 0)
+  for (let i = 0; i < 20 && !find(i < 8 ? 1 : undefined); i++) await new Promise((r) => setTimeout(r, 100))
   const el = find()
   if (!el) return
   el.scrollIntoView({ block: 'center', inline: 'nearest' })

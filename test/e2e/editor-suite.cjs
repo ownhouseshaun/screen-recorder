@@ -306,6 +306,10 @@ async function editorSuite(c) {
   check(`${tag}: its words can be typed in the side panel`, bubble.text === 'This is where you open Settings')
   check(`${tag}: it appears in the Comments row of the timeline`, /This is where/.test(await editor.locator('.blk.over').first().textContent()))
   check(`${tag}: it has a selection box on the video`, await editor.isVisible('#sel'))
+  // (it starts at the playhead and fades in from there: while it is being worked on it has to be seen all the same)
+  await sleep(300)
+  const shows = await editor.evaluate(() => { const c = document.getElementById('overlay-canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let most = 0; for (let i = 3; i < d.length; i += 4) most = Math.max(most, d[i]); return most })
+  check(`${tag}: a new comment can be seen at once, not only when it has faded in`, shows > 240, `alpha ${shows}`)
   const fb = await editor.locator('#frame').boundingBox()
   const sb = await editor.locator('#sel').boundingBox()
   await editor.mouse.move(sb.x + sb.width * 0.3, sb.y + sb.height * 0.6)
@@ -362,7 +366,13 @@ async function editorSuite(c) {
 
   // ---- shapes, spotlight, blur, zoom ----
   await editor.click('#tool-shapes')
-  for (const id of ['add-arrow', 'add-box', 'add-step', 'add-spotlight', 'add-blur', 'add-zoom']) await editor.click(`#${id}`)
+  const covered = []
+  for (const id of ['add-arrow', 'add-box', 'add-step', 'add-spotlight', 'add-blur', 'add-zoom']) {
+    await editor.click(`#${id}`)
+    const over = await editor.evaluate(() => { const c = getComputedStyle(document.getElementById('sel')); return document.getElementById('sel').hidden ? 'no box' : c.backgroundColor })
+    if (over !== 'rgba(0, 0, 0, 0)') covered.push(`${id} ${over}`)
+  }
+  check(`${tag}: one can see what lies under the box round a shape, a blur or a zoom`, !covered.length, covered.join(', '))
   s = await state()
   check(`${tag}: arrow, box, step, spotlight, blur and zoom can all be added`, ['arrow', 'box', 'step', 'spotlight', 'blur', 'zoom'].every((k) => s.overlays.some((o) => o.kind === k)), s.overlays.map((o) => o.kind).join(','))
   check(`${tag}: a zoom area has handles on all sides`, (await editor.locator('#sel i.h').count()) === 8)
@@ -575,6 +585,11 @@ async function editorSuite(c) {
   await editor.fill('#prop-card-title', 'Thanks for watching')
   s = await state()
   const card = await store(() => window.__editor.store.project.clips.find((k) => k.card)?.card)
+  await editor.fill('#prop-card-sub', 'See you next time')
+  await editor.click('#prop-card-bg .swatch:nth-child(4)')
+  const both = await store(() => window.__editor.store.project.clips.find((k) => k.card)?.card)
+  check(`${tag}: both lines of a title stay as they were typed, also after choosing a colour`, both?.title === 'Thanks for watching' && both?.subtitle === 'See you next time' && both.bg[0] === both.bg[1], JSON.stringify(both))
+  await store(() => window.__editor.store.undo()) // (its own colours are looked for in the saved video)
   check(`${tag}: a title card can be added and its words changed`, card?.title === 'Thanks for watching' && s.clips[s.clips.length - 1].kind === 'image', JSON.stringify(card))
 
   // ---- brand colours and fonts ----

@@ -21,6 +21,7 @@ const { playSuite } = require('./play-suite.cjs')
 const { switchSuite } = require('./switch-suite.cjs')
 const { noiseSuite } = require('./noise-suite.cjs')
 const { uprightSuite } = require('./upright-suite.cjs')
+const { howtoSuite } = require('./howto-suite.cjs')
 const { guideSuite } = require('./guide-suite.cjs')
 const { windowSuite, WINDOWS } = require('./window-suite.cjs')
 const { keysSuite } = require('./keys-suite.cjs')
@@ -1166,6 +1167,15 @@ async function save(app, editor, name) {
     if (only('upright')) await uprightSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings, waitForWindow, FFMPEG })
 
     if (only('guide')) await guideSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings })
+
+    // The guide in the app, with a recording open: "Show me in the app" goes there too
+    if (only('howto')) {
+      const { editor } = await record(app, main, 'howto', { seconds: 2 })
+      await howtoSuite({ app, main, editor, check, log, sleep, shot, waitForWindow, waitGone, isWin })
+      await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })
+      await editor.click('#discard', { noWaitAfter: true }).catch(() => undefined)
+      await waitGone(app, 'editor.html', 30000)
+    }
 
     if (only('window')) await windowSuite({ app, main, userData, isWin, check, log, sleep, shot, setSettings, waitForWindow, waitGone, FFMPEG })
 

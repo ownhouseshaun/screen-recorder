@@ -1,6 +1,7 @@
 /**
- * What stands in "How to use Screen Snap": one page for each thing people want to do, in plain words. The names of buttons are the ones on the screen (a test holds
- * them against the app), and the pictures are made by the app itself (tools/howto).
+ * What stands in "How to use Screen Snap". Every page has tasks ("lessons"): a row of pictures of the app in which a mouse shows what to do, and in which people do
+ * it themselves. The words are here; the pictures, with the places to click, are made by the app itself (tools/howto) and stand in howto-pictures.ts. A test holds
+ * the names of buttons against the app, and every step against its picture.
  * {record}, {shot} and {pause} become the shortcuts as the person has set them.
  */
 
@@ -15,99 +16,138 @@ export interface ShowMe {
   mark: string
 }
 
+/**
+ * What is done in a step. click: on the place; move: a thing is dragged to another place; box: a frame is drawn; sweep: dragged from here to there (an end, or
+ * over words); key: a key is pressed.
+ */
+export type Act = 'click' | 'move' | 'box' | 'sweep' | 'key'
+
 export interface Step {
   do: string
   more?: string
+  /** What people are asked when they try it themselves. Left out where there is nothing to do: one looks, and it goes on by itself (or was the last). */
+  turn?: string
+  act?: Act
+  /** For act 'key': the key, as it is written on it. */
+  key?: string
+  /** Before the next picture: 3-2-1, or a sentence about what the app is doing. */
+  wait?: string
 }
 
-export interface Part {
-  title?: string
-  /** The name of its picture (src/renderer/howto); a wide one stands over the steps, a tall one next to them. The numbers on it are those of the steps. */
-  picture?: string
-  steps?: Step[]
-  /** Questions and answers, or shortcuts and what they do. */
-  list?: Array<[string, string]>
+export interface Lesson {
+  /** Also the name of its pictures. */
+  id: string
+  title: string
+  steps: Step[]
+  /** What people read when they have done it. */
+  won: string
   tip?: string
-  show?: ShowMe
+  /** The sound before and after can be heard. */
+  hear?: 'ums' | 'noise'
+  show: ShowMe
+}
+
+/** Questions and answers, or shortcuts and what they do. */
+export interface List {
+  title?: string
+  rows: Array<[string, string, ShowMe?]>
+  keys?: true
+  tip?: string
 }
 
 export interface Page {
   id: string
   group: '' | 'Record' | 'Edit' | 'Finish' | 'Help'
-  /** In the list on the left. */
+  /** In the list on the left, and over the page. */
   name: string
-  title: string
   lead: string
-  parts: Part[]
+  lessons: Lesson[]
+  lists?: List[]
   /** Other words people look for. */
   also?: string
 }
 
-/** "What do you want to do?" on the first page: the question, the page, and which part of it. */
-export const WANTS: Array<[string, string, number?]> = [
+/** The three pictures on the first page: what they say, where they lead, and which picture (lesson, step). */
+export const FIRST: Array<{ do: string; more: string; page: string; picture: [string, number] }> = [
+  { do: 'Record', more: 'Press the red button, or {record}.', page: 'record', picture: ['record', 2] },
+  { do: 'Edit', more: 'Cut what you don’t need, and take out the “ums”.', page: 'ums', picture: ['ums', 3] },
+  { do: 'Save', more: 'One press, and the video is ready to send.', page: 'save', picture: ['save', 2] }
+]
+
+/** "What do you want to do?" on the first page: the wish, the page, and which of its lessons. */
+export const WANTS: Array<[string, string, string?]> = [
   ['Zoom in on something', 'zoom'],
   ['Take out “um” and “uh”', 'ums'],
-  ['Get rid of the TV or a fan', 'ums', 1],
+  ['Get rid of the TV or a fan', 'noise'],
   ['Cut out a mistake', 'cut'],
   ['Hide something private', 'hide'],
   ['Put captions on the video', 'captions'],
-  ['Use my own colours and fonts', 'titles', 3],
+  ['Show my face', 'sound', 'camera'],
   ['Make it for TikTok or Reels', 'upright']
 ]
 
+const TRANSCRIPT: ShowMe = { in: 'editor', tool: 'transcript', mark: '#tool-transcript' }
+
 export const PAGES: Page[] = [
+  { id: 'start', group: '', name: 'Start here', lead: 'Your first video in three steps. You can’t break anything: Undo brings every edit back.', lessons: [], also: 'begin first new welcome help' },
   {
-    id: 'start', group: '', name: 'Start here', title: 'Your first video in three steps',
-    lead: 'You can’t break anything: your recording itself is never changed, and Undo brings every edit back.',
-    parts: [{ steps: [
-      { do: 'Record', more: 'Press the red button, or {record}. Choose the whole screen, a part of it, or one window.' },
-      { do: 'Edit', more: 'Press Stop and the editor opens. Cut what you don’t need and take out the “ums”.' },
-      { do: 'Save', more: 'Press Save. The video plays everywhere and is ready to send.' }
-    ] }],
-    also: 'begin first new welcome help'
-  },
-  {
-    id: 'record', group: 'Record', name: 'Record your screen', title: 'Record your screen',
-    lead: 'Press the red button, do what you want to show, and press Stop.',
-    parts: [
+    id: 'record', group: 'Record', name: 'Record your screen', lead: 'Press the red button, show what you want to show, and press Stop.',
+    lessons: [
       {
-        picture: 'record',
+        id: 'record', title: 'The whole screen', won: 'Three clicks, and you have a recording.',
         steps: [
-          { do: 'Choose what to record', more: 'Whole screen, Select region (drag a frame round the part you want), or One window (click the window you want).' },
-          { do: 'Choose the sound', more: 'Microphone for your voice, Computer sound for what plays on the computer, or both. Red means it is on.' },
-          { do: 'Press the red button', more: 'Or press {record} in any program. It counts down and then it records.' }
+          { do: 'Switch on your microphone', more: 'Red means it is on. Computer sound records what plays on the computer.', turn: 'Click Microphone' },
+          { do: 'Press the red button', more: 'Or press {record} in any program. It counts down, and then it records.', turn: 'Press the red button', wait: '3-2-1' },
+          { do: 'Show what you want to show, then press Stop', more: 'The little bar is not in your video, and neither is Screen Snap itself.', turn: 'Press Stop' },
+          { do: 'Done: the editor opens with your video', more: 'Now you can cut it, take out the “ums”, and save it.' }
         ],
+        tip: 'Need a break? Press Pause on the little bar, or {pause}. What happens during the pause is not in the video.',
         show: { in: 'panel', tab: 'record', mark: '#record' }
       },
       {
-        title: 'While it records', picture: 'bar',
+        id: 'region', title: 'Only a part of it', won: 'Only what is in the frame gets recorded.',
         steps: [
-          { do: 'Pause, and go on', more: 'Also with {pause}. What happens during the pause is not in the video.' },
-          { do: 'Stop', more: 'Also with {record}. The editor opens with your video.' }
+          { do: 'Click Select region', more: 'For when only one corner of the screen matters.', turn: 'Click Select region' },
+          { do: 'Press the red button', turn: 'Press the red button' },
+          { do: 'Drag a frame round what you want', more: 'Hold the mouse button down while you drag, and let go at the end.', turn: 'Drag a frame round the picture of the house', act: 'box' },
+          { do: 'Done: only this part gets recorded', more: 'As soon as you let go, it counts down and records.' }
         ],
-        tip: 'This little bar and Screen Snap itself are not in your video.'
+        show: { in: 'panel', tab: 'record', mark: '[data-key="mode"] [data-value="region"]' }
+      },
+      {
+        id: 'window', title: 'One window', won: 'One window, and nothing round it.',
+        steps: [
+          { do: 'Click One window', more: 'The rest of your screen stays private.', turn: 'Click One window' },
+          { do: 'Press the red button', turn: 'Press the red button' },
+          { do: 'Click the window you want', more: 'The window under the mouse lights up.', turn: 'Click the window with the notes' },
+          { do: 'Done: only that window gets recorded' }
+        ],
+        show: { in: 'panel', tab: 'record', mark: '[data-key="mode"] [data-value="window"]' }
       }
     ],
-    also: 'start stop pause region window area countdown capture'
+    also: 'start stop pause region window area countdown capture microphone'
   },
   {
-    id: 'zoom', group: 'Record', name: 'Click and zoom', title: 'Zoom in where you click',
-    lead: 'Click a spot while you record and press Z. The video zooms in right there. It never zooms in by itself.',
-    parts: [
+    id: 'zoom', group: 'Record', name: 'Click and zoom', lead: 'Click a spot and press Z: the video zooms in right there. It never zooms in by itself.',
+    lessons: [
       {
-        picture: 'zoom',
+        id: 'zoom', title: 'While you record', won: 'A click and a Z, and everybody sees what you mean.',
         steps: [
-          { do: 'While you record: click the spot, then press Z straight away', more: 'Within two seconds. The bar says “Zoom ✓”, and no “z” is typed anywhere.' },
-          { do: 'In the editor, every zoom is a bar under the video', more: 'Drag it to another moment, drag its ends to make it longer or shorter, or select it and press Delete.' }
+          { do: 'Click the spot you want to see big', more: 'While you are recording, in any program.', turn: 'Click the airport on the map' },
+          { do: 'Press Z straight away', more: 'Within two seconds. No “z” is typed anywhere.', turn: 'Press the Z key', act: 'key', key: 'Z' },
+          { do: 'The little bar says “Zoom ✓”', more: 'So you know that it worked. Just carry on.' },
+          { do: 'Done: in the video it zooms in right there', more: 'It is a bar under the video: drag it, make it longer, or delete it.' }
         ],
         tip: 'Nothing happens? In Settings, under Video, “Zoom in when I click and press Z” has to be on.',
         show: { in: 'panel', settings: 'g-video', mark: '#auto-zoom' }
       },
       {
-        title: 'Forgot to press Z?', picture: 'zoom-add',
+        id: 'zoom-add', title: 'Afterwards', won: 'So you can still zoom when you forgot to press Z.',
         steps: [
-          { do: 'Open Zoom and press “+ Zoom in on an area”', more: 'Go to the right moment in the video first.' },
-          { do: 'Drag the box over what you want to see big', more: 'The video glides in, stays there, and glides back out.' }
+          { do: 'Open Zoom', more: 'Go to the right moment in the video first.', turn: 'Click Zoom' },
+          { do: 'Press “+ Zoom in on an area”', turn: 'Press “+ Zoom in on an area”' },
+          { do: 'Drag the box over what you want to see big', more: 'With its corners you make it bigger or smaller.', turn: 'Drag the box over the map', act: 'move' },
+          { do: 'Done: the video glides in, stays there, and glides back out' }
         ],
         show: { in: 'editor', tool: 'zoom', mark: '#zoom-add' }
       }
@@ -115,23 +155,25 @@ export const PAGES: Page[] = [
     also: 'z key magnify close-up click ring closer shortcuts'
   },
   {
-    id: 'sound', group: 'Record', name: 'Sound and camera', title: 'Your voice, the computer’s sound and your face',
-    lead: 'Check it once before an important recording. That takes ten seconds.',
-    parts: [
+    id: 'sound', group: 'Record', name: 'Sound and camera', lead: 'Check it once before an important recording.',
+    lessons: [
       {
-        title: 'Test the sound', picture: 'sound',
+        id: 'sound', title: 'Test the sound', won: 'Ten seconds, and you know that people will hear you.',
         steps: [
-          { do: 'Open Settings, Audio, and press Test', more: 'Talk the way you will when you record.' },
-          { do: 'Watch the bar move', more: 'It doesn’t move? Choose another microphone from the list.' },
-          { do: 'Too soft or too loud?', more: 'Drag the slider.' }
+          { do: 'Open Settings', turn: 'Click Settings' },
+          { do: 'Click Audio', turn: 'Click Audio' },
+          { do: 'Press Test, and talk', more: 'Talk the way you will when you record.', turn: 'Press Test' },
+          { do: 'Done: the bar moves while you talk', more: 'It doesn’t? Choose another microphone in the list. Too soft or too loud? Drag the slider.' }
         ],
         show: { in: 'panel', settings: 'g-audio', mark: '#test-audio' }
       },
       {
-        title: 'Show your face',
+        id: 'camera', title: 'Show your face', won: 'Your face next to the screen, exactly where you want it.',
         steps: [
-          { do: 'Press Camera on the start screen', more: 'You see yourself, so you know that it works.' },
-          { do: 'Record as always', more: 'Your face is recorded next to the screen. In the editor you drag it to where you want it, make it smaller or bigger, or take it out again.' }
+          { do: 'Press Camera', more: 'You see yourself, so you know that it works.', turn: 'Press Camera' },
+          { do: 'Record as always', turn: 'Press the red button', wait: 'You record, and press Stop…' },
+          { do: 'In the editor, drag your face to where you want it', more: 'With the corners you make it bigger or smaller.', turn: 'Drag the face to the other corner', act: 'move' },
+          { do: 'Done: it stays there for the whole video', more: 'It has a bar of its own under the video, so you can also cut it or take it out.' }
         ],
         show: { in: 'panel', tab: 'record', mark: '#pill-camera' }
       }
@@ -139,14 +181,17 @@ export const PAGES: Page[] = [
     also: 'microphone mic volume headset webcam face audio level test loud soft'
   },
   {
-    id: 'shots', group: 'Record', name: 'Screenshots', title: 'Take a screenshot and draw on it',
-    lead: 'For when a picture says enough.',
-    parts: [{
-      picture: 'shot',
+    id: 'shots', group: 'Record', name: 'Screenshots', lead: 'For when a picture says enough.',
+    lessons: [{
+      id: 'shots', title: 'Take one and draw on it', won: 'Now you can paste it into an e-mail or a chat.',
       steps: [
-        { do: 'Press {shot} in any program', more: 'Or open Screenshot on the start screen. Drag a frame round what you want.' },
-        { do: 'Draw on it', more: 'Pen, Highlighter, Arrow and Text. Crop cuts off what you don’t need.' },
-        { do: 'Press Copy or Save', more: 'After Copy you can paste it straight into an e-mail or a chat.' }
+        { do: 'Open Screenshot', more: 'Or press {shot} in any program: that does the first two steps at once.', turn: 'Click Screenshot' },
+        { do: 'Press the button', turn: 'Press the button' },
+        { do: 'Drag a frame round what you want', turn: 'Drag a frame round the house', act: 'box' },
+        { do: 'Choose Arrow', more: 'There is also a pen, a highlighter and text.', turn: 'Click Arrow' },
+        { do: 'Drag from where it starts to where it points', turn: 'Drag the arrow to the house', act: 'sweep' },
+        { do: 'Press Copy', more: 'Or Save, if you want to keep it as a file.', turn: 'Press Copy' },
+        { do: 'Done: paste it wherever you like', more: 'With Ctrl + V.' }
       ],
       tip: 'With a delay of 3 or 5 seconds you have time to open a menu first.',
       show: { in: 'panel', tab: 'shot', mark: '#shoot' }
@@ -154,161 +199,224 @@ export const PAGES: Page[] = [
     also: 'picture image snip print screen copy clipboard arrow highlight'
   },
   {
-    id: 'cut', group: 'Edit', name: 'Cut and arrange', title: 'Cut out a mistake',
-    lead: 'Cut before it, cut after it, and delete what is in between.',
-    parts: [
+    id: 'settings', group: 'Record', name: 'Settings', lead: 'Set it up once the way you like it.',
+    lessons: [{
+      id: 'settings', title: 'Choose your own shortcut', won: 'From now on that key starts and stops a recording.',
+      steps: [
+        { do: 'Open Settings', turn: 'Click Settings' },
+        { do: 'Click Shortcuts', turn: 'Click Shortcuts' },
+        { do: 'Click the shortcut you want to change', turn: 'Click the shortcut for recording' },
+        { do: 'Press the keys you want', more: 'One key such as F9, or several together.', turn: 'Press F9', act: 'key', key: 'F9' },
+        { do: 'Done: it works straight away, in every program' }
+      ],
+      show: { in: 'panel', settings: 'g-keys', mark: '#key-record' }
+    }],
+    lists: [{
+      title: 'Where to find what',
+      rows: [
+        ['How sharp the video is', 'Video: resolution, how smooth it is, and the quality.', { in: 'panel', settings: 'g-video', mark: '#quality' }],
+        ['The countdown', 'Recording: how many seconds before it starts.', { in: 'panel', settings: 'g-rec', mark: '#countdown' }],
+        ['Which microphone', 'Audio: choose it, test it, and set how loud it is.', { in: 'panel', settings: 'g-audio', mark: '#mic' }],
+        ['Where your videos go', 'Saving: see the folder, open it, or choose another one.', { in: 'panel', settings: 'g-saving', mark: '#choose-dir' }],
+        ['Keep recordings to edit again', 'Saving: when it is on, they stand on the start screen under Saved projects.', { in: 'panel', settings: 'g-saving', mark: '#keep-projects' }],
+        ['The AI helper', 'AI: off until you switch it on.', { in: 'panel', settings: 'g-ai', mark: '#ai-on' }],
+        ['Updates', 'Updates: which version you have, and whether there is a newer one.', { in: 'panel', settings: 'g-updates', mark: '#update-check' }]
+      ]
+    }],
+    also: 'preferences options quality resolution fps folder shortcut hotkey update version'
+  },
+  {
+    id: 'cut', group: 'Edit', name: 'Cut and arrange', lead: 'Cut before the mistake, cut after it, and delete what is in between.',
+    lessons: [
       {
-        picture: 'cut',
+        id: 'cut', title: 'Cut out a mistake', won: 'The mistake is gone, and nobody will ever know.',
         steps: [
-          { do: 'Click on the times to go to where the mistake begins', more: 'The white line shows where you are. The arrow keys go one picture at a time.' },
-          { do: 'Press “Split here”', more: 'Or the S key. Do the same where the mistake ends.' },
-          { do: 'Click the piece in between and press Delete', more: 'The rest moves up, so no gap is left.' }
+          { do: 'Click on the times where the mistake begins', more: 'The white line shows where you are.', turn: 'Click on the times, at 0:07' },
+          { do: 'Press “Split here”', more: 'Or the S key.', turn: 'Press “Split here”' },
+          { do: 'Click where the mistake ends', turn: 'Click on the times, at 0:16' },
+          { do: 'Press “Split here” again', turn: 'Press “Split here”' },
+          { do: 'Click the piece in between', turn: 'Click the piece in the middle' },
+          { do: 'Press Delete', more: 'The button, or the key on your keyboard.', turn: 'Press Delete' },
+          { do: 'Done: the rest has moved up, so there is no gap', more: 'Changed your mind? Undo brings it back.' }
         ],
         show: { in: 'editor', mark: '#split' }
       },
       {
-        title: 'More you can do with a piece',
-        list: [
-          ['Make it shorter', 'Drag its left or right end.'],
-          ['Move it', 'Drag it to another place on the timeline.'],
-          ['Hold the picture still', 'Press “Freeze frame”: the picture at the white line stays for a few seconds.'],
-          ['Faster or slower', 'Click the piece and drag Speed on the right.'],
-          ['Add a video or a picture', 'Press “+ Add videos or pictures”, or drag the file into the window.'],
-          ['Cut off the edges of the picture', 'Open Crop and drag the frame.']
+        id: 'trim', title: 'Make it shorter', won: 'It works at the beginning as well.',
+        steps: [
+          { do: 'Drag the end of the piece to where it should stop', more: 'Nothing is thrown away: drag it back and it is all there again.', turn: 'Drag the end to the left', act: 'sweep' },
+          { do: 'Done: the video ends earlier' }
         ],
-        tip: 'Something went wrong? Undo brings it back, as far as you like.'
+        show: { in: 'editor', mark: '#timeline .blk.clip' }
       }
     ],
+    lists: [{
+      title: 'More you can do',
+      rows: [
+        ['Hold the picture still', 'Press “Freeze frame”: the picture at the white line stays for a few seconds.', { in: 'editor', mark: '#freeze' }],
+        ['Faster or slower', 'Click the piece and drag Speed on the right.', { in: 'editor', mark: '#timeline .blk.clip' }],
+        ['Add a video or a picture', 'Press “+ Add videos or pictures”, or drag the file into the window.', { in: 'editor', mark: '#add-media-bar' }],
+        ['Cut off the edges of the picture', 'Open Crop and drag the frame.', { in: 'editor', tool: 'crop', mark: '#tool-crop' }]
+      ]
+    }],
     also: 'trim split delete remove freeze speed crop move undo timeline add video picture'
   },
   {
-    id: 'words', group: 'Edit', name: 'Cut by words', title: 'Cut the video by its words',
-    lead: 'The app writes down what you say. Take a word out of the text and it is out of the video.',
-    parts: [{
-      picture: 'words',
+    id: 'words', group: 'Edit', name: 'Cut by words', lead: 'The app writes down what you say. Take a word out of the text, and it is out of the video.',
+    lessons: [{
+      id: 'words', title: 'Take words out', won: 'Cutting a video is now as easy as changing a letter.',
       steps: [
-        { do: 'Open Transcript and press Transcribe', more: 'It is written down on your own computer; nothing is sent away. The first time it downloads what it needs (190 MB).' },
-        { do: 'Click a word, or drag over several', more: 'With “Hear” you listen to them first.' },
-        { do: 'Press Delete', more: 'The app asks whether they should go from the audio too. Yes: that bit of the video is gone. No: only the text changes.' }
+        { do: 'Drag over the words you don’t want', more: 'Under Transcript, once you have pressed Transcribe. One word? Just click it.', turn: 'Drag over “more importantly”', act: 'sweep' },
+        { do: 'Press Delete', more: 'With “Hear” you listen to them first.', turn: 'Press Delete' },
+        { do: 'Say whether they go from the audio too', more: 'Yes: that bit of the video is gone. No: only the text changes.', turn: 'Press “Yes, from the audio too”' },
+        { do: 'Done: the words are gone from the text and the video', more: 'Undo brings them back.' }
       ],
       tip: 'A name written wrong? Press “Fix spelling” and change it. The video stays as it is.',
-      show: { in: 'editor', tool: 'transcript', mark: '#tool-transcript' }
+      show: TRANSCRIPT
     }],
     also: 'transcript transcribe text speech words delete spelling language'
   },
   {
-    id: 'ums', group: 'Edit', name: 'Take out “ums” and noise', title: 'Take out the “ums” and the noise',
-    lead: 'So you sound as if you had practised it ten times.',
-    parts: [
-      {
-        title: 'The “ums”', picture: 'ums',
-        steps: [
-          { do: 'Open Transcript and press Transcribe', more: 'The “ums” that are found are yellow.' },
-          { do: 'Press “Take out … ‘ums’”', more: 'They go from the sound and the picture, all at once. Undo brings them back.' },
-          { do: 'Still hear one?', more: 'Click it in the list and press Delete. When you talk fast, the app can miss one.' }
-        ],
-        tip: '“Shorten the long pauses” does the same for silences. A pause in which you click something is left alone.',
-        show: { in: 'editor', tool: 'transcript', mark: '#tool-transcript' }
-      },
-      {
-        title: 'A TV, a fan, typing', picture: 'noise',
-        steps: [
-          { do: 'Open Audio and switch on “Remove background noise”', more: 'Your voice stays, the rest goes: also a TV that is as loud as you.' },
-          { do: 'Press “Hear it without” to compare', more: 'Your recording itself is not changed. Switch it off and everything is as it was.' },
-          { do: 'Is somebody missing?', more: 'If a second person should be heard, switch “Also a TV or people further away” off.' }
-        ],
-        tip: 'If the TV talks at the same moment as you, you may still hear it softly. For an important recording it is best to turn it off.',
-        show: { in: 'editor', tool: 'music', mark: '#noise-on' }
-      }
-    ],
-    also: 'um uh uhm erm filler noise tv television background fan hum pause silence clean voice'
+    id: 'ums', group: 'Edit', name: 'Take out the “ums”', lead: 'Three clicks, and they are gone from the sound and the picture.',
+    lessons: [{
+      id: 'ums', title: 'Take them out', won: 'Three clicks, and they are gone.', hear: 'ums',
+      steps: [
+        { do: 'Open Transcript', more: 'It is in the list on the left of the editor.', turn: 'Click Transcript' },
+        { do: 'Press Transcribe', more: 'The app writes down what you said, on your own computer. The first time it downloads what it needs (190 MB).', turn: 'Press Transcribe', wait: 'The app listens to what you said…' },
+        { do: 'Press “Take out 5 ‘ums’”', more: 'The ones it found are yellow in the text below.', turn: 'Press “Take out 5 ‘ums’”' },
+        { do: 'Done: all five are gone', more: 'The video is a little shorter now. Undo brings them back.' }
+      ],
+      tip: 'Still hear one? Click it in the list and press Delete. When you talk fast, the app can miss one. The button below it, “Shorten”, does the same for long pauses.',
+      show: TRANSCRIPT
+    }],
+    also: 'um uh uhm erm filler pause silence hesitation'
   },
   {
-    id: 'captions', group: 'Edit', name: 'Captions and subtitles', title: 'Captions and subtitles',
-    lead: 'Many people watch without sound. With captions they still get what you say.',
-    parts: [{
-      picture: 'captions',
+    id: 'noise', group: 'Edit', name: 'Remove the TV and noise', lead: 'Your voice stays, the rest goes: a fan, typing, and even a TV.',
+    lessons: [{
+      id: 'noise', title: 'Take the noise out', won: 'One switch, and it is quiet behind you.', hear: 'noise',
       steps: [
-        { do: 'Open Transcript and press Transcribe', more: 'Read it through and correct names with “Fix spelling”.' },
-        { do: 'Press “Add as captions”', more: 'Each line stands on the picture while you say it. Click one to move it or change how it looks.' },
-        { do: 'Or save them as a file', more: '“Save as…” makes subtitles (.srt) for YouTube, or plain text.' }
+        { do: 'Open Audio', turn: 'Click Audio' },
+        { do: 'Switch on “Remove background noise”', more: 'Your recording itself is not changed.', turn: 'Click the switch', wait: 'The app cleans the sound…' },
+        { do: 'Press “Hear it without” to compare', more: 'Play the video and press it a few times.', turn: 'Press “Hear it without”' },
+        { do: 'Done: you decide which is better', more: 'Switch it off, and everything is as it was.' }
       ],
-      show: { in: 'editor', tool: 'transcript', mark: '#tool-transcript' }
+      tip: 'Should a second person be heard as well? Switch “Also a TV or people further away” off. And if a TV talks at the same moment as you, you may still hear it softly: before an important recording it is best to turn it off.',
+      show: { in: 'editor', tool: 'music', mark: '#noise-on' }
+    }],
+    also: 'noise tv television background fan hum clean voice typing keyboard hiss'
+  },
+  {
+    id: 'captions', group: 'Edit', name: 'Captions and subtitles', lead: 'Many people watch without sound. With captions they still get what you say.',
+    lessons: [{
+      id: 'captions', title: 'Put them on the video', won: 'Now it also works without sound.',
+      steps: [
+        { do: 'Press “Add as captions”', more: 'Under Transcript, once you have pressed Transcribe and read it through.', turn: 'Press “Add as captions”' },
+        { do: 'Done: every line is on the video while you say it', more: 'Click one to move it, or to change its size, its colours or its words.' }
+      ],
+      tip: 'For YouTube you can save them as a file of their own: choose subtitles (.srt) under “Save as…”.',
+      show: TRANSCRIPT
     }],
     also: 'subtitle srt vtt text caption youtube'
   },
   {
-    id: 'comments', group: 'Edit', name: 'Comments and shapes', title: 'Point something out',
-    lead: 'With a comment, an arrow, a box, or a number for each step.',
-    parts: [{
-      picture: 'comments',
-      steps: [
-        { do: 'Go to the right moment and open Comments or Shapes', more: 'Comments has a speech bubble, a note and plain text. Shapes has an arrow, a box and numbered steps.' },
-        { do: 'Drag it to its place on the video', more: 'With the corners you make it bigger or smaller. On the right you change the words and the colour.' },
-        { do: 'Say how long it stays', more: 'It is a bar under the video: drag its ends.' }
-      ],
-      tip: '“Spotlight a spot” under Shapes makes everything dark but one place. Nobody can miss it.',
-      show: { in: 'editor', tool: 'comments', mark: '#add-comment' }
-    }],
+    id: 'comments', group: 'Edit', name: 'Comments and shapes', lead: 'Point something out, so that nobody can miss it.',
+    lessons: [
+      {
+        id: 'comments', title: 'Write something', won: 'It fades in, stays a few seconds, and fades out.',
+        steps: [
+          { do: 'Press “+ Add a comment”', more: 'Go to the right moment in the video first.', turn: 'Press “+ Add a comment”' },
+          { do: 'Drag it to its place', more: 'With the corners you make it bigger or smaller.', turn: 'Drag the comment next to “12 min”', act: 'move' },
+          { do: 'Click the words on the right and type your own', turn: 'Click the box with the words' },
+          { do: 'Done: the bar under the video is how long it stays', more: 'Drag its ends to make that longer or shorter.' }
+        ],
+        show: { in: 'editor', tool: 'comments', mark: '#add-comment' }
+      },
+      {
+        id: 'arrow', title: 'An arrow', won: 'A box and numbered steps work the same way.',
+        steps: [
+          { do: 'Open Shapes', turn: 'Click Shapes' },
+          { do: 'Choose Arrow', turn: 'Click Arrow' },
+          { do: 'Drag it to its place', more: 'With the dots at its ends you turn it and make it longer.', turn: 'Drag the arrow to its place', act: 'move' },
+          { do: 'Done: everybody looks where you want' }
+        ],
+        tip: '“Spotlight a spot”, also under Shapes, makes everything dark but one place.',
+        show: { in: 'editor', tool: 'shapes', mark: '#add-arrow' }
+      }
+    ],
     also: 'arrow box highlight note bubble text number step spotlight callout annotate'
   },
   {
-    id: 'hide', group: 'Edit', name: 'Hide something private', title: 'Hide something private',
-    lead: 'An address, a password, a name: make it unreadable before you send the video.',
-    parts: [{
-      picture: 'hide',
+    id: 'hide', group: 'Edit', name: 'Hide something private', lead: 'An address, a price, a name: make it unreadable before you send the video.',
+    lessons: [{
+      id: 'hide', title: 'Cover it up', won: 'Nobody can read it any more.',
       steps: [
-        { do: 'Go to where it comes into view, open Shapes and press “Blur or hide something”', more: 'A box appears on the video.' },
-        { do: 'Drag the box over what nobody may see', more: 'On the right you choose blur, pixels or black. Black is the safest.' },
-        { do: 'Make it last long enough', more: 'Go to the moment it is out of sight and press “End here”.' }
+        { do: 'Open Shapes', more: 'Go to the moment where it comes into view first.', turn: 'Click Shapes' },
+        { do: 'Press “Blur or hide something”', turn: 'Press “Blur or hide something”' },
+        { do: 'Drag the box over what nobody may see', more: 'With the corners you make it fit. On the right you choose Blur or Pixels.', turn: 'Drag the box over the price', act: 'move' },
+        { do: 'Make it last long enough: drag its end', more: 'Until the moment it is out of sight.', turn: 'Drag the end to the right', act: 'sweep' },
+        { do: 'Done: it is hidden for the whole video' }
       ],
       tip: 'Watch the whole video before you send it, and look only at that spot.',
       show: { in: 'editor', tool: 'shapes', mark: '#add-blur' }
     }],
-    also: 'blur pixel black password address censor redact secret privacy'
+    also: 'blur pixel password address price censor redact secret privacy'
   },
   {
-    id: 'titles', group: 'Edit', name: 'Titles, music, background', title: 'Titles, music, background and your colours',
-    lead: 'The finishing touch.',
-    parts: [
+    id: 'titles', group: 'Edit', name: 'Titles, music, background', lead: 'The finishing touch.',
+    lessons: [
       {
-        title: 'A title', picture: 'titles',
+        id: 'title', title: 'A title', won: 'It looks like a real film now.',
         steps: [
-          { do: 'Go to the beginning, or wherever you want it', more: 'The title goes in at the white line.' },
-          { do: 'Open Titles and choose a look', more: 'On the right you type your own words.' }
+          { do: 'Open Titles', more: 'Go to the beginning first: the title goes in at the white line.', turn: 'Click Titles' },
+          { do: 'Choose a look', turn: 'Click Gradient' },
+          { do: 'Click the words on the right and type your own', turn: 'Click the box with the title' },
+          { do: 'Done: the video begins with your title' }
         ],
         show: { in: 'editor', tool: 'titles', mark: '#tool-titles' }
       },
       {
-        title: 'Music',
+        id: 'music', title: 'Music', won: 'The music never drowns you out.',
         steps: [
-          { do: 'Open Audio and press “+ Add audio files”', more: 'It gets a bar of its own under the video. Use only music that you may use.' },
-          { do: 'Click that bar and switch on “Quieter while someone speaks”', more: 'So the music never drowns you out.' }
+          { do: 'Open Audio', turn: 'Click Audio' },
+          { do: 'Press “+ Add audio files”', more: 'Use only music that you may use.', turn: 'Press “+ Add audio files”', wait: 'You choose a song…' },
+          { do: 'Click the bar of the song', more: 'It lies under the video. Drag its ends to make it shorter.', turn: 'Click the bar of the song' },
+          { do: 'Done: here you set how loud it is', more: 'With “Quieter while someone speaks” it goes down by itself when you talk.' }
         ],
         show: { in: 'editor', tool: 'music', mark: '#add-music' }
       },
       {
-        title: 'A background',
-        steps: [{ do: 'Open Background and choose a colour', more: 'Your video gets a frame with round corners and a shadow. You can have it for every new recording too.' }],
+        id: 'background', title: 'A background', won: 'Two clicks, and it looks finished.',
+        steps: [
+          { do: 'Open Background', turn: 'Click Background' },
+          { do: 'Choose a colour', turn: 'Click the second colour' },
+          { do: 'Done: your video has a frame, round corners and a shadow', more: 'You can have it for every new recording too.' }
+        ],
         show: { in: 'editor', tool: 'background', mark: '#tool-background' }
       },
       {
-        title: 'Your own colours and fonts',
-        steps: [{ do: 'Press “Your brand colours & fonts…” at the bottom right', more: 'Set them once, and they are offered wherever you choose a colour or write something.' }],
+        id: 'brand', title: 'Your own colours', won: 'Set them once, and they are there in every video.',
+        steps: [
+          { do: 'Press “Your brand colours & fonts…”', turn: 'Press “Your brand colours & fonts…”' },
+          { do: 'Choose your colour and press “Add colour”', more: 'You can add a font of your own there too.', turn: 'Press “Add colour”' },
+          { do: 'Press Save', turn: 'Press Save' },
+          { do: 'Done: your colour is offered wherever you choose one' }
+        ],
         show: { in: 'editor', mark: '#open-brand' }
       }
     ],
     also: 'title card intro music song sound background gradient brand colour color font logo'
   },
   {
-    id: 'ai', group: 'Edit', name: 'Ask AI', title: 'Tell it what you want',
-    lead: 'Type what should change, and look at the plan before anything happens. It is off until you turn it on.',
-    parts: [{
-      picture: 'ai',
+    id: 'ai', group: 'Edit', name: 'Ask AI', lead: 'Say what should change, and look at the plan before anything happens. It is off until you switch it on.',
+    lessons: [{
+      id: 'ai', title: 'Tell it what you want', won: 'And one press on Undo takes it all back.',
       steps: [
-        { do: 'Type what you want', more: 'For example: “Cut the long pauses and add a title.” Examples shows more.' },
-        { do: 'Look at the plan', more: 'Take the tick away from anything you don’t want.' },
-        { do: 'Press Apply', more: 'Nothing changes before that, and Undo brings it all back.' }
+        { do: 'Open Ask AI', turn: 'Click Ask AI' },
+        { do: 'Click the box and type what you want', more: 'In your own words. Examples shows what you can ask.', turn: 'Click the box' },
+        { do: 'Press Ask', turn: 'Press Ask', wait: 'The AI makes a plan…' },
+        { do: 'Look at the plan, and press Apply', more: 'Take the tick away from anything you don’t want. Nothing has changed yet.', turn: 'Press Apply' },
+        { do: 'Done: everything in the plan is in your video' }
       ],
       tip: 'It needs an account of your own with an AI service. In Settings, under AI, it says how to get one and exactly what leaves your computer. Everything else in Screen Snap works without it.',
       show: { in: 'panel', settings: 'g-ai', mark: '#ai-on' }
@@ -316,68 +424,70 @@ export const PAGES: Page[] = [
     also: 'artificial intelligence key anthropic helper automatic plan'
   },
   {
-    id: 'save', group: 'Finish', name: 'Save your video', title: 'Save your video',
-    lead: 'One press, and you have a file that plays everywhere.',
-    parts: [
+    id: 'save', group: 'Finish', name: 'Save your video', lead: 'One press, and you have a file that plays everywhere.',
+    lessons: [
       {
-        picture: 'save',
+        id: 'save', title: 'Save it', won: 'It plays on every computer, phone and website.',
         steps: [
-          { do: 'Want to see it first? Press “Preview final video”', more: 'You see it exactly as it will be.' },
-          { do: 'Give it a name', more: 'And leave the format on MP4: that plays on every computer, phone and website.' },
-          { do: 'Press Save', more: 'Then “Show in folder” takes you to the file, ready to send.' }
+          { do: 'Give it a name', more: 'Leave the format on MP4: that plays everywhere.', turn: 'Click the box with the name' },
+          { do: 'Press Save', turn: 'Press Save', wait: 'Saving…' },
+          { do: 'Done: “Show in folder” takes you to the file', more: 'From there you can send it to anybody.' }
         ],
+        tip: 'Want to see it first, exactly as it will be? Press “Preview final video” at the top.',
         show: { in: 'editor', mark: '#save' }
       },
       {
-        title: 'Open it again later',
-        steps: [{ do: 'Choose it from “Saved projects” on the start screen', more: 'Every cut, comment and sound is still there, and you can still change it.' }],
-        tip: 'Closed the editor without saving? Your recording is not gone: it stands at the top of the start screen under “Waiting for review”.',
-        show: { in: 'panel', tab: 'record', mark: '#projects, #pending' }
+        id: 'again', title: 'Open it again later', won: 'So you can always change something later.',
+        steps: [
+          { do: 'Press Open next to it on the start screen', more: 'Under Saved projects.', turn: 'Press Open' },
+          { do: 'Done: every cut and comment is still there', more: 'And you can still change all of it.' }
+        ],
+        tip: 'Closed the editor without saving? Your recording is not gone: it stands at the top of the start screen, with “Review & save”.',
+        show: { in: 'panel', tab: 'record', mark: '#projects, #pending, #record' }
       }
     ],
     also: 'export mp4 gif format share send file folder project reopen'
   },
   {
-    id: 'upright', group: 'Finish', name: 'Upright version', title: 'A tall copy for TikTok, Reels and Shorts',
-    lead: 'The picture follows your clicks, so people see what matters on a phone.',
-    parts: [{
-      picture: 'upright',
+    id: 'upright', group: 'Finish', name: 'Upright version', lead: 'A tall copy for TikTok, Reels and Shorts, in which the picture follows your clicks.',
+    lessons: [{
+      id: 'upright', title: 'Make a tall copy', won: 'Your own video has not changed.',
       steps: [
-        { do: 'Press “Upright version” at the top of the editor', more: 'Your own video stays as it is.' },
-        { do: 'Press “Watch it first”', more: 'You choose whether the picture follows your clicks and whether there are captions.' },
-        { do: 'Press “Save the upright video”' }
+        { do: 'Press “Upright version” at the top', turn: 'Press “Upright version”' },
+        { do: 'Press “Watch it first”', more: 'You choose whether the picture follows your clicks, and whether there are captions.', turn: 'Press “Watch it first”', wait: 'The app makes a quick copy…' },
+        { do: 'Press “Save the upright video”', turn: 'Press “Save the upright video”', wait: 'Saving…' },
+        { do: 'Done: it is in the same folder as your other videos' }
       ],
       show: { in: 'editor', mark: '#make-upright' }
     }],
     also: 'vertical portrait tall phone tiktok reels shorts instagram youtube'
   },
   {
-    id: 'guide', group: 'Finish', name: 'Step-by-step guide', title: 'Make a written guide from a recording',
-    lead: 'A picture and a sentence for every click, ready to print or send.',
-    parts: [{
-      picture: 'guide',
+    id: 'guide', group: 'Finish', name: 'Step-by-step guide', lead: 'A picture and a sentence for every click you made, ready to print or send.',
+    lessons: [{
+      id: 'guide', title: 'Make one from a recording', won: 'A manual that made itself.',
       steps: [
-        { do: 'Record what you do, and click slowly', more: 'Every click becomes a step.' },
-        { do: 'Press “Make a guide” at the top of the editor', more: 'The words are already there. Change them, put steps in another order, or take one out.' },
-        { do: 'Save it as PDF, Word or a web page' }
+        { do: 'Press “Make a guide” at the top', more: 'Every click in the recording becomes a step.', turn: 'Press “Make a guide”' },
+        { do: 'Read the words, and change what you like', more: 'You can also move a step, or take one out.', turn: 'Click the words of step 1' },
+        { do: 'Save it as PDF, Word or a web page', turn: 'Press PDF', wait: 'Saving…' },
+        { do: 'Done: “Show in folder” takes you to it' }
       ],
+      tip: 'Click slowly while you record, one thing at a time: then the pictures are the clearest.',
       show: { in: 'editor', mark: '#make-guide' }
     }],
     also: 'manual instruction document pdf word steps tutorial sop'
   },
   {
-    id: 'keys', group: 'Help', name: 'All shortcuts', title: 'All shortcuts',
-    lead: 'You never need them, but they save time.',
-    parts: [
+    id: 'keys', group: 'Help', name: 'All shortcuts', lead: 'You never need them, but they save time.', lessons: [],
+    lists: [
       {
-        title: 'In any program',
-        list: [['{record}', 'Start or stop recording'], ['{pause}', 'Pause, or go on'], ['{shot}', 'Take a screenshot'], ['Click, then Z', 'Zoom in there (while you record)']],
-        tip: 'You can change the first three in Settings, under Shortcuts.',
-        show: { in: 'panel', settings: 'g-keys', mark: '#key-record' }
+        title: 'In any program', keys: true,
+        rows: [['{record}', 'Start or stop recording'], ['{pause}', 'Pause, or go on'], ['{shot}', 'Take a screenshot'], ['Click, then Z', 'Zoom in there (while you record)']],
+        tip: 'You can change the first three in Settings, under Shortcuts.'
       },
       {
-        title: 'In the editor',
-        list: [
+        title: 'In the editor', keys: true,
+        rows: [
           ['Space', 'Play or stop'],
           ['← and →', 'One picture back or on; with Shift a second'],
           ['S', 'Split the piece at the white line'],
@@ -393,19 +503,18 @@ export const PAGES: Page[] = [
     also: 'keyboard key hotkey shortcut'
   },
   {
-    id: 'trouble', group: 'Help', name: 'Something isn’t working', title: 'Something isn’t working',
-    lead: 'The things people run into most.',
-    parts: [{
-      list: [
-        ['I can’t hear my voice', 'Microphone on the start screen has to be red. Then press Test in Settings, under Audio: if the bar doesn’t move, choose another microphone there.'],
-        ['I can’t hear the computer', 'Computer sound on the start screen has to be red before you record.'],
-        ['Where is my video?', 'On the start screen, “Show” next to “Last saved” takes you to it. In Settings, under Saving, you see and change the folder.'],
-        ['I closed the editor before I saved', 'Nothing is lost: press “Review & save” at the top of the start screen, or choose it from “Saved projects”.'],
-        ['The text says something else than I did', 'Under Transcript, “What to transcribe”, choose the language you speak and press Redo. Single words you correct with “Fix spelling”.'],
-        ['It didn’t zoom in', 'Press Z within two seconds after the click, before any other key. You can always add the zoom afterwards: see “Click and zoom”.'],
-        ['The shortcut does nothing', 'Another program may be using it. Choose another one in Settings, under Shortcuts.'],
-        ['The video doesn’t play somewhere', 'Save it once more with the format MP4.'],
-        ['Am I on the newest version?', 'In Settings, under Updates, press “Check now”. Screen Snap also looks by itself.']
+    id: 'trouble', group: 'Help', name: 'Something isn’t working', lead: 'The things people run into most.', lessons: [],
+    lists: [{
+      rows: [
+        ['I can’t hear my voice', 'Microphone on the start screen has to be red. Then press Test in Settings, under Audio: if the bar doesn’t move, choose another microphone there.', { in: 'panel', settings: 'g-audio', mark: '#test-audio' }],
+        ['I can’t hear the computer', 'Computer sound on the start screen has to be red before you record.', { in: 'panel', tab: 'record', mark: '#pill-system' }],
+        ['Where is my video?', 'In Settings, under Saving, you see the folder: press Open. “Show” next to “Last saved” on the start screen takes you there too.', { in: 'panel', settings: 'g-saving', mark: '#open-dir' }],
+        ['I closed the editor before I saved', 'Nothing is lost: press “Review & save” at the top of the start screen, or choose it under Saved projects.', { in: 'panel', tab: 'record', mark: '#pending, #projects, #record' }],
+        ['The text says something else than I did', 'Under Transcript, “What to transcribe”, choose the language you speak and press Redo. Single words you correct with “Fix spelling”.', TRANSCRIPT],
+        ['It didn’t zoom in', 'Press Z within two seconds after the click, before any other key. You can always add the zoom afterwards: see Click and zoom.', { in: 'panel', settings: 'g-video', mark: '#auto-zoom' }],
+        ['The shortcut does nothing', 'Another program may be using it. Choose another one in Settings, under Shortcuts.', { in: 'panel', settings: 'g-keys', mark: '#key-record' }],
+        ['The video doesn’t play somewhere', 'Save it once more with the format MP4.', { in: 'editor', mark: '#format' }],
+        ['Am I on the newest version?', 'In Settings, under Updates, press “Check now”. Screen Snap also looks by itself.', { in: 'panel', settings: 'g-updates', mark: '#update-check' }]
       ]
     }],
     also: 'problem error help broken sound lost update version fix'
@@ -414,9 +523,12 @@ export const PAGES: Page[] = [
 
 export const pageOf = (id: unknown): Page => PAGES.find((p) => p.id === id) ?? PAGES[0]
 
+/** Everything "Show me in the app" can be pressed for on a page, in the order it stands there; that number is all the window sends. */
+export const showsOf = (page: Page): ShowMe[] => [...page.lessons.map((l) => l.show), ...(page.lists ?? []).flatMap((l) => l.rows.flatMap((r) => (r[2] ? [r[2]] : [])))]
+
 /** Which page is about a tool of the editor. */
 export const PAGE_OF_TOOL: Record<NonNullable<ShowMe['tool']>, string> = {
-  ai: 'ai', comments: 'comments', shapes: 'comments', zoom: 'zoom', background: 'titles', media: 'cut', music: 'ums', titles: 'titles', transcript: 'words', cut: 'cut', crop: 'cut'
+  ai: 'ai', comments: 'comments', shapes: 'comments', zoom: 'zoom', background: 'titles', media: 'cut', music: 'noise', titles: 'titles', transcript: 'ums', cut: 'cut', crop: 'cut'
 }
 
 export type Keys = Record<'record' | 'shot' | 'pause', string>
@@ -427,7 +539,8 @@ const plain = (s: string): string => s.toLowerCase().normalize('NFD').replace(/[
 
 export interface Found {
   page: Page
-  part: number
+  /** The lesson it was found in. */
+  lesson?: string
   /** The sentence it was found in. */
   text: string
 }
@@ -443,20 +556,20 @@ export function search(words: string, keys: Keys): Found[] {
   const out: Array<Found & { score: number }> = []
   for (const page of PAGES) {
     let best: (Found & { score: number }) | null = null
-    const try_ = (part: number, text: string, score: number, where = text): void => {
-      if ((!best || score > best.score) && has(where)) best = { page, part, text: fill(text, keys), score }
+    const look = (score: number, text: string, where = text, lesson?: string): void => {
+      if ((!best || score > best.score) && has(where)) best = { page, lesson, text: fill(text, keys), score }
     }
-    try_(0, page.lead, 10, `${page.name} ${page.title}`)
-    page.parts.forEach((p, i) => {
-      if (p.title) try_(i, p.steps?.[0]?.do ?? p.title, 9, p.title)
-      for (const s of p.steps ?? []) try_(i, s.do, 7), try_(i, s.more ?? s.do, 5, `${s.do} ${s.more ?? ''}`)
-      for (const [q, a] of p.list ?? []) try_(i, `${q}: ${a}`, 6, `${q} ${a}`)
-      if (p.tip) try_(i, p.tip, 4)
-    })
-    try_(0, page.lead, 3, `${page.name} ${page.title} ${page.lead} ${page.also ?? ''}`)
+    look(10, page.lead, page.name)
+    for (const l of page.lessons) {
+      look(9, l.steps[0].do, l.title, l.id)
+      for (const s of l.steps) look(7, s.do, s.do, l.id), look(5, s.more ?? s.do, `${s.do} ${s.more ?? ''}`, l.id)
+      if (l.tip) look(4, l.tip, l.tip, l.id)
+    }
+    for (const list of page.lists ?? []) for (const [q, a] of list.rows) look(8, `${q}: ${a}`, q), look(6, `${q}: ${a}`, `${q} ${a}`)
+    look(3, page.lead, `${page.name} ${page.lead} ${page.also ?? ''}`)
     // (the words can stand far apart)
-    const rest = page.parts.flatMap((p) => [p.title ?? '', p.tip ?? '', ...(p.steps ?? []).flatMap((s) => [s.do, s.more ?? '']), ...(p.list ?? []).flat()]).join(' ')
-    try_(0, page.lead, 1, `${page.name} ${page.title} ${page.lead} ${page.also ?? ''} ${rest}`)
+    const rest = [...page.lessons.flatMap((l) => [l.title, l.tip ?? '', ...l.steps.flatMap((s) => [s.do, s.more ?? ''])]), ...(page.lists ?? []).flatMap((l) => l.rows.flatMap((r) => [r[0], r[1]]))].join(' ')
+    look(1, page.lead, `${page.name} ${page.lead} ${page.also ?? ''} ${rest}`)
     if (best) out.push(best)
   }
   return out.sort((a, b) => b.score - a.score)

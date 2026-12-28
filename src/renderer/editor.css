@@ -1123,6 +1123,11 @@ kbd {
   border-style: dashed;
 }
 
+/* the bars on the timeline have a colour for each kind; here one has to see what lies under the box */
+.sel-box[class*='k-'] {
+  background: none;
+}
+
 .transport {
   display: flex;
   align-items: center;
@@ -1629,8 +1634,11 @@ kbd {
 
 button.accent {
   background: #3b6fe0;
-  border-color: #3b6fe0;
+  border: 1px solid #3b6fe0;
+  border-radius: 8px;
+  padding: 6px 12px;
   color: #fff;
+  cursor: pointer;
 }
 
 /* ---------- timeline: tracks ---------- */

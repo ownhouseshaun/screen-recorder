@@ -1,91 +1,205 @@
-import { fill, pageOf, PAGES, search, WANTS, type Keys, type Page, type Part } from '../shared/howto.ts'
-import { PICTURES } from '../shared/howto-pictures.ts'
+import { fill, FIRST, pageOf, PAGES, search, WANTS, type Keys, type Lesson, type List, type Page } from '../shared/howto.ts'
+import { PICTURES, SIZE } from '../shared/howto-pictures.ts'
 import { h } from './editor/dom.ts'
+import { Player } from './howto-ui/player.ts'
+import { hearPart } from './howto-ui/sound.ts'
 
 const api = window.howto
-const files = import.meta.glob<string>('./howto/*.webp', { eager: true, query: '?url', import: 'default' })
+const files = import.meta.glob<string>('./howto/*.{webp,mp3}', { eager: true, query: '?url', import: 'default' })
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
 const [nav, view, box] = [$('nav'), $('page'), $<HTMLInputElement>('search')]
 
 let keys: Keys = { record: '', shot: '', pause: '' }
 let shown: Page = PAGES[0]
+let lesson: Lesson | null = null
+/** What makes a sound on this page. */
+let quiet: (() => void) | null = null
+
 const say = (text: string): string => fill(text, keys)
-const dot = (n: number): HTMLElement => h('span', { class: 'dot', text: String(n) })
+const picture = (file: string): string => files[`./howto/${file}.webp`]
+const button = (text: string, cls: string, onClick: () => void, extra: Record<string, unknown> = {}): HTMLButtonElement => h('button', { type: 'button', class: cls, text, onClick, ...extra })
+
+// ---------- the list on the left ----------
 
 function drawNav(): void {
   const out: HTMLElement[] = []
   let group = ''
   for (const p of PAGES) {
     if (p.group !== group) out.push(h('h2', { text: (group = p.group) }))
-    const b = h('button', { type: 'button', id: `go-${p.id}`, text: p.name, onClick: () => open(p) })
+    const b = button(p.name, '', () => open(p), { id: `go-${p.id}` })
     if (p === shown && !box.value) b.setAttribute('aria-current', 'page')
     out.push(b)
   }
   nav.replaceChildren(...out)
 }
 
-/** A picture of the app, with the numbers of the steps on it. */
-function picture(name: string, steps: number): { el: HTMLElement; wide: boolean } | null {
-  const p = PICTURES[name]
-  const src = files[`./howto/${name}.webp`]
-  if (!p || !src) return null
-  const wide = p.w > p.h * 1.15
-  const el = h('figure', { class: 'pic' }, h('img', { src, width: p.w, height: p.h, alt: '' }))
-  if (wide) el.style.maxWidth = `${p.w}px`
-  p.marks.slice(0, steps).forEach((m, i) => {
-    if (!m) return
-    const d = dot(i + 1)
-    d.style.left = `${m[0]}%`
-    d.style.top = `${m[1]}%`
-    el.append(d)
-  })
-  return { el, wide }
+// ---------- a lesson ----------
+
+const number = h('span', { class: 'n' })
+const line = h('b', { id: 'do' })
+const more = h('span', { id: 'more' })
+const dots = h('div', { class: 'dots' })
+const note = h('span', { class: 'note', role: 'status', id: 'note' })
+const watchTab = button('Watch how it’s done', '', () => player.watch(), { id: 'mode-watch' })
+const tryTab = button('Try it yourself', '', () => player.tryIt(), { id: 'mode-try' })
+const pauseButton = button('Pause', 'quiet', () => (again ? (tried ? player.tryIt() : player.watch()) : player.pause()), { id: 'pause' })
+let again = false
+let tried = false
+
+async function showInApp(n: number): Promise<void> {
+  note.textContent = ''
+  note.textContent = await api.show(shown.id, n)
 }
 
-function draw(part: Part, i: number, page: Page): HTMLElement {
-  const steps = part.steps && h('ol', { class: 'steps' }, ...part.steps.map((s, k) => h('li', {}, dot(k + 1), h('div', {}, h('b', { text: say(s.do) }), ...(s.more ? [h('span', { text: say(s.more) })] : [])))))
-  const list = part.list && h('dl', { class: 'list' }, ...part.list.flatMap(([a, b]) => [h('dt', { text: say(a) }), h('dd', { text: say(b) })]))
-  const rest: HTMLElement[] = [...(steps ? [steps] : []), ...(list ? [list] : [])]
-  if (part.show) {
-    const note = h('span', { class: 'note', role: 'status' })
-    rest.push(h('div', { class: 'do' }, h('button', { type: 'button', class: 'show', text: 'Show me in the app', onClick: () => void api.show(page.id, i).then((ok) => (note.textContent = ok ? '' : 'This is in the editor. Open a recording first, then press this again.')) }), note))
+/** What comes after this lesson: the next one on the page, or the first of the next page that has any. */
+function after(): [Page, Lesson] | null {
+  const here = shown.lessons.indexOf(lesson!)
+  if (shown.lessons[here + 1]) return [shown, shown.lessons[here + 1]]
+  const next = PAGES.slice(PAGES.indexOf(shown) + 1).find((p) => p.lessons.length)
+  return next ? [next, next.lessons[0]] : null
+}
+
+const player = new Player({
+  url: picture,
+  say,
+  step: (i, turn) => {
+    const s = lesson!.steps[i]
+    number.textContent = String(i + 1)
+    line.textContent = turn ? `Your turn: ${s.turn![0].toLowerCase()}${s.turn!.slice(1)}` : say(s.do)
+    more.textContent = turn ? (s.act === 'key' ? 'On your keyboard, or click it in the picture.' : s.act === 'move' || s.act === 'box' || s.act === 'sweep' ? 'Hold the mouse button down while you drag.' : 'If you don’t see it, a red frame will show you.') : say(s.more ?? '')
+    dots.replaceChildren(...lesson!.steps.map((x, k) => h('button', { type: 'button', class: `d${k < i ? ' done' : k === i ? ' now' : ''}`, 'aria-label': `Step ${k + 1}: ${say(x.do)}`, title: say(x.do), onClick: () => player.watch(k) }, h('i', {}))))
+  },
+  state: ({ mode, paused, ended }) => {
+    watchTab.setAttribute('aria-pressed', String(mode === 'watch'))
+    tryTab.setAttribute('aria-pressed', String(mode === 'try'))
+    tried = mode === 'try'
+    again = tried || ended
+    pauseButton.textContent = tried ? 'Start over' : ended ? 'Watch again' : paused ? 'Go on' : 'Pause'
+  },
+  end: (did) => {
+    const next = after()
+    const kids = did
+      ? [
+          button('Show me in the app', 'big', () => void showInApp(shown.lessons.indexOf(lesson!)), { id: 'end-show' }),
+          ...(lesson!.hear ? [button('Hear the difference', 'big quiet', () => $('hear').scrollIntoView({ behavior: 'smooth', block: 'start' }))] : []),
+          ...(next ? [button(`Next: ${next[0] === shown ? next[1].title : next[0].name}`, 'big quiet', () => open(next[0], next[1].id), { id: 'end-next' })] : [])
+        ]
+      : [button('Try it yourself', 'big', () => player.tryIt(), { id: 'end-try' }), button('Watch again', 'big quiet', () => player.watch())]
+    return [h('b', { text: did ? 'Well done, you can do it.' : 'That’s all there is to it.' }), h('p', { text: did ? lesson!.won : `${lesson!.won} Now try it yourself: nothing can go wrong here.` }), h('div', {}, ...kids)]
   }
-  if (part.tip) rest.push(h('p', { class: 'tip', text: say(part.tip) }))
-  const pic = part.picture ? picture(part.picture, part.steps?.length ?? 0) : null
-  return h('section', { class: 'part', id: `part-${i}` }, ...(part.title ? [h('h3', { text: part.title })] : []),
-    pic ? h('div', { class: `with ${pic.wide ? 'wide' : 'tall'}` }, pic.el, h('div', {}, ...rest)) : h('div', {}, ...rest))
-}
+})
 
-const go = (text: string, page: Page, part = 0, under = ''): HTMLElement =>
-  h('button', { type: 'button', class: 'go', onClick: () => open(page, part) }, h('div', {}, text, ...(under ? [h('span', { text: under })] : [])), h('i', { 'aria-hidden': 'true', text: '→' }))
-
-function start(page: Page): HTMLElement[] {
+function drawLesson(l: Lesson): HTMLElement[] {
+  const n = shown.lessons.indexOf(l)
   return [
-    h('ol', { class: 'cards' }, ...page.parts[0].steps!.map((s, i) => h('li', {}, dot(i + 1), h('b', { text: s.do }), h('span', { text: say(s.more ?? '') })))),
-    h('h3', { text: 'What do you want to do?' }),
-    h('div', { class: 'wants' }, ...WANTS.map(([text, id, part]) => go(text, pageOf(id), part)))
+    h('div', { class: 'bar' },
+      h('div', { class: 'modes', role: 'group', 'aria-label': 'Watch or try' }, watchTab, tryTab),
+      ...(shown.lessons.length > 1
+        ? [h('div', { class: 'tabs', role: 'group', 'aria-label': 'What to see' }, ...shown.lessons.map((x) => button(x.title, '', () => open(shown, x.id), { id: `lesson-${x.id}`, 'aria-pressed': String(x === l) })))]
+        : [])),
+    player.root,
+    h('div', { class: 'say', 'aria-live': 'polite' }, number, h('div', {}, line, more)),
+    h('div', { class: 'under' }, pauseButton, dots, button('Show me in the app', 'quiet', () => void showInApp(n), { id: 'show' })),
+    note,
+    ...(l.tip ? [h('p', { class: 'tip', text: say(l.tip) })] : [])
   ]
 }
 
-function open(page: Page, part = 0): void {
+// ---------- the lists, and the first page ----------
+
+/** A shortcut as keys to look at: "Alt+Shift+R" or "Click, then Z". */
+function keyCaps(text: string): HTMLElement {
+  if (/^\{/.test(text) && !fill(text, keys).replace('its shortcut', '')) return h('div', { class: 'keys', text: 'Not set' })
+  return h('div', { class: 'keys' }, ...say(text).split(/( \+ |\+(?=\w)|, then | and )/).map((k, i) => (i % 2 ? h('span', { text: k.includes('+') ? '+' : k.trim().replace(/^, /, '') }) : h('kbd', { text: k }))))
+}
+
+function drawList(list: List, first: number): HTMLElement {
+  let n = first
+  const rows = list.rows.map(([a, b, show]) => {
+    const at = show ? n++ : -1
+    return h('div', { class: 'row' }, list.keys ? keyCaps(a) : h('b', { text: a }),
+      h('p', { text: say(b) }), ...(show ? [button('Show me', 'quiet small', () => void showInApp(at), { 'aria-label': `Show me in the app: ${a}` })] : []))
+  })
+  return h('section', { class: 'list' }, ...(list.title ? [h('h3', { text: list.title })] : []), ...rows, ...(list.tip ? [h('p', { class: 'tip', text: list.tip })] : []))
+}
+
+/** A part of a picture, round the place where something is done. */
+function cutOut([name, step]: [string, number]): HTMLElement {
+  const p = PICTURES[name][step - 1]
+  const [x, y, w, k] = p.at ?? p.see
+  const img = h('img', { src: picture(p.file), alt: '', draggable: 'false' })
+  const box = h('div', { class: 'cut' }, img)
+  new ResizeObserver(() => {
+    const z = 0.95
+    const at = (have: number, whole: number, mid: number): number => Math.min(0, Math.max(have - whole, have / 2 - mid))
+    const [W, H] = [SIZE.width * z, SIZE.height * z]
+    Object.assign(img.style, { width: `${W}px`, left: `${at(box.clientWidth, W, ((x + w / 2) / 100) * W)}px`, top: `${at(box.clientHeight, H, ((y + k / 2) / 100) * H)}px` })
+  }).observe(box)
+  return box
+}
+
+const go = (text: string, page: Page, id?: string, under = ''): HTMLElement =>
+  h('button', { type: 'button', class: 'go', onClick: () => open(page, id) }, h('div', {}, text, ...(under ? [h('span', { text: under })] : [])), h('i', { 'aria-hidden': 'true', text: '→' }))
+
+function drawStart(): HTMLElement[] {
+  return [
+    h('div', { class: 'cards' }, ...FIRST.map((f, i) => h('button', { type: 'button', class: 'card', id: `first-${f.page}`, onClick: () => open(pageOf(f.page)) },
+      cutOut(f.picture), h('div', { class: 'words' }, h('span', { class: 'n', text: String(i + 1) }), h('div', {}, h('b', { text: f.do }), h('span', { text: say(f.more) })))))),
+    h('h3', { text: 'What do you want to do?' }),
+    h('div', { class: 'wants' }, ...WANTS.map(([text, id, l]) => go(text, pageOf(id), l)))
+  ]
+}
+
+// ---------- opening a page ----------
+
+function leave(): void {
+  player.stop()
+  quiet?.()
+  quiet = null
+  note.textContent = ''
+}
+
+function open(page: Page, id?: string): void {
+  leave()
+  const same = page === shown && !box.value
   shown = page
+  lesson = page.lessons.find((l) => l.id === id) ?? page.lessons[0] ?? null
   box.value = ''
   drawNav()
-  view.replaceChildren(h('h2', { text: page.title }), h('p', { class: 'lead', text: page.lead }), ...(page.id === 'start' ? start(page) : page.parts.map((p, i) => draw(p, i, page))))
-  view.scrollTop = 0
-  if (part) document.getElementById(`part-${part}`)?.scrollIntoView({ block: 'start' })
+  const parts: HTMLElement[] = [h('h1', { id: 'title', text: page.name }), h('p', { class: 'lead', text: page.lead })]
+  if (page.id === 'start') parts.push(...drawStart())
+  if (lesson) parts.push(...drawLesson(lesson))
+  if (lesson?.hear) {
+    const hear = hearPart(lesson.hear, (f) => files[`./howto/${f}`])
+    quiet = hear.stop
+    parts.push(hear.root)
+  }
+  let n = page.lessons.length
+  for (const list of page.lists ?? []) {
+    parts.push(drawList(list, n))
+    n += list.rows.filter((r) => r[2]).length
+  }
+  view.replaceChildren(...parts)
+  if (!same) view.scrollTop = 0
   view.focus({ preventScroll: true })
+  if (lesson) void player.load(lesson, PICTURES[lesson.id])
 }
+
+// (for the tests)
+Object.assign(window, { __howto: { player } })
+
+// ---------- searching, and the keyboard ----------
 
 box.addEventListener('input', () => {
   if (!box.value.trim()) return open(shown)
+  leave()
   drawNav()
   const found = search(box.value, keys)
   view.scrollTop = 0
   view.replaceChildren(
-    h('h2', { text: found.length ? 'Found' : 'Nothing found' }),
+    h('h1', { id: 'title', text: found.length ? 'Found' : 'Nothing found' }),
     h('p', { class: 'lead', text: found.length ? `${found.length === 1 ? 'One page' : `${found.length} pages`} about “${box.value.trim()}”.` : 'Try another word, or choose a page on the left.' }),
-    h('div', { class: 'found' }, ...found.map((f) => go(f.page.name, f.page, f.part, f.text)))
+    h('div', { class: 'found' }, ...found.map((f) => go(f.page.name, f.page, f.lesson, f.text)))
   )
 })
 box.addEventListener('keydown', (e) => {

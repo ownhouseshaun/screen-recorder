@@ -325,7 +325,7 @@ export interface AudioBridgeApi {
 /** For the window "How to use Screen Snap". */
 export interface HowToApi {
   load(): Promise<{ page: string; keys: Keys } | null>
-  /** Points out in the app what part `part` of a page is about. False: that part of the app isn't open. */
-  show(page: string, part: number): Promise<boolean>
+  /** "Show me in the app": number `n` of the things a page can show (showsOf). What to say when that can’t be done now, or ''. */
+  show(page: string, n: number): Promise<string>
   onPage(cb: (page: string) => void): void
 }

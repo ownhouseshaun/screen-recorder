@@ -542,6 +542,9 @@ async function init(): Promise<void> {
   })
   $('how-to').addEventListener('click', () => void api.openHowTo(PAGE_OF_TOOL[store.tool]))
   api.onShowMe((to) => {
+    // what lies over the editor goes away, and what is folded away comes back
+    for (const [over, close] of [['guide', 'guide-close'], ['upright', 'up-close'], ['share', 'share-close']]) if (!$(over).hidden) document.getElementById(close)?.click()
+    if (![...document.querySelectorAll(to.mark)].some((e) => e.getClientRects().length)) for (const fold of ['tl-fold', 'save-fold']) if ($(fold).getAttribute('aria-expanded') === 'false') $(fold).click()
     if (to.tool) {
       store.setTool(to.tool)
       store.setDrawer(true)

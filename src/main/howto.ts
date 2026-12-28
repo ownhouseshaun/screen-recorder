@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain, screen } from 'electron'
-import { pageOf, type Keys, type ShowMe } from '../shared/howto.ts'
+import { pageOf, showsOf, type Keys, type ShowMe } from '../shared/howto.ts'
 
 interface Deps {
   preload: string
@@ -7,8 +7,8 @@ interface Deps {
   load: (win: BrowserWindow, page: string) => void
   /** The shortcuts as they are set, as people read them. */
   keys: () => Keys
-  /** Points something out in the app; false when that part of it isn't open. */
-  show: (to: ShowMe) => boolean
+  /** Points something out in the app. What is said when that can't be done now, or ''. */
+  show: (to: ShowMe) => string
 }
 
 /** "How to use Screen Snap": one window, however often it is asked for. */
@@ -25,10 +25,10 @@ export class HowTo {
     const own = (id: number): boolean => this.win?.webContents.id === id
     ipcMain.handle('howto:open', (_e, page: unknown) => this.open(pageOf(page).id))
     ipcMain.handle('howto:load', (e) => (own(e.sender.id) ? { page: this.page, keys: this.deps.keys() } : null))
-    ipcMain.handle('howto:show', (e, page: unknown, part: unknown) => {
+    ipcMain.handle('howto:show', (e, page: unknown, n: unknown) => {
       // (only what stands in the guide itself can be asked for)
-      const to = own(e.sender.id) ? pageOf(page).parts[Number(part)]?.show : undefined
-      return to ? this.deps.show(to) : false
+      const to = own(e.sender.id) ? showsOf(pageOf(page))[Number(n)] : undefined
+      return to ? this.deps.show(to) : ''
     })
   }
 
@@ -43,8 +43,8 @@ export class HowTo {
     }
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize
     const win = (this.win = new BrowserWindow({
-      width: Math.min(1120, area.width - 24),
-      height: Math.min(780, area.height - 24),
+      width: Math.min(1180, area.width - 24),
+      height: Math.min(840, area.height - 24),
       minWidth: Math.min(760, area.width - 24),
       minHeight: Math.min(480, area.height - 24),
       show: false,
@@ -59,9 +59,5 @@ export class HowTo {
     win.once('ready-to-show', () => !win.isDestroyed() && win.show())
     win.on('closed', () => (this.win = null))
     this.deps.load(win, 'howto.html')
-  }
-
-  close(): void {
-    this.win?.close()
   }
 }

@@ -10,6 +10,7 @@ import { cipher, registerAiIpc, stopAi } from './ai/index.ts'
 import { registerSharing, Sharing } from './share/index.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
+import { HowTo } from './howto.ts'
 import { EditorController } from './editor.ts'
 import { videoClicks, videoKeys } from './click-times.ts'
 import { ClickWatcher } from './clicks.ts'
@@ -39,7 +40,7 @@ const ICON = join(RESOURCES, 'icon.png')
 const PANEL_WIDTH = 460
 const IS_MAC = process.platform === 'darwin'
 type Attempt = Omit<RecordArgsInput, 'outputPath'>
-type Page = 'index.html' | 'overlay.html' | 'editor.html' | 'shot.html' | 'audio.html' | 'countdown.html' | 'bar.html' | 'selfview.html'
+type Page = 'index.html' | 'overlay.html' | 'editor.html' | 'shot.html' | 'audio.html' | 'countdown.html' | 'bar.html' | 'selfview.html' | 'howto.html'
 interface Target {
   display: Display
   /** DIP rectangle to record (the whole display, a dragged region, or where a window is). */
@@ -128,6 +129,28 @@ const shots = new ShotReview({
     maybeQuit()
   },
   onClosed: () => maybeQuit()
+})
+
+// (it does not keep the app alive: when the rest of Screen Snap is closed, the guide goes too)
+const howTo = new HowTo({
+  preload: join(__dirname, '../preload/howto.js'),
+  icon: ICON,
+  load: (w) => loadPage(w, 'howto.html'),
+  // (only a shortcut that works is named)
+  keys: () => {
+    const s = getSettings()
+    return { record: hotkeyRegistered ? label(s.hotkeyRecord) : '', shot: shotHotkeyRegistered ? label(s.hotkeyShot) : '', pause: pauseHotkeyRegistered ? label(s.hotkeyPause) : '' }
+  },
+  show: (to) => {
+    if (to.in === 'editor') return editor.showMe(to) ? '' : 'This is in the editor: open a recording first, and press this again.'
+    if (recorder.getStatus().state !== 'idle') return 'Screen Snap is busy recording. Press this again when you have stopped.'
+    const isNew = !mainWindow
+    showMainWindow()
+    const send = (): void => mainWindow?.webContents.send('show-me', to)
+    if (isNew) mainWindow?.webContents.once('did-finish-load', () => setTimeout(send, 800))
+    else send()
+    return ''
+  }
 })
 
 /** Hides this app's own windows (so they can't be in a picture of the screen); the returned function shows them again. */
@@ -1168,6 +1191,7 @@ async function openOutputDir(): Promise<void> {
 }
 
 function registerIpc(): void {
+  howTo.register()
   const aiChanged = (): void => {
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('ai:changed')
   }

@@ -472,10 +472,12 @@ export class Player {
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, cw, ch)
     ctx.setTransform(cw / f.W, 0, 0, ch / f.H, 0, 0)
-    for (const o of s.project.overlays) if (isDrawn(o)) drawOverlay(ctx, o, f, overlayAlpha(o, t))
+    const picked = s.selectedOverlay
+    // (what is being worked on is shown in full, also at the moment it only begins to fade in: a new comment starts exactly at the playhead)
+    const inHand = (o: { id: string; start: number; end: number }): boolean => !s.playing && o.id === picked?.id && t >= o.start && t < o.end
+    for (const o of s.project.overlays) if (isDrawn(o)) drawOverlay(ctx, o, f, inHand(o) ? 1 : overlayAlpha(o, t))
 
     // zoom: the pictures (and blur) move together; comments stay where they are
-    const picked = s.selectedOverlay
     const editingArea = !!picked && (picked.kind === 'zoom' || picked.kind === 'blur')
     const z = editingArea ? { z: 1, cx: 0.5, cy: 0.5 } : zoomState(s.project.overlays, t)
     layers.style.transformOrigin = '0 0'

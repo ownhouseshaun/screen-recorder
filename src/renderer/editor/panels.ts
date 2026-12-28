@@ -829,7 +829,9 @@ export class Panels {
 
   private cardProps(c: Clip, card: TitleCard): HTMLElement[] {
     const s = this.store
-    const patch = (p: Partial<TitleCard>, merge?: string): void => s.patchClip(c.id, { card: { ...card, ...p } }, merge ?? `card:${c.id}:${Object.keys(p)[0]}`)
+    // (the card as it is now: the panel is not rebuilt while one types in it, so `card` can be behind, and what was typed in the other box would be lost)
+    const live = (): TitleCard => s.project.clips.find((x) => x.id === c.id)?.card ?? card
+    const patch = (p: Partial<TitleCard>, merge?: string): void => s.patchClip(c.id, { card: { ...live(), ...p } }, merge ?? `card:${c.id}:${Object.keys(p)[0]}`)
     const title = h('input', { type: 'text', id: 'prop-card-title', value: card.title, class: 'text' })
     title.addEventListener('input', () => patch({ title: title.value }, `ct:${c.id}`))
     const sub = h('input', { type: 'text', id: 'prop-card-sub', value: card.subtitle, class: 'text' })
