@@ -7,7 +7,8 @@ What the owner asked for, and what was found on the way. The steps themselves ar
 - [x] The privacy policy is complete (camera, speech model, updates). It can be pasted in Partner Center: no public page is needed.
 - [x] The list of programs by others, and FFmpeg's licence, come with the app: in the guide, under "Privacy and licences".
 - [x] Nothing under the GPL is part of the app itself any more (the npm package `ffmpeg-static` was); FFmpeg is a program of its own next to it.
-- [ ] The Store version installed and used on Windows, and Microsoft's own test (`[store]`).
+- [x] The Store version installed and used on Windows (17 Store checks, and 352 of the ordinary ones inside the package), and Microsoft's own test: PASS. Its one remark ("Blocked executables", optional) is about Windows 10 S and names only the app's own files.
+- [ ] The business: registered (South Africa: BizPortal), an e-mail address with its own domain, then the company account at Microsoft.
 - [ ] An address for help, for reports about Ask AI (`src/shared/support.ts`).
 - [ ] Decisions of the owner: account, name, how people pay, AI without an account of their own.
 - [ ] The downloads and the code are public, and the code is marked with a licence (MIT) that lets anybody sell it. Updates come from the same page: move them first.
