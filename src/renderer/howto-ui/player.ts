@@ -99,7 +99,8 @@ export class Player {
     this.show(0, true)
     this.hooks.step(0, false)
     await Promise.all(this.images.map((i) => i.decode().catch(() => undefined)))
-    if (id === this.run) this.watch()
+    // (somebody may have pressed Pause already)
+    if (id === this.run) this.watch(0, this.paused)
   }
 
   /** Nothing moves any more (another page is shown). */
@@ -108,8 +109,8 @@ export class Player {
     clearTimeout(this.hint)
   }
 
-  watch(from = 0): void {
-    void this.play(from).catch((e) => {
+  watch(from = 0, paused = false): void {
+    void this.play(from, paused).catch((e) => {
       if (e !== STOPPED) throw e
     })
   }
@@ -264,9 +265,10 @@ export class Player {
     }
   }
 
-  private async play(from: number): Promise<void> {
+  private async play(from: number, paused: boolean): Promise<void> {
     const id = ++this.run
     this.begin('watch')
+    if (paused) this.pause(true)
     const { steps } = this.lesson!
     for (let i = from; i < steps.length; i++) {
       const s = steps[i]

@@ -34,9 +34,9 @@ async function howtoSuite({ app, main, editor, check, log, sleep, shot, waitForW
   check(`Guide window: all ${pages.length} pages fit, also in a small window`, pages.length === 20 && !wide.length, wide.join(', '))
 
   // watching: it goes on by itself, can be stopped, and comes to its end
-  await g.click('#go-record')
   const step = () => g.textContent('.say .n')
-  await g.click('#pause')
+  // (pressed at once, while the pictures are still being fetched)
+  await g.evaluate(() => { document.getElementById('go-record').click(); document.getElementById('pause').click() })
   const s0 = await step()
   await sleep(4500)
   check('Guide window: Pause stops it', (await step()) === s0 && (await g.textContent('#pause')) === 'Go on', `${s0} → ${await step()}`)
