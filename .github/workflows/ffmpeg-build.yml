@@ -27,6 +27,19 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/ffmpeg"
           for k in encoders decoders filters devices protocols; do echo "== $k"; ./ffmpeg.exe -hide_banner -$k | awk '{print $2}' | tr '\r\n' '  '; echo; done
+      # The place where the app takes it from. It is made once and never changed: a next one gets a number of its own (BUILD in build.sh).
+      - name: Its own page, with what it was made of
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/ffmpeg"
+          tag=ffmpeg-$(sed -n 's/^VERSION=//p' "$GITHUB_WORKSPACE/tools/ffmpeg/build.sh" | tr -d '\r')-$(sed -n 's/^BUILD=//p' "$GITHUB_WORKSPACE/tools/ffmpeg/build.sh" | tr -d '\r')
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$tag is there already, and stays as it is"; exit 0; fi
+          cp "$GITHUB_WORKSPACE/tools/ffmpeg/build.sh" build.sh
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "FFmpeg for Screen Snap ($tag)" \
+            --notes "FFmpeg for Windows as it comes with Screen Snap, built from its source by tools/ffmpeg/build.sh, under the GPL. Next to it is what it was made of: FFmpeg, x264 and x265, unchanged. Not something to install: the app brings it along." \
+            ffmpeg.exe build.sh sources.txt sums.txt version.txt ./*.tar.xz ./*.tar.zst
       - uses: actions/upload-artifact@v7
         with:
           name: ffmpeg

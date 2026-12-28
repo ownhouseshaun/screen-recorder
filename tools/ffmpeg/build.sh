@@ -11,7 +11,7 @@ BUILD=1
 NV=n12.0.16.1
 mkdir -p "$OUT" && cd "$OUT"
 P=mingw-w64-ucrt-x86_64
-LIBS=(x264 x265 libvpx opus lame libwebp dav1d zlib)
+LIBS=(x264 x265 libvpx opus lame mpg123 libwebp dav1d zlib)
 pacman -Sy --needed --noconfirm --noprogressbar make diffutils git tar xz "$P-gcc" "$P-nasm" "$P-pkgconf" "$P-cmake" "$P-ninja" "$P-amf-headers" "${LIBS[@]/#/$P-}" > pacman.log 2>&1 || { tail -30 pacman.log; exit 1; }
 
 pinned() { # <name> <address> <tag> <commit>
@@ -33,7 +33,7 @@ cmake --build src/libvpl-build --target install >> vpl.log 2>&1 || { grep -E "er
 export PKG_CONFIG_PATH="$OUT/pre/lib/pkgconfig:/ucrt64/lib/pkgconfig"
 
 cd src/ffmpeg
-./configure --prefix="$OUT/done" --extra-version="screensnap$BUILD" --pkg-config-flags=--static --extra-ldflags="-static -static-libgcc -static-libstdc++" --extra-libs="-lstdc++" \
+./configure --prefix="$OUT/done" --extra-version="screensnap$BUILD" --pkg-config-flags=--static --extra-ldflags="-static -static-libgcc -static-libstdc++" --extra-libs="-lmpg123 -lshlwapi -lstdc++" \
   --enable-static --disable-shared --disable-debug --disable-doc --disable-ffplay --disable-ffprobe --disable-autodetect --disable-network \
   --enable-gpl --enable-zlib --enable-libx264 --enable-libx265 --enable-libvpx --enable-libopus --enable-libmp3lame --enable-libwebp --enable-libdav1d \
   --enable-d3d11va --enable-dxva2 --enable-amf --enable-libvpl --enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid \
