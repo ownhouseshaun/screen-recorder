@@ -95,7 +95,7 @@ async function howtoSuite({ app, main, editor, check, log, sleep, shot, waitForW
       tasks++
     }
   }
-  check(`Guide window: all ${tasks} tasks can be done by hand, from the first step to the last`, tasks === 27 && !failed.length, failed.join('; '))
+  check(`Guide window: all ${tasks} tasks can be done by hand, from the first step to the last`, tasks === 28 && !failed.length, failed.join('; '))
   await shot(g, 'howto-tried')
 
   // dragged to the wrong place

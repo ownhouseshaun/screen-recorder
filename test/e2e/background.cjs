@@ -221,7 +221,42 @@ async function main() {
   check('Background: all of it without asking the internet for anything', !asked.length, asked.join(' '))
 }
 
-main().catch((e) => check('Background: the test went through', false, String(e.stack ?? e).slice(0, 900))).finally(() => {
+/** A computer whose graphics card can't draw it live: that is said, and the finished video has it all the same. */
+async function withoutGraphics() {
+  const flags = [`--user-data-dir=${path.join(dir, 'data2')}`, '--disable-gpu', '--disable-software-rasterizer', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${path.join(dir, 'camera.mjpeg')}`]
+  const app = await electron.launch({ ...(target ? { executablePath: target, args: flags } : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...flags] }), timeout: 120000, env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: 'http://127.0.0.1:1/' } })
+  const page = (name, ms = 60000) => until(() => app.windows().find((w) => !w.isClosed() && w.url().includes(name)), ms, 100)
+  const out = path.join(dir, 'videos2')
+  try {
+    const panel = await page('index.html')
+    await panel.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 60000 })
+    await panel.evaluate((o) => window.api.setSettings({ countdown: 0, micEnabled: false, systemAudio: false, mode: 'fullscreen', outputDir: o }), out)
+    await panel.click('#pill-camera')
+    await until(() => panel.evaluate(() => (document.getElementById('cam-preview').videoWidth || 0) > 0), 20000)
+    await panel.click('#cam-bg [data-kind=blur]')
+    const said = await until(() => panel.evaluate(() => { const n = document.querySelector('#cam-bg .cbg-note'); return !n.hidden && n.textContent }), 20000)
+    check('Background: a computer that can’t show it live says so, and what was chosen stays', /finished video/.test(said ?? '') && (await panel.getAttribute('#cam-bg [data-kind=blur]', 'aria-pressed')) === 'true', said ?? 'nothing was said')
+    await panel.click('#record')
+    await until(async () => (await panel.evaluate(() => window.api.getStatus())).state === 'recording', 60000)
+    await sleep(4500)
+    await panel.evaluate(() => window.api.toggleRecording())
+    const ed = await page('editor.html', 90000)
+    await ed.waitForFunction(() => window.__editor?.store?.project && window.__editor.store.duration > 1, null, { timeout: 60000 })
+    const pend = path.join(dir, 'data2', 'pending')
+    const room = shot(path.join(pend, fs.readdirSync(pend).find((f) => /\.camera\.mp4$/.test(f))), 1)
+    await ed.evaluate(() => { const s = window.__editor.store; const c = s.project.clips.find((x) => x.media === 'camera'); s.patchClip(c.id, { box: { x: 0, y: 0, w: 1, h: 1 }, shape: 'rect', border: false }, 'test') })
+    await ed.fill('#name', 'No card')
+    await ed.click('#save')
+    await ed.waitForSelector('#saved:not([hidden])', { timeout: 240000 }).catch(() => undefined)
+    const file = path.join(out, 'No card.mp4')
+    const v = fs.existsSync(file) && shot(file, 1.5, 'crop=iw:iw*9/16,')
+    check('Background: and the finished video has it there too', v && softer(v, room, 0.45), v ? both(v, room) : await ed.textContent('#busy-detail').catch(() => 'no video'))
+  } finally {
+    await app.close().catch(() => undefined)
+  }
+}
+
+main().then(withoutGraphics).catch((e) => check('Background: the test went through', false, String(e.stack ?? e).slice(0, 900))).finally(() => {
   const bad = results.filter((r) => !r.ok)
   console.log(`${results.length - bad.length}/${results.length} background checks passed`)
   for (const b of bad) console.log(`  FAILED: ${b.name} — ${b.detail}`)

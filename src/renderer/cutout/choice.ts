@@ -32,6 +32,7 @@ export class BackgroundChoice {
   readonly el = node('div', 'cbg')
   private value: CameraBackground = cleanBackground(null)
   private own: OwnPicture[] = []
+  private unseen = false
   private readonly kinds = node('div', 'cbg-kinds')
   private readonly amount = node('div', 'cbg-amount')
   private readonly slider = node('input')
@@ -146,16 +147,13 @@ export class BackgroundChoice {
     this.pictures.hidden = kind !== 'picture'
     this.pictures.style.display = kind === 'picture' ? '' : 'none'
     for (const b of this.pictures.querySelectorAll<HTMLElement>('[data-picture]')) b.setAttribute('aria-pressed', String(b.dataset.picture === picture))
-    this.note.hidden = kind !== 'none' || !this.words.none
-    this.note.textContent = kind === 'none' ? this.words.none : ''
+    this.note.textContent = kind === 'none' ? this.words.none : this.unseen ? 'This computer can’t show it live. It will be in your finished video.' : ''
+    this.note.hidden = !this.note.textContent
   }
 
-  /** It can't be done on this computer: says so, and leaves it as it is. */
-  cannot(): void {
-    this.value = { ...this.value, kind: 'none' }
+  /** The graphics card can't draw it live. For the finished video none is needed, so what was chosen stays. */
+  cannotShow(): void {
+    this.unseen = true
     this.show()
-    for (const b of this.kinds.querySelectorAll<HTMLButtonElement>('button')) b.disabled = b.dataset.kind !== 'none'
-    this.note.hidden = false
-    this.note.textContent = 'This computer’s graphics card can’t do another background.'
   }
 }

@@ -91,3 +91,42 @@ test('the finished picture: the person as they were, another room, and nothing o
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('every picture of the finished video is that very picture of the camera, with its own mask', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'snap-sync-'))
+  try {
+    const [W, H, COUNT, BOX] = [320, 180, 100, 40]
+    // somebody (light) who goes one step to the right with every picture, in a dark room; the wall that comes behind them is in between
+    const at = (n: number): number => 10 + n * 2
+    const frames = (inside: number, outside: number): Buffer => Buffer.concat(Array.from({ length: COUNT }, (_, n) => {
+      const f = Buffer.alloc(W * H, outside)
+      for (let y = 0; y < H; y++) f.fill(inside, y * W + at(n), y * W + at(n) + BOX)
+      return f
+    }))
+    const [cam, mask, wall, raw, out] = ['cam.mp4', 'mask.mkv', 'wall.png', 'raw', 'out.mp4'].map((f) => join(dir, f))
+    ff('-f', 'lavfi', '-i', `color=0x808080:s=${W}x${H}`, '-frames:v', '1', wall)
+    for (const fps of [30, 25, 29.97, 24]) {
+      writeFileSync(raw, frames(230, 20))
+      ff('-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${W}x${H}`, '-r', String(fps), '-i', raw, '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-crf', '8', '-colorspace', 'bt709', cam)
+      writeFileSync(raw, frames(255, 0))
+      ff('-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${W}x${H}`, '-r', String(fps), '-i', raw, '-c:v', 'libx264', '-crf', '10', '-pix_fmt', 'gray', '-color_range', 'pc', '-f', 'matroska', mask)
+      for (const kind of ['picture', 'blur'] as const) {
+        const r = spawnSync(ffmpeg as unknown as string, composeArgs({ camera: cam, mask, look: { kind, amount: 30, picture: 'paper' }, picture: kind === 'picture' ? wall : null, width: W, height: H, fps, duration: COUNT / fps, out }))
+        assert.equal(r.status, 0, r.stderr.toString())
+        const px = ff('-i', out, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'gray', '-')
+        // (the length is rounded: the last one can stay for one more)
+        const made = px.length / (W * H)
+        assert.ok(made === COUNT || made === COUNT + 1, `${fps} a second, ${kind}: ${made} pictures, and the camera has ${COUNT}`)
+        for (let n = 0; n < COUNT; n++) {
+          const row = px.subarray((n * H + H / 2) * W, (n * H + H / 2 + 1) * W)
+          const first = row.findIndex((v) => v > 185)
+          assert.ok(Math.abs(first - at(n)) <= 1, `${fps} a second, ${kind}: picture ${n} has them at ${first}, not at ${at(n)}`)
+          // nothing of the dark room next to them: that would be the mask of another picture
+          if (kind === 'picture') for (const x of [at(n) - 4, at(n) + BOX + 4]) assert.ok(Math.abs(row[x] - 128) < 16, `${fps} a second: picture ${n} shows the room at ${x} (${row[x]})`)
+        }
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

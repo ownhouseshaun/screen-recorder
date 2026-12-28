@@ -366,8 +366,8 @@ export class Panels {
   }
 
   noBackground(): void {
-    this.backgrounds.props.cannot()
-    this.backgrounds.media.cannot()
+    this.backgrounds.props.cannotShow()
+    this.backgrounds.media.cannotShow()
   }
 
   /** It is being worked out for the finished video, quietly (0–1). */

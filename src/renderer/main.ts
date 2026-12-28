@@ -229,6 +229,7 @@ let cameras: { id: string; label: string }[] | null = null
 
 /** What comes behind the person, seen live in the picture of the camera. */
 let cutout: LiveCutout | null = null
+let noLive = false
 const camBackground = new BackgroundChoice(api, (v, url, done) => {
   if (settings) settings.cameraBackground = v
   void showBackground()
@@ -240,11 +241,12 @@ async function showBackground(): Promise<void> {
   const v = settings.cameraBackground
   const url = await camBackground.set(v)
   if (v.kind === 'none' && !cutout) return
-  if (!cutout && previewStream) {
+  if (!cutout && previewStream && !noLive) {
     cutout = new LiveCutout(el.camPreview, { mirror: true, rest: 0.5 })
     cutout.onFail = () => {
       cutout = null
-      camBackground.cannot()
+      noLive = true
+      camBackground.cannotShow()
     }
     el.camPreview.after(cutout.canvas)
   }

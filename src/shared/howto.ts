@@ -85,6 +85,7 @@ export const WANTS: Array<[string, string, string?]> = [
   ['Hide something private', 'hide'],
   ['Put captions on the video', 'captions'],
   ['Show my face', 'sound', 'camera'],
+  ['Hide the room behind me', 'sound', 'room'],
   ['Make it for TikTok or Reels', 'upright']
 ]
 
@@ -177,7 +178,16 @@ export const PAGES: Page[] = [
           { do: 'In the editor, drag your face to where you want it', more: 'With the corners you make it bigger or smaller.', turn: 'Drag the face to the other corner', act: 'move' },
           { do: 'Done: it stays there for the whole video', more: 'It has a bar of its own under the video, so you can also cut it or take it out.' }
         ],
-        tip: 'Under your picture you choose what is behind you: your room as it is, blurred, or a picture. You can still change that in the editor: click your face there.',
+        show: { in: 'panel', tab: 'record', mark: '#pill-camera' }
+      },
+      {
+        id: 'room', title: 'Hide the room behind you', won: 'Nobody sees your room, and you need no green screen.',
+        steps: [
+          { do: 'With the camera on, choose Picture', more: 'Or Blur: then your room is still there, but soft.', turn: 'Click Picture' },
+          { do: 'Choose what is behind you', more: 'With “Your own picture” you use one of yours, like your office or your logo.', turn: 'Click the green picture' },
+          { do: 'Done: you see it at once, and it is in your video', more: 'Changed your mind afterwards? In the editor, click your face: there is the same choice.' }
+        ],
+        tip: 'It works best with light on your face, and when you don’t sit right against the wall. All of it happens on your own computer.',
         show: { in: 'panel', tab: 'record', mark: '#pill-camera' }
       }
     ],

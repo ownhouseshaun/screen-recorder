@@ -1,5 +1,5 @@
 'use strict'
-// Your face next to the screen: switching the camera on, and moving the picture of it in the editor. The face is a drawing.
+// Your face next to the screen: switching the camera on, another background behind it, and moving the picture of it in the editor. The face is a drawing.
 const path = require('node:path')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -8,7 +8,7 @@ run(async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'snap-face-'))
   const film = path.join(dir, 'face.y4m')
   ff('-loop', '1', '-t', '1', '-i', await face(dir), '-r', '15', '-pix_fmt', 'yuv420p', film)
-  const s = await open({ camera: true, flags: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${film}`] })
+  const s = await open({ camera: true, flags: ['--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${film}`] })
   const desk = await desktop()
   try {
     const { panel, app } = s
@@ -23,6 +23,17 @@ run(async () => {
     await sleep(1500)
     p = await snapPanel(panel)
     cam.put(await desk.draw('a', [p.layer]), { at: p.on(await box(panel, '#record')), see: [p.all] })
+    const room = lesson('room')
+    const one = async (sel) => { p = await snapPanel(panel); room.put(await desk.draw('a', [p.layer]), { ...(sel ? { at: p.on(await box(panel, sel)) } : {}), see: [p.all] }) }
+    await one('#cam-bg [data-kind=picture]')
+    await panel.click('#cam-bg [data-kind=picture]')
+    await panel.waitForSelector('#camera-row canvas[data-ready="1"]', { timeout: 20000 })
+    await sleep(1500)
+    await one('#cam-bg [data-picture=garden]')
+    await panel.click('#cam-bg [data-picture=garden]')
+    await sleep(2500)
+    await one()
+    await panel.click('#cam-bg [data-kind=none]')
     await panel.click('#pill-camera')
     await panel.addStyleTag({ content: '#pending { display: flex !important }' })
     const ed = await s.editor()
