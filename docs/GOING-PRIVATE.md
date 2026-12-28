@@ -10,7 +10,7 @@ updates. The owner agrees to every step before it is done.
 | --- | --- | --- | --- |
 | 1a | Licence: "all rights reserved" instead of MIT (`LICENSE`, `package.json`) | done, 28 December 2026 | yes |
 | 1b | The old installers are deleted: the owner deletes the release `latest-build` on GitHub (the next build makes it again, with the newest files only); the release `updates`, which installed copies read, stays as it is | the owner, any time | no |
-| 2 | Tested on Windows: somebody who has the Setup version and installs the Store version keeps settings and projects | before the Store | - |
+| 2 | Tested on Windows: somebody who has the Setup version and installs the Store version keeps settings and projects | done, 28 December 2026 | - |
 | 3 | A last update of the Setup version says that Screen Snap now comes from the Store | when it is in the Store | yes |
 | 4 | The owner's computer moves to the Store version | after 3 | yes |
 | 5 | The repository becomes private. The update page is closed with it | after 4 | yes |
@@ -20,3 +20,16 @@ updates. The owner agrees to every step before it is done.
 
 **The other way,** not chosen: a second public place with nothing but the installer, so that updates stay as fast as now. The switch is there (`UPDATE_FEED_REPO` in `build.yml`), but whoever finds the
 place has the app for free, unless it asks for a key, which would have to be built.
+
+## What step 2 showed
+
+`test/e2e/store-switch.cjs` (`[store] [switch]` in the commit message), on two Windows computers, 46 of 46 on each: from the published 1.1.259, and from the version of this branch.
+
+- Settings, projects, a recording that wasn't saved yet, the speech model and the locked key are all there in the Store version, can be changed and deleted, and stay so after opening it
+  again, going back to the old version for a moment, taking the old version off, and an update of the Store version.
+- When `%APPDATA%\Screen Snap` exists already, Windows lets the Store version work in it, new files too. Only on a computer that never had the Setup version are its files kept apart
+  (`%LOCALAPPDATA%\Packages\...`), and there Windows deletes them, projects included, when the app is taken off. Saved videos stay in either case.
+- Both versions are never open together: whichever is open comes to the front. So while the old one is open, the Store version's tile brings up the **old** one.
+- Taking the old version off closes every `Screen Snap.exe`, the Store version too. The words of step 3 have to say: finish your recording, close Screen Snap, take the old one off, then open
+  the new one.
+- Not tested: Windows 10, and a download from the real Store (the package was signed for the test computer).
