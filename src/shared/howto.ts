@@ -516,7 +516,8 @@ export const PAGES: Page[] = [
         ['It didn’t zoom in', 'Press Z within two seconds after the click, before any other key. You can always add the zoom afterwards: see Click and zoom.', { in: 'panel', settings: 'g-video', mark: '#auto-zoom' }],
         ['The shortcut does nothing', 'Another program may be using it. Choose another one in Settings, under Shortcuts.', { in: 'panel', settings: 'g-keys', mark: '#key-record' }],
         ['The video doesn’t play somewhere', 'Save it once more with the format MP4.', { in: 'editor', mark: '#format' }],
-        ['Am I on the newest version?', 'In Settings, under Updates, press “Check now”. Screen Snap also looks by itself.', { in: 'panel', settings: 'g-updates', mark: '#update-check' }]
+        ['Am I on the newest version?', 'In Settings, under Updates, press “Check now”. Screen Snap also looks by itself.', { in: 'panel', settings: 'g-updates', mark: '#update-check' }],
+        ['I want to remove Screen Snap', 'Save the videos you want to keep first. Videos and pictures you saved stay in your folders. Recordings you have not saved, and Saved projects, can be deleted together with the app.', { in: 'panel', tab: 'record', mark: '#pending, #projects, #record' }]
       ]
     }],
     also: 'problem error help broken sound lost update version fix'

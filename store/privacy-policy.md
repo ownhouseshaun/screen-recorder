@@ -21,7 +21,7 @@ Clicks, names, shortcuts and transcripts are kept with the recording on your own
 
 ## Where your recordings are
 
-Only on your own computer: first in the app's own folder while you edit them, then in the folder you choose when you save. You can delete a recording at any time, before or after you have saved the video. If you remove Screen Snap, the videos and pictures you saved stay in your own folders.
+Only on your own computer: first in the app's own folder while you edit them, then in the folder you choose when you save. You can delete a recording at any time, before or after you have saved the video. If you remove Screen Snap, the videos and pictures you saved stay in your own folders. Recordings you have not saved, and saved projects, can be deleted together with the app, so save the videos you want to keep first.
 
 ## When the app uses the internet
 
