@@ -865,8 +865,9 @@ select {
   left: 0;
   right: 10px;
   bottom: 0;
-  height: 38px;
-  background: linear-gradient(rgba(24, 27, 33, 0), var(--surface) 85%);
+  height: 44px;
+  /* (solid where its words are: nothing may shine through them) */
+  background: linear-gradient(rgba(24, 27, 33, 0), var(--surface) 45%);
   pointer-events: none;
   display: flex;
   align-items: flex-end;

@@ -188,6 +188,8 @@ export interface EditorApi {
   /** 0–100. */
   onCleanProgress(cb: (percent: number) => void): () => void
   cancelClean(): Promise<void>
+  /** Which of these words of a sound (from, to in seconds) went out of it with the noise. */
+  silentWords(req: { media: string; how: CleanSound; words: Array<[number, number]> }): Promise<Array<[number, number]>>
   /** Writes down the speech in one sound file ('recording', 'recording-mic', 'camera', or an added file); downloads the model first when needed. */
   transcribe(spec: { media: string; language: string }): Promise<{ ok: true; language: string; segments: Segment[]; by?: string } | { ok: false; error: string }>
   cancelTranscribe(): Promise<void>

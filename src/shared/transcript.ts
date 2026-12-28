@@ -163,7 +163,7 @@ export function transcriptLines(p: Project): Line[] {
 
 /** How the words that are heard are written. An "um" that was cut out still says that a sentence began or ended there. */
 function textOf(all: Word[], heard: LineWord[]): string {
-  const out: Array<Pick<Word, 'w' | 'um'>> = []
+  const out: Array<Pick<Word, 'w' | 'um' | 'off' | 'tv'>> = []
   let next = heard[0].i
   while (next > 0 && all[next - 1].um) next--
   for (const w of heard) {
@@ -226,6 +226,26 @@ export function hideWords(p: Project, media: string, segment: string, which: num
       return { ...s, words, text: written(words) }
     })
   })
+}
+
+/**
+ * The words that can't be heard any more, because they were taken out with the background noise (from, to in seconds, as in `silenced`), disappear from the
+ * transcript of that sound; all others are there (again).
+ */
+export function withoutSilent(p: Project, media: string, silent: Array<[number, number]>): Project {
+  const tr = p.transcripts?.[media]
+  const gone = new Set(silent.map(([a, b]) => `${a} ${b}`))
+  if (!tr || !tr.segments.some((s) => s.words?.some((w) => !!w.tv !== gone.has(`${w.a} ${w.b}`)))) return p
+  const next = putTranscript(p, {
+    ...tr,
+    segments: tr.segments.map((s) => {
+      if (!s.words?.some((w) => !!w.tv !== gone.has(`${w.a} ${w.b}`))) return s
+      const words = s.words.map(({ tv: _, ...w }): Word => (gone.has(`${w.a} ${w.b}`) ? { ...w, tv: true } : w))
+      return { ...s, words, text: written(words) }
+    })
+  })
+  // (what stands on the picture follows)
+  return hasCaptions(p) ? withCaptions(next) : next
 }
 
 // ---------- files ----------

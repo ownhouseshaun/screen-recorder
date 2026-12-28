@@ -1,6 +1,6 @@
 import { addCameraClip, isDrawn, isPlain, newProject, pruneMissing, SPEEDS, type Clip, type Project, type Overlay } from '../shared/project.ts'
 import { BACKDROP_PICTURE, backdropLayout } from '../shared/backdrop.ts'
-import { autoCount, clipClicks, remakeAutoZooms, RING_COLOR, RING_PICTURE } from '../shared/auto-zoom.ts'
+import { autoCount, clipClicks, remakeAutoZooms, RING_COLOR, RING_PICTURE, whenZoomed } from '../shared/auto-zoom.ts'
 import { cleanGuide } from '../shared/guide.ts'
 import { withKeys } from '../shared/key-labels.ts'
 import { videoFormat, VIDEO_FORMATS } from '../shared/formats.ts'
@@ -456,7 +456,7 @@ async function init(): Promise<void> {
 
   actions = new Actions(store)
   actions.onNote = note
-  if (made) note(made === 1 ? 'It zooms in where you clicked and pressed Z. Change that under Zoom.' : `It zooms in where you clicked and pressed Z, ${made} times. Change that under Zoom.`)
+  if (made) note(`It zooms in where you clicked and pressed Z, ${whenZoomed(initial)}. Change that under Zoom.`)
 
   timeline = new Timeline(store, $('timeline'), {
     strip: (id) => api.strip(id, 60),
@@ -546,8 +546,10 @@ async function init(): Promise<void> {
   $('add-music-bar').addEventListener('click', () => void actions.addMusic())
   $('duplicate-sel').addEventListener('click', () => actions.duplicate())
   const zoom = $<HTMLInputElement>('tl-zoom')
-  zoom.addEventListener('input', () => timeline.setZoom(6 * Math.pow(400 / 6, Number(zoom.value) / 100)))
-  zoom.value = String(Math.round((Math.log(store.pxPerSec / 6) / Math.log(400 / 6)) * 100))
+  zoom.addEventListener('input', () => timeline.setZoom(timeline.least * Math.pow(400 / timeline.least, Number(zoom.value) / 100)))
+  const showZoom = (): void => void (zoom.value = String(Math.round((Math.log(store.pxPerSec / timeline.least) / Math.log(400 / timeline.least)) * 100)))
+  store.on((what) => what === 'tool' && showZoom())
+  showZoom()
   $('preview-final').addEventListener('click', () => void previewFinal())
   $('pv-close').addEventListener('click', closePreview)
   $('pv-save').addEventListener('click', () => {
@@ -609,12 +611,14 @@ async function init(): Promise<void> {
   ].filter(Boolean).join(' · ')
 
   layoutFrame()
+  timeline.showAll()
   updateTools()
   updatePlayIcon()
   store.emit('tool')
   clampNum(0, 0, 1)
   ;(window as unknown as { __editor: unknown }).__editor = { store, player, actions }
   if (reopened && initial === reopened && src.saved?.again?.length) void actions.cleanAgain(src.saved.again)
+  else if (reopened) void actions.hushTranscripts()
 }
 
 void init()

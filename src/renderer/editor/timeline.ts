@@ -64,6 +64,9 @@ function icon(name: keyof typeof SVG): SVGElement {
   return svg
 }
 
+/** There is this much room after the end of the video, to drag things to (pixels). */
+const BEYOND = 160
+
 /** The strip under the video: every track, with its pieces, the comments and the face camera, all on one time line. */
 export class Timeline {
   private readonly scroll: HTMLElement
@@ -124,8 +127,20 @@ export class Timeline {
     this.render()
   }
 
+  /** So far out as is needed to see all of a long video at once (pixels a second). */
+  least = 6
+
+  /** All of the video in sight, as when it is opened: so what is far on in it (a zoom, say) is seen too. A short one is not blown up. */
+  showAll(): void {
+    const room = this.scroll.clientWidth - BEYOND
+    if (room < 100 || !this.store.duration) return
+    const fit = room / this.store.duration
+    this.least = Math.min(6, Math.max(0.05, fit))
+    this.setZoom(Math.min(this.store.pxPerSec, fit))
+  }
+
   setZoom(px: number): void {
-    this.store.pxPerSec = clampNum(px, 6, 400)
+    this.store.pxPerSec = clampNum(px, this.least, 400)
     this.render()
     this.store.emit('tool')
   }
@@ -201,7 +216,7 @@ export class Timeline {
     const s = this.store
     const px = s.pxPerSec
     const total = s.duration
-    const width = Math.max(this.scroll.clientWidth, this.x(total) + 160)
+    const width = Math.max(this.scroll.clientWidth, this.x(total) + BEYOND)
     this.inner.style.width = `${width}px`
     this.inner.style.setProperty('--px', `${px}px`)
     const p = s.project
@@ -210,7 +225,8 @@ export class Timeline {
     const ruler = this.root.querySelector<HTMLElement>('#tl-ruler')!
     const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((v) => v * px >= 70) ?? 600
     const ticks: HTMLElement[] = []
-    for (let t = 0; t <= width / px + step; t += step) {
+    // (a time that would stick out at the end makes the strip wider than it is)
+    for (let t = 0; t === 0 || this.x(t) < width - 48; t += step) {
       const d = document.createElement('div')
       d.className = 'tick'
       d.style.left = `${this.x(t)}px`

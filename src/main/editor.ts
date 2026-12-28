@@ -10,7 +10,8 @@ import { ProgressParser, parseMediaInfo } from './parse.ts'
 import { cameraFileFor, cameraInfoFor, clicksFileFor, isKept, keysFileFor, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, resolvePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
 import { buildProjectArgs, shortCommand, cropPixels, type ExportMedia, type ExportPicture } from './project-export.ts'
 import { findChanges, findEdge, takePicture } from './look.ts'
-import { cleanFileIn, cleanFileThere, SoundCleaner } from './clean-sound.ts'
+import { silenced } from '../shared/words.ts'
+import { cleanFileIn, cleanFileThere, loudnessOf, SoundCleaner } from './clean-sound.ts'
 import { Transcriber } from './transcribe.ts'
 import { probeMedia } from './verify.ts'
 import { cleanId, formerCleanId, isPlain, totalDuration, type CleanSound, type Click, type Project } from '../shared/project.ts'
@@ -173,6 +174,7 @@ export class EditorController {
     ipcMain.handle('editor:pick-font', (e) => (this.owns(e.sender) ? this.pickFont() : null))
     ipcMain.handle('editor:font-data', (e, file: string) => (this.owns(e.sender) ? this.fontData(file) : new Uint8Array()))
     ipcMain.handle('editor:load', (e) => (this.owns(e.sender) ? this.source() : { error: 'Not available.' }))
+    ipcMain.handle('editor:silent-words', (e, req: { media: string; how: CleanSound; words: Array<[number, number]> }) => (this.owns(e.sender) ? this.silentWords(req) : []))
     ipcMain.handle('editor:clean-sound', (e, req: { media: string; how: CleanSound; auto?: boolean; words?: Array<[number, number]> }) => (this.owns(e.sender) ? this.cleanSound(req) : { ok: false, error: 'Not available.' }))
     ipcMain.handle('editor:clean-cancel', (e) => {
       if (this.owns(e.sender)) this.cleaner.cancel()
@@ -708,6 +710,21 @@ export class EditorController {
       return { ok: true, info: this.addClean(file, req.media, made.how), ...made }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
+    }
+  }
+
+  /** Which of these words went out of the sound with the background noise (a TV, somebody further away). */
+  private async silentWords(req: { media: string; how: CleanSound; words: Array<[number, number]> }): Promise<Array<[number, number]>> {
+    const input = typeof req?.media === 'string' ? this.pathOf(req.media) : null
+    if (!this.file || !input || !req.how) return []
+    const cleaned = cleanFileIn(mediaDirFor(this.file), cleanId(req.media, req.how))
+    const words = (Array.isArray(req.words) ? req.words : []).filter((w) => Array.isArray(w) && w.length === 2 && w.every(Number.isFinite))
+    if (!words.length || !existsSync(input) || !existsSync(cleaned)) return []
+    try {
+      const [before, after] = await Promise.all([input, cleaned].map(loudnessOf))
+      return silenced(words, before, after)
+    } catch {
+      return []
     }
   }
 

@@ -1,11 +1,11 @@
 import {
   activeClips, addAudioTrack, addCameraClip, addClip, addSound, addVideoTrack, clipEnd, deleteClip, detachSound, duplicateClip, duplicateSound, freezeFrame, insertClipPushing, newId, patchTrack,
-  isFloating, removeTrack, setClipSpeed, setSoundSpeed, splitAt, splitSound, trackById, type CleanSound, type Clip, type Overlay, type Sound, type Track
+  isFloating, removeTrack, setClipSpeed, setSoundSpeed, splitAt, splitSound, trackById, type CleanSound, type Clip, type Overlay, type Project, type Sound, type Track
 } from '../../shared/project.ts'
 import { BACKDROPS, cleanBackdrop, NEW_BACKDROP, type Backdrop } from '../../shared/backdrop.ts'
 import { withKeys, withoutKeys } from '../../shared/key-labels.ts'
 import { autoCount, remakeAutoZooms, removeAutoZooms, ZOOM_LEVELS, type ZoomLevel } from '../../shared/auto-zoom.ts'
-import { dropTranscript, putTranscript, setSegmentText, toSrt, toText, toVtt, transcriptLines, withCaptions, withoutCaptions } from '../../shared/transcript.ts'
+import { dropTranscript, putTranscript, setSegmentText, toSrt, toText, toVtt, transcriptLines, withCaptions, withoutCaptions, withoutSilent } from '../../shared/transcript.ts'
 import type { MediaInfo } from '../../shared/types.ts'
 import { CARD_STYLES, newCardClip, newClipFrom, newOverlay, newPipClip, type NewKind } from './defaults.ts'
 import { openFold } from './dom.ts'
@@ -297,10 +297,18 @@ export class Actions {
     if (r.ok) {
       if (!r.segments.length) this.onNote('No speech was found in that sound.')
       openFold('tr-lines')
-      this.store.edit((p) => putTranscript(p, { media, language: r.language, made: Date.now(), by: r.by, segments: r.segments }))
+      // (when the TV is taken out of the sound, what it says is not in the transcript either)
+      const silent = await this.silent(media, this.store.project.clean?.[media], r.segments)
+      this.store.edit((p) => withoutSilent(putTranscript(p, { media, language: r.language, made: Date.now(), by: r.by, segments: r.segments }), media, silent))
     } else if (r.error !== 'Stopped.') this.onNote(r.error)
     await this.refreshSpeech()
     this.store.emit('media')
+  }
+
+  /** The words of a sound that can't be heard any more since the noise (and a TV) was taken out of it. */
+  private async silent(media: string, how: CleanSound | undefined, segments = this.store.project.transcripts?.[media]?.segments ?? []): Promise<Array<[number, number]>> {
+    const words = segments.flatMap((x) => (x.words ?? []).map((w): [number, number] => [w.a, w.b]))
+    return how?.others && words.length ? api.silentWords({ media, how, words }) : []
   }
 
   /** The sound the noise is being taken out of right now, and how far that is. */
@@ -321,13 +329,14 @@ export class Actions {
     const s = this.store
     if (this.cleaning) return
     s.bare = false
-    if (!how) return s.edit((p) => ({ ...p, clean: Object.fromEntries(Object.entries(p.clean ?? {}).filter(([m]) => !media.includes(m))) }))
+    if (!how) return s.edit((p) => media.reduce<Project>((q, m) => withoutSilent(q, m, []), { ...p, clean: Object.fromEntries(Object.entries(p.clean ?? {}).filter(([m]) => !media.includes(m))) }))
     if (!auto) {
       this.cleanHow = how
       localStorage.setItem(CLEAN_KEY, JSON.stringify(how))
     }
     let others = 0
     let talk = false
+    let hushed = 0
     for (const m of media) {
       this.cleaning = { media: m, percent: 0 }
       s.emit('media')
@@ -347,11 +356,13 @@ export class Actions {
       s.media.set(r.info.id, r.info)
       others += r.others
       talk ||= how.others && !r.how.others
-      s.edit((p) => ({ ...p, clean: { ...p.clean, [m]: r.how } }))
+      const silent = await this.silent(m, r.how)
+      hushed += silent.length
+      s.edit((p) => withoutSilent({ ...p, clean: { ...p.clean, [m]: r.how } }, m, silent))
     }
     this.onNote(
       talk ? 'The background noise is taken out. There is a second voice, about as loud as yours, that talks a lot: that was left in. If it is a TV, switch “Also a TV or people further away” on.'
-        : others >= 0.5 ? `The background noise is taken out, and ${others < 1.5 ? 'a second' : `${Math.round(others)} seconds`} of other voices behind you. Should they be heard? Switch “Also a TV or people further away” off.`
+        : others >= 0.5 ? `The background noise is taken out, and ${others < 1.5 ? 'a second' : `${Math.round(others)} seconds`} of other voices behind you${hushed ? ' (their words are out of the transcript too)' : ''}. Should they be heard? Switch “Also a TV or people further away” off.`
           : 'The background noise is taken out. Your recording itself has not changed: switch it off and the sound is as it was.'
     )
   }
@@ -359,6 +370,15 @@ export class Actions {
   /** Sounds that were cleaned in an older version are cleaned again when their video is opened: it is done much better now. */
   async cleanAgain(list: Array<[string, CleanSound]>): Promise<void> {
     for (const [media, how] of list) await this.setClean([media], how, true)
+  }
+
+  /** A transcript from before this was done: what the TV says leaves it when the video is opened. */
+  async hushTranscripts(): Promise<void> {
+    for (const [media, how] of Object.entries(this.store.project.clean ?? {})) {
+      const silent = await this.silent(media, how)
+      const next = withoutSilent(this.store.project, media, silent)
+      if (next !== this.store.project && this.store.project.clean?.[media] === how) this.store.edit((p) => withoutSilent(p, media, silent))
+    }
   }
 
   stopCleaning(): void {

@@ -167,6 +167,11 @@ async function clicksSuite(c) {
   const covers = (z, k) => z.start + z.ease <= k.t + 0.01 && z.end - z.ease >= k.t && k.x > z.x && k.x < z.x + z.w && k.y > z.y && k.y < z.y + z.h
   if (isWin) check('Click and Z: the program that is recorded got the Z that was pressed while paused, and none of those that meant “zoom”', typed === 'z', typed)
   check('Click and Z: the zooms are on the timeline when the editor opens: where Z was pressed, and none for the click without it', s.zooms.length === 2 && [at[0], at[2]].every((k) => s.zooms.some((z) => covers(z, k))) && !s.zooms.some((z) => covers(z, at[1])) && (await editor.locator('.blk.k-zoom').count()) === 2, JSON.stringify(s.zooms.map((z) => [z.start.toFixed(2), z.end.toFixed(2), z.x.toFixed(2), z.y.toFixed(2)])))
+  const sight = await editor.evaluate(() => {
+    const box = document.getElementById('tl-scroll').getBoundingClientRect()
+    return { note: document.getElementById('stage-msg').textContent, seen: [...document.querySelectorAll('.blk.k-zoom')].map((b) => b.getBoundingClientRect()).filter((r) => r.left >= box.left && r.right <= box.right).length }
+  })
+  check('Click and Z: when the editor opens it says when it zooms in, and all of them are in sight on the timeline', /^It zooms in where you clicked and pressed Z, at \d+:\d\d and \d+:\d\d\./.test(sight.note) && sight.seen === 2, JSON.stringify(sight))
   check('Auto zoom: nothing to undo yet (it is how the video starts out)', await editor.isDisabled('#undo'))
 
   // the preview

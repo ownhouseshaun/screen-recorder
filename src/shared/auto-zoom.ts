@@ -158,6 +158,14 @@ export function autoZooms(p: Project, level: ZoomLevel = 'normal'): ZoomOverlay[
 }
 
 const isZoom = (o: Project['overlays'][number]): o is ZoomOverlay => o.kind === 'zoom'
+
+/** When it zooms in by itself, to say it: "at 0:55", "at 0:12, 0:40 and 0:55", "7 times, first at 0:12". */
+export function whenZoomed(p: Project): string {
+  const at = p.overlays.filter((o) => isZoom(o) && o.auto).map((o) => o.start).sort((a, b) => a - b).map((t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`)
+  if (at.length > 4) return `${at.length} times, first at ${at[0]}`
+  return at.length ? `at ${at.length > 1 ? `${at.slice(0, -1).join(', ')} and ` : ''}${at[at.length - 1]}` : ''
+}
+
 export const autoCount = (p: Project): number => p.overlays.filter((o) => isZoom(o) && o.auto).length
 
 /** Makes the automatic zooms anew. The ones the person changed, and their own, stay and are worked round. */

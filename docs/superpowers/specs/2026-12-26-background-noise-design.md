@@ -22,3 +22,6 @@ Measured: the owner's recording: TV alone 47.7 → 14.2 dB, the voice 63.7 → 6
 words closed off. Fifteen people of very different loudness one after the other: the softest are taken for a TV (that is what the message and the switch are for).
 - **What keeping one voice can't do** (measured on 57 recordings with a TV that talks nearly all the time): where a loud TV talks at the very same moment as the person,
   something of it can still be heard under the voice, and now and then a word of theirs gets softer or is lost. "Hear it without" and the switch bring everything back.
+- **The transcript goes with the sound** (28 December). The owner's test had a line in the transcript that the TV had said, although the TV had been taken out of the
+  sound. Now words that can't be heard any more (12 dB softer or more in the cleaned copy) are out of the list, the captions and the files as well; they are kept, marked,
+  and come back when the noise removal is switched off. It is the same whichever comes first, the cleaning or the transcript.

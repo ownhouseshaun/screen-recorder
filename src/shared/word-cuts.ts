@@ -1,7 +1,7 @@
 import { clicksOnTimeline } from './auto-zoom.ts'
 import { envCut, MIN_SOUND, RECORDING_MIC, RECORDING_PC, removeSpan, soundEnd, type Project, type Sound } from './project.ts'
 import { hasCaptions, transcriptLines, withCaptions, type Line, type LineWord } from './transcript.ts'
-import { cutOf, type Word } from './words.ts'
+import { cutOf, isListed, type Word } from './words.ts'
 
 /** Cutting the video by its words. All times here are seconds of the finished video, unless it says otherwise. */
 
@@ -67,11 +67,11 @@ export function spansOf(p: Project, picked: Array<{ line: Line; word: LineWord }
 }
 
 /** Every "um" and "uh" that is heard in the video. */
-export const umsIn = (lines: Line[]): Array<{ line: Line; word: LineWord }> => lines.flatMap((line) => (line.words ?? []).filter((w) => w.um && !w.off).map((word) => ({ line, word })))
+export const umsIn = (lines: Line[]): Array<{ line: Line; word: LineWord }> => lines.flatMap((line) => (line.words ?? []).filter((w) => w.um && isListed(w)).map((word) => ({ line, word })))
 
 /** When something is said, in order, without overlap. */
 export function speechSpans(lines: Line[]): Span[] {
-  return merged(lines.flatMap((l): Span[] => (l.words ? l.words.map((w): Span => [w.start, w.end]) : [[l.start, l.end]])))
+  return merged(lines.flatMap((l): Span[] => (l.words ? l.words.filter((w) => !w.tv).map((w): Span => [w.start, w.end]) : [[l.start, l.end]])))
 }
 
 /** What can go from the long pauses between words: those in which nothing is clicked (then something is being shown). */

@@ -1416,7 +1416,7 @@ async function save(app, editor, name) {
     }
 
     if (only('play')) await playSuite({ app, main, outDir, check, log, sleep, shot, record, setSettings, answerPicker, waitGone, FFMPEG })
-    if (only('noise')) await noiseSuite({ app, main, userData, outDir, check, log, sleep, shot, record, save, setSettings, answerPicker, FFMPEG, ROOT })
+    if (only('noise')) await noiseSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, save, setSettings, answerPicker, FFMPEG, ROOT })
     if (only('switch')) await switchSuite({ app, main, userData, outDir, check, log, sleep, shot, record, setSettings, waitGone, FFMPEG })
     if (only('words')) await wordsSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, save, setSettings, answerPicker, FFMPEG, ROOT })
 

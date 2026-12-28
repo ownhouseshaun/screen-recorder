@@ -16,7 +16,7 @@ async function noiseSuite(o) {
   }
 }
 
-async function noiseSuiteInner({ app, main, userData, outDir, check, log, sleep, shot, record, save, answerPicker, FFMPEG, ROOT }) {
+async function noiseSuiteInner({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, save, answerPicker, FFMPEG, ROOT }) {
   log('--- taking the background noise out ---')
   const ff = (args) => {
     const r = spawnSync(FFMPEG, ['-hide_banner', '-v', 'error', '-y', ...args], { maxBuffer: 1 << 28 })
@@ -69,6 +69,14 @@ async function noiseSuiteInner({ app, main, userData, outDir, check, log, sleep,
   await sleep(1500)
   const kept = added().map((f) => [f, print(path.join(pending, f))])
 
+  // a transcript in which the TV was written down too
+  await editor.evaluate((m) => {
+    const line = (id, words) => ({ id, start: words[0][1], end: words[words.length - 1][2], text: words.map(([w]) => w).join(' '), words: words.map(([w, a, b]) => ({ w, a, b })) })
+    window.__editor.store.edit((p) => ({ ...p, transcripts: { [m]: { media: m, language: 'en', made: 1, by: 'small+sounds2', segments: [
+      line('tv', [['So', 0.5, 0.78], ['real', 2.29, 2.56], ['easy.', 2.56, 2.9]]), line('me', [['fellow', 4.3, 4.7], ['Americans', 4.7, 5.3], ['your', 8.6, 8.8], ['country.', 8.8, 9.3]])] } } }))
+  }, media)
+  const written = () => editor.evaluate((m) => window.__editor.store.project.transcripts[m].segments.map((s) => s.text).filter(Boolean).join(' | '), media)
+
   // stopped halfway: as if nothing had happened
   await editor.click('#noise-on')
   await editor.waitForSelector('#noise-stop', { timeout: 15000 })
@@ -84,8 +92,9 @@ async function noiseSuiteInner({ app, main, userData, outDir, check, log, sleep,
   const told = await editor.evaluate(() => document.body.innerText)
   const on = await state()
   await shot(editor, 'noise')
-  check('Background noise: it tells that other voices were taken out, and what to do when they should be heard', /\d+ seconds of other voices behind you\. Should they be heard\?/.test(told), (/The background noise is taken out[^\n]*/.exec(told) ?? ['nothing'])[0])
+  check('Background noise: it tells that other voices were taken out, and what to do when they should be heard', /\d+ seconds of other voices behind you[^.]*\. Should they be heard\?/.test(told), (/The background noise is taken out[^\n]*/.exec(told) ?? ['nothing'])[0])
   check('Background noise: then the cleaned sound is played, and the film’s own is off', on.src.some((x) => x.includes(`clean-${media}-normal-one`)) && on.film.every(Boolean), JSON.stringify(on))
+  check('Background noise: what the TV said is out of the transcript too, and every word of the person is still there', (await written()) === 'fellow Americans your country.' && /their words are out of the transcript too/.test(told), await written())
   check('Background noise: the files themselves have not changed', kept.length > 0 && kept.every(([f, h]) => print(path.join(pending, f)) === h), kept.map(([f]) => f).join(', '))
   // to compare, also while it plays
   await editor.evaluate(() => { window.__editor.store.seek(4); window.__editor.store.setPlaying(true) })
@@ -109,6 +118,7 @@ async function noiseSuiteInner({ app, main, userData, outDir, check, log, sleep,
   await sleep(300)
   const off = await state()
   check('Background noise: switched off, everything is as it was recorded', !off.clean && off.film.some((m) => !m), JSON.stringify(off))
+  check('Background noise: and the words of the TV are back in the transcript', (await written()) === 'So real easy. | fellow Americans your country.', await written())
   const t0 = Date.now()
   await editor.click('#noise-on')
   await editor.waitForFunction((m) => !!window.__editor.store.project.clean?.[m], media, { timeout: 30000 })
@@ -118,11 +128,29 @@ async function noiseSuiteInner({ app, main, userData, outDir, check, log, sleep,
   await editor.evaluate(() => { window.__before = true })
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('editor.html')).webContents.reload())
   await editor.waitForFunction(() => !window.__before && !!window.__editor?.store?.project, null, { timeout: 30000 })
+  // (a long video: what is at its end is in sight as well, and one can still go closer)
+  const line = () => editor.evaluate(() => { const b = document.getElementById('tl-scroll'); return { px: window.__editor.store.pxPerSec, room: b.clientWidth, wide: b.scrollWidth, slider: Number(document.getElementById('tl-zoom').value) } })
+  const all = await line()
+  await editor.evaluate(() => { const z = document.getElementById('tl-zoom'); z.value = '60'; z.dispatchEvent(new Event('input')) })
+  const near = await line()
+  check('Timeline: the whole video is in sight when it is opened, and the slider goes closer', all.wide <= all.room + 1 && near.px > all.px * 1.5 && near.slider === 60 && near.wide > near.room, JSON.stringify({ all, near }))
   await editor.click('#tool-music')
   await editor.waitForSelector('#noise-on', { timeout: 10000 })
   await sleep(600)
   const again = await state()
   check('Background noise: after closing and opening the video again it is still taken out', !!again.clean && again.src.some((x) => x.includes(`clean-${media}-normal-one`)) && again.film.every(Boolean) && (await editor.isChecked('#noise-on')), JSON.stringify(again))
+
+  if (!isWin) {
+    // written down when the TV is already taken out (here by the stand-in for the engine: it says something every 2.8 s, from the beginning to the end)
+    await editor.click('#tool-transcript')
+    await editor.waitForSelector('#tr-sources-fold', { timeout: 15000 })
+    if ((await editor.getAttribute('#tr-sources-fold', 'aria-expanded')) === 'false') await editor.click('#tr-sources-fold')
+    await editor.click(`#tr-src-${media} [data-act="transcribe"]`)
+    await editor.waitForFunction((m) => (window.__editor.store.project.transcripts?.[m]?.made ?? 0) > 1, media, { timeout: 60000 })
+    await sleep(500)
+    const shown = await editor.evaluate(() => document.getElementById('tr-lines').textContent)
+    check('Background noise: a sound that is written down after that has no words of the TV either', /press/.test(shown) && /save/.test(shown) && !/Hello|welcome|thank/.test(shown), shown)
+  }
 
   const out = await save(app, editor, 'Without noise')
   const is = levels(out)

@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { addSound, newProject, soundEnd, totalDuration, type Project } from '../src/shared/project.ts'
-import { chunkLine, correctWords, hideWords, spokenLines, toText, transcriptLines, withCaptions, type Line, type LineWord } from '../src/shared/transcript.ts'
+import { chunkLine, correctWords, hideWords, spokenLines, toText, transcriptLines, withCaptions, withoutSilent, type Line, type LineWord } from '../src/shared/transcript.ts'
 import { lengthOf, pauseCuts, removeSpans, spansOf, umsIn } from '../src/shared/word-cuts.ts'
-import { isUm } from '../src/shared/words.ts'
+import { isUm, silenced } from '../src/shared/words.ts'
 
 /** "word" said from i to i + 0.6, for every word, one a second (from 1 s on). */
 const project = (texts: string[], duration = 30): Project => {
@@ -121,4 +121,36 @@ test('words that leave only the transcript: nowhere to be read, but still said, 
   const q = cut(p, 'five')
   assert.equal(transcriptLines(q)[0].text, 'one six seven')
   near(totalDuration(q), 30 - 1.1)
+})
+
+test('what the TV says leaves the transcript with the noise, and comes back with it', () => {
+  // the TV says the first line and "um over"; the person "then play um the video"
+  const p = withCaptions(project(['So now um over.', 'then play um the video']))
+  const silent: Array<[number, number]> = [1, 2, 3, 4].map((t) => [t, t + 0.6])
+  const q = withoutSilent(p, 'recording', silent)
+  assert.equal(toText(spokenLines(q)), 'then play the video\n')
+  assert.deepEqual(umsIn(transcriptLines(q)).map((x) => x.word.a), [7])
+  assert.ok(!JSON.stringify(q.overlays).includes('now') && JSON.stringify(q.overlays).includes('play'))
+  // the person's own correction stays, whatever is switched on and off, and a word they took out themselves stays out
+  const line = transcriptLines(q).find((l) => l.text)!
+  const own = correctWords(q, 'recording', line.segment, line.words!.map((w) => w.i), 'then watch the video')
+  const back = withoutSilent(own, 'recording', [])
+  assert.equal(toText(spokenLines(back)), 'So now over.\nthen watch the video\n')
+  assert.ok(JSON.stringify(back.overlays).includes('now'))
+  const hid = withoutSilent(withoutSilent(hideWords(p, 'recording', 's0', [1]), 'recording', silent), 'recording', [])
+  assert.equal(toText(spokenLines(hid)), 'So over.\nthen play the video\n')
+  // nothing to do: nothing changes (so there is nothing to undo either)
+  assert.equal(withoutSilent(q, 'recording', silent), q)
+  assert.equal(withoutSilent(p, 'recording-mic', silent), p)
+  // where only the TV spoke it is silent now, so that is a pause
+  const between = withoutSilent(project(['one', 'tv tv tv tv tv', 'two']), 'recording', [2, 3, 4, 5, 6].map((t) => [t, t + 0.6]))
+  assert.equal(pauseCuts(between, transcriptLines(between)).length, 1)
+})
+
+test('a word went out of the sound when it is much softer there, not when it lost a little', () => {
+  const before = new Float32Array(500).fill(50)
+  const after = new Float32Array(500).fill(48.5)
+  after.fill(18, 100, 200)
+  assert.deepEqual(silenced([[0.2, 0.7], [1.1, 1.6], [2.5, 3], [4.9, 6]], before, after), [[1.1, 1.6]])
+  assert.deepEqual(silenced([[0.2, 0.7]], new Float32Array(0), new Float32Array(0)), [])
 })

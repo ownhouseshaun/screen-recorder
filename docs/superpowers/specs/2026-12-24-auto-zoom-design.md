@@ -36,3 +36,8 @@ without them having to edit anything. Record as normal; the zooms are already on
 - A recording with zooms or rings on it has to be made anew when saved, at the top quality; without them it is still copied untouched.
 
 If anything about the clicks fails, the recording is made exactly as before, without zooms.
+
+## Easy to find (28 December)
+
+The owner's zoom was at 0:55, and the timeline showed the first 22 seconds. Now the whole video is in sight when the editor opens (a short one is not blown up; the
+slider goes closer as before), and the message says when it zooms in: "at 0:55".

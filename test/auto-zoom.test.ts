@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { autoZooms, clicksOnTimeline, clickAt, cleanClicks, clipClicks, remakeAutoZooms, removeAutoZooms, RING_SECONDS, ZOOM_LEVELS, type Click } from '../src/shared/auto-zoom.ts'
+import { autoZooms, clicksOnTimeline, clickAt, cleanClicks, clipClicks, remakeAutoZooms, removeAutoZooms, RING_SECONDS, whenZoomed, ZOOM_LEVELS, type Click } from '../src/shared/auto-zoom.ts'
 import { isPlain, newProject, removeSpan, setClipSpeed, zoomState, type Project, type ZoomOverlay } from '../src/shared/project.ts'
 
 const project = (at: Click[], duration = 60): Project => ({
@@ -214,4 +214,12 @@ test('a clicks file that is broken or tampered with gives only sound clicks', ()
   assert.deepEqual(cleanClicks(null), [])
   assert.deepEqual(cleanClicks([{ t: 2, x: 0.5, y: 0.5 }, { t: 'a', x: 1, y: 1 }, { t: 1, x: 0.1, y: 0.2, up: true }, { t: 3, x: 7, y: 0 }, null]), [{ t: 1, x: 0.1, y: 0.2, up: true }, { t: 2, x: 0.5, y: 0.5 }])
   assert.deepEqual(cleanClicks([{ t: 1, x: 0.5, y: 0.5, zoom: true }, { t: 2, x: 0.5, y: 0.5, zoom: 'yes' }]), [{ t: 1, x: 0.5, y: 0.5, zoom: true }, { t: 2, x: 0.5, y: 0.5 }])
+})
+
+test('it says when it zooms in', () => {
+  const at = (...t: number[]): string => whenZoomed(remakeAutoZooms(pressed(t.map((x) => c(x, 0.2, 0.2)))))
+  assert.equal(at(), '')
+  assert.match(at(25), /^at 0:2[45]$/)
+  assert.match(at(10, 25, 40), /^at 0:(09|10), 0:2[45] and 0:(39|40)$/)
+  assert.match(at(5, 15, 25, 35, 45, 55), /^6 times, first at 0:0[45]$/)
 })

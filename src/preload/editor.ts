@@ -39,6 +39,7 @@ const editor: EditorApi = {
     ipcRenderer.on('ai:changed', listener)
     return () => ipcRenderer.removeListener('ai:changed', listener)
   },
+  silentWords: (req) => ipcRenderer.invoke('editor:silent-words', req),
   cleanSound: (req) => ipcRenderer.invoke('editor:clean-sound', req),
   cancelClean: () => ipcRenderer.invoke('editor:clean-cancel'),
   onCleanProgress: (cb) => {

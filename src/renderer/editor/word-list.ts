@@ -1,7 +1,7 @@
 import { clock, correctWords, hideWords, isOutdated, setSegmentText, transcriptLines, type Line, type LineWord } from '../../shared/transcript.ts'
 import { lengthOf, pauseCuts, removeSpans, spansOf, umsIn, type Span } from '../../shared/word-cuts.ts'
 import type { Project } from '../../shared/project.ts'
-import { takenOut } from '../../shared/words.ts'
+import { isListed, takenOut } from '../../shared/words.ts'
 import { button, h } from './dom.ts'
 import type { Store } from './store.ts'
 
@@ -167,7 +167,7 @@ export class WordList {
   private words(l: Line): HTMLElement {
     const text = h('span', { class: 'ln-words' })
     for (const word of l.words ?? []) {
-      if (word.off) continue
+      if (!isListed(word)) continue
       const i = this.flat.length
       const el = h('span', { class: `w${word.um ? ' um' : ''}`, text: word.w })
       el.addEventListener('pointerdown', (e) => {
@@ -255,7 +255,7 @@ export class WordList {
     const list = h('div', { class: `tr-lines${cutting ? ' cutting' : ''}`, id: 'tr-lines', tabindex: 0 })
     list.addEventListener('keydown', (e) => this.onKey(e))
     for (const l of this.lines) {
-      const shown = cutting ? (l.words ? (l.words.some((w) => !w.off) ? this.words(l) : null) : h('span', { class: 'ln-words old', text: l.text })) : l.text ? this.correct(l) : null
+      const shown = cutting ? (l.words ? (l.words.some(isListed) ? this.words(l) : null) : h('span', { class: 'ln-words old', text: l.text })) : l.text ? this.correct(l) : null
       if (!shown) continue
       const row = h('div', { class: 'ln', 'data-id': l.id }, h('time', { text: clock(l.start), title: 'Jump here', onClick: () => { s.setPlaying(false); s.seek(l.start) } }), shown)
       this.rows.set(l.id, row)

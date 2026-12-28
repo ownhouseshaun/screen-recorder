@@ -211,6 +211,32 @@ export class SoundCleaner {
   }
 }
 
+/** How loud a sound file is at every hundredth of a second (dB). It is read bit by bit: an hour of sound needs little room. */
+export function loudnessOf(file: string): Promise<Float32Array> {
+  return new Promise((resolve, reject) => {
+    const p = spawn(ffmpegPath(), ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    const parts: Float32Array[] = []
+    let rest = Buffer.alloc(0)
+    p.stdout.on('data', (chunk: Buffer) => {
+      const all = rest.length ? Buffer.concat([rest, chunk]) : chunk
+      const whole = all.length - (all.length % 320)
+      rest = Buffer.from(all.subarray(whole))
+      parts.push(loudness(new Int16Array(all.buffer.slice(all.byteOffset, all.byteOffset + whole))))
+    })
+    p.once('error', reject)
+    p.once('close', (code) => {
+      if (code !== 0) return reject(new Error('That sound could not be read.'))
+      const out = new Float32Array(parts.reduce((s, x) => s + x.length, 0))
+      let at = 0
+      for (const x of parts) {
+        out.set(x, at)
+        at += x.length
+      }
+      resolve(out)
+    })
+  })
+}
+
 /** (FLAC: nothing is lost, and it is written many times faster than AAC.) */
 export const cleanFileIn = (dir: string, id: string): string => join(dir, `${id}.flac`)
 export const cleanFileThere = (dir: string, id: string): boolean => existsSync(cleanFileIn(dir, id))

@@ -7,10 +7,15 @@ export interface Word {
   um?: true
   /** Taken out of the transcript only: it is still said (so that is no pause), but it isn't shown or written anywhere. */
   off?: true
+  /** Said by a TV or somebody else, and taken out of the sound with the background noise: as long as that is so it isn't there for anybody. */
+  tv?: true
 }
 
+/** Is it shown in the list? (Not what was taken out of the transcript, nor what can't be heard any more.) */
+export const isListed = (x: Pick<Word, 'off' | 'tv'>): boolean => !x.off && !x.tv
+
 /** Is this a word that is written? ("Ums" are not, nor is what was taken out of the transcript.) */
-export const isWritten = (x: Pick<Word, 'um' | 'off'>): boolean => !x.um && !x.off
+export const isWritten = (x: Pick<Word, 'um' | 'off' | 'tv'>): boolean => !x.um && isListed(x)
 
 const bare = (w: string): string => w.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, '')
 /** Sounds that say nothing (English, and how German, French, Dutch, Afrikaans and Spanish write theirs). "Oh", "ah" and "mm-hmm" say something. */
@@ -72,6 +77,18 @@ export function loudness(pcm: Int16Array): Float32Array {
     out[i] = 10 * Math.log10(e / 160 + 1)
   }
   return out
+}
+
+/** What the noise remover closes becomes 30 dB softer or more; what it leaves, 1 or 2. */
+const GONE = 12
+
+/** Which of these words (from, to in seconds) can't be heard any more after the sound was cleaned. `before`, `after`: how loud both sounds are (loudness). */
+export function silenced(words: Array<[number, number]>, before: Float32Array, after: Float32Array): Array<[number, number]> {
+  const mean = (db: Float32Array, a: number, b: number): number => {
+    const part = db.subarray(Math.max(0, Math.floor(a * 100)), Math.max(1, Math.ceil(b * 100)))
+    return part.length ? 10 * Math.log10(part.reduce((s, v) => s + 10 ** (v / 10), 0) / part.length) : 0
+  }
+  return words.filter(([a, b]) => mean(before, a, b) - mean(after, a, b) > GONE)
 }
 
 /** Quiet = this much below how loud the speech round it is. */
@@ -254,10 +271,11 @@ export function timeWords(given: Heard[], db: Float32Array, laid?: Array<{ a: nu
 }
 
 /** The words as they are written: without the "ums", and with the commas, full stops and capitals that belong there then. */
-export function written(words: Array<Pick<Word, 'w' | 'um' | 'off'>>): string {
+export function written(words: Array<Pick<Word, 'w' | 'um' | 'off' | 'tv'>>): string {
   const out: string[] = []
   let capital = false
   for (const x of words) {
+    if (x.tv) continue
     if (!isWritten(x)) {
       const end = /[.?!…]+["”’)]*$/.exec(x.w)?.[0]
       const last = out.length - 1
