@@ -11,5 +11,5 @@ What the owner asked for, and what was found on the way. The steps themselves ar
 - [ ] The business: registered (South Africa: BizPortal), an e-mail address with its own domain, then the company account at Microsoft.
 - [ ] An address for help, for reports about Ask AI (`src/shared/support.ts`).
 - [ ] Decisions of the owner: account, name, how people pay, AI without an account of their own.
-- [ ] The downloads and the code are public, and the code is marked with a licence (MIT) that lets anybody sell it. Updates come from the same page: move them first.
+- [ ] The downloads and the code are public: the steps are in [GOING-PRIVATE.md](GOING-PRIVATE.md). (The licence is "all rights reserved" since 28 December 2026.)
 - [ ] "Get a link" needs the two registrations (`docs/SHARING-SETUP.md`). Not needed for the Store: without them it isn't offered.

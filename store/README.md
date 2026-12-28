@@ -12,7 +12,7 @@ Apps from the Store are signed by Microsoft, so nobody sees the "Windows protect
 | **Which name?** | It has to be unique in the Store and free of advertising words. Partner Center says at once whether "Screen Snap" is free; a name can be reserved up to three months ahead. |
 | **How do people pay?** | Through Microsoft: a price, with a free trial of 1, 7, 15 or 30 days if wanted (the Store does that by itself, nothing has to be built), or free with something to buy inside; Microsoft keeps 15 % and handles the payments. Through a shop of one's own: 100 % is kept, but cards, taxes, invoices and licence keys are one's own work, and it has to be built. |
 | **An address for help** | Shown in the Store, and needed for reports about answers of Ask AI (policy 11.16). It goes into `src/shared/support.ts`; as long as it is empty the app offers no way to report, and must not go to the Store with Ask AI. |
-| **The public code and downloads** | Whoever looks for it can now download the app for free, and `package.json` says the code may be sold by anybody (MIT). To change: licence, visibility, and before that the place the updates come from. |
+| **The public code and downloads** | Whoever looks for it can now download the app for free. The steps to change that, without breaking updates, are in [docs/GOING-PRIVATE.md](../docs/GOING-PRIVATE.md). |
 
 ## Steps in Partner Center
 
