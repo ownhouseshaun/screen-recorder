@@ -1,3 +1,4 @@
+import { openPath, showInFolder } from './store-files.ts'
 import './hide-consoles.ts' // first: nothing this app starts may ever show a terminal
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -103,7 +104,7 @@ const editor = new EditorController({
   formats: async () => availableFormats((await detectFeatures()).codecs).video,
   onSaved: (path) => {
     const n = new Notification({ title: 'Recording saved', body: basename(path) })
-    n.on('click', () => shell.showItemInFolder(path))
+    n.on('click', () => showInFolder(path))
     n.show()
     recorder.update({ lastFile: path })
   },
@@ -123,7 +124,7 @@ const shots = new ShotReview({
   formats: async () => availableFormats((await detectFeatures()).codecs).image,
   onSaved: (path) => {
     const n = new Notification({ title: 'Screenshot saved', body: basename(path) })
-    n.on('click', () => shell.showItemInFolder(path))
+    n.on('click', () => showInFolder(path))
     n.show()
     recorder.update({ lastShot: path })
     maybeQuit()
@@ -1187,7 +1188,7 @@ async function toggleScreenshot(): Promise<void> {
 async function openOutputDir(): Promise<void> {
   const dir = getSettings().outputDir
   mkdirSync(dir, { recursive: true })
-  await shell.openPath(dir)
+  await openPath(dir)
 }
 
 function registerIpc(): void {
@@ -1233,7 +1234,7 @@ function registerIpc(): void {
   ipcMain.handle('shell:openShotDir', async () => {
     const dir = getSettings().shotDir
     mkdirSync(dir, { recursive: true })
-    await shell.openPath(dir)
+    await openPath(dir)
   })
   ipcMain.handle('update:status', () => updater.getStatus())
   ipcMain.handle('update:check', () => updater.check())
@@ -1268,22 +1269,22 @@ function registerIpc(): void {
     return res.errors
   })
   ipcMain.handle('shell:openDir', () => openOutputDir())
-  ipcMain.handle('shell:openLogs', () => shell.openPath(logsDir()))
+  ipcMain.handle('shell:openLogs', () => openPath(logsDir()))
   ipcMain.handle('shell:showLast', () => {
     const f = recorder.getStatus().lastFile
-    if (f) shell.showItemInFolder(f)
+    if (f) showInFolder(f)
   })
   ipcMain.handle('shell:showLastShot', () => {
     const f = recorder.getStatus().lastShot
-    if (f) shell.showItemInFolder(f)
+    if (f) showInFolder(f)
   })
   ipcMain.handle('shell:openLastShot', async () => {
     const f = recorder.getStatus().lastShot
-    if (f) await shell.openPath(f)
+    if (f) await openPath(f)
   })
   ipcMain.handle('shell:playLast', async () => {
     const f = recorder.getStatus().lastFile
-    if (f) await shell.openPath(f)
+    if (f) await openPath(f)
   })
 }
 

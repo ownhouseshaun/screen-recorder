@@ -4,6 +4,7 @@
 // click really happened. (On Windows real-mouse.ps1 draws that corner: a web page can take seconds to repaint on a computer without a GPU.)
 const fs = require('node:fs')
 const path = require('node:path')
+const { startable } = require('./names-helper.cjs')
 const { spawn, spawnSync } = require('node:child_process')
 
 const A = [0.25, 0.3], B = [0.72, 0.68]
@@ -78,7 +79,7 @@ async function clicksSuite(c) {
   }
 
   if (isWin) {
-    const exe = await app.evaluate(({ app: x }) => (x.isPackaged ? `${process.resourcesPath}\\bin\\snap-helper.exe` : `${x.getAppPath()}\\resources\\win\\snap-helper.exe`))
+    const exe = startable(await app.evaluate(({ app: x }) => (x.isPackaged ? `${process.resourcesPath}\\bin\\snap-helper.exe` : `${x.getAppPath()}\\resources\\win\\snap-helper.exe`)))
     const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'mouse-helper.ps1'), exe], { encoding: 'utf8', windowsHide: true, timeout: 180000 })
     check('Clicks: the helper goes on hearing them however much the mouse is moved about', /^8 of 8 /m.test(r.stdout), `${r.stdout}${r.stderr}`.trim().slice(0, 300))
     const k = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'zoom-helper.ps1'), exe], { encoding: 'utf8', windowsHide: true, timeout: 180000 })

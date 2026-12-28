@@ -2,6 +2,7 @@
 // Shortcuts in the video: only when switched on, only shortcuts, at their moment. On Windows with a real keyboard, elsewhere a stand-in for the helper.
 const fs = require('node:fs')
 const path = require('node:path')
+const { startable } = require('./names-helper.cjs')
 const { spawn, spawnSync } = require('node:child_process')
 const { says } = require('./window-suite.cjs')
 
@@ -9,7 +10,7 @@ async function keysSuite({ app, main, userData, outDir, isWin, check, log, sleep
   log('--- shortcuts in the video ---')
   const pend = () => fs.readdirSync(path.join(userData, 'pending')).filter((f) => !/^Recording 2020/.test(f))
   if (isWin) {
-    const exe = await app.evaluate(({ app: x }) => (x.isPackaged ? `${process.resourcesPath}\\bin\\snap-helper.exe` : `${x.getAppPath()}\\resources\\win\\snap-helper.exe`))
+    const exe = startable(await app.evaluate(({ app: x }) => (x.isPackaged ? `${process.resourcesPath}\\bin\\snap-helper.exe` : `${x.getAppPath()}\\resources\\win\\snap-helper.exe`)))
     const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'key-helper.ps1'), exe], { encoding: 'utf8', windowsHide: true, timeout: 120000 })
     const line = (how) => new RegExp(`^${how}: ?(.*)$`, 'm').exec(r.stdout)?.[1].trim()
     check('Shortcuts: of a real keyboard the helper passes on the shortcuts and nothing that is typed', line('mouse keys') === '67/1 89/5 124/0 125/2', `${r.stdout}${r.stderr}`.trim().slice(0, 300))

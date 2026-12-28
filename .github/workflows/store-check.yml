@@ -75,7 +75,7 @@ jobs:
         if: always()
         shell: bash
         env:
-          E2E_ONLY: panel,clicks,window,howto,screenshots
+          E2E_ONLY: panel,clicks,window,howto,screenshots,guide,upright,noise,camera,transcript,words
         run: test -f store-exe.txt && node test/e2e/run.cjs "$(cat store-exe.txt)"
       - name: Taken off again
         if: always()

@@ -6,7 +6,7 @@ const path = require('node:path')
 const { spawn } = require('node:child_process')
 const { says } = require('./window-suite.cjs')
 const { fakeService } = require('./ai-settings-suite.cjs')
-const { namesHelper } = require('./names-helper.cjs')
+const { namesHelper, startable } = require('./names-helper.cjs')
 
 async function guideSuite({ app, main, userData, outDir, isWin, check, log, sleep, shot, record, setSettings }) {
   log('--- written guide ---')
@@ -16,7 +16,7 @@ async function guideSuite({ app, main, userData, outDir, isWin, check, log, slee
   let places
   const size = await app.evaluate(({ screen }) => { const d = screen.getPrimaryDisplay(); return { w: Math.round(d.bounds.width * d.scaleFactor), h: Math.round(d.bounds.height * d.scaleFactor) } })
   if (isWin) {
-    const exe = await app.evaluate(({ app: x }) => (x.isPackaged ? `${process.resourcesPath}\\bin\\snap-helper.exe` : `${x.getAppPath()}\\resources\\win\\snap-helper.exe`))
+    const exe = startable(await app.evaluate(({ app: x }) => (x.isPackaged ? `${process.resourcesPath}\\bin\\snap-helper.exe` : `${x.getAppPath()}\\resources\\win\\snap-helper.exe`)))
     const named = await namesHelper([exe], 1)
     check('Guide: Windows says what was clicked, also right after the start and on a busy computer', (named.match(/: ([23]) of \1 named/g) ?? []).length === 2, named.slice(0, 500))
     const ps = (f) => spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, f)], { windowsHide: true })

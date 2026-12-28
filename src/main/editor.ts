@@ -1,8 +1,9 @@
+import { showInFolder } from './store-files.ts'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, sep } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import { buildCopyArgs, buildProxyArgs, TRACK_NAMES } from './args.ts'
 import { chooseEncoder, ffmpegPath, needsBasicTuning, runFfmpeg, runFfmpegBinary } from './ffmpeg.ts'
 import { mediaUrl, addedMediaUrl } from './media-protocol.ts'
@@ -181,7 +182,7 @@ export class EditorController {
       if (this.owns(e.sender)) this.cleaner.cancel()
     })
     ipcMain.handle('editor:reveal', (e) => {
-      if (this.owns(e.sender) && this.file && existsSync(this.file)) shell.showItemInFolder(this.file)
+      if (this.owns(e.sender) && this.file && existsSync(this.file)) showInFolder(this.file)
     })
     ipcMain.handle('editor:proxy', (e) => (this.owns(e.sender) ? this.makeProxy() : ''))
     ipcMain.handle('editor:save', (e, req: SaveRequest) => (this.owns(e.sender) ? this.save(req) : { ok: false }))
@@ -194,7 +195,7 @@ export class EditorController {
     ipcMain.handle('editor:preview-final', (e, req: PreviewRequest) => (this.owns(e.sender) ? this.previewFinal(req) : { ok: false }))
     ipcMain.handle('editor:finish', (e) => (this.owns(e.sender) ? this.finish() : false))
     ipcMain.handle('editor:reveal-path', (e, path: string) => {
-      if (this.owns(e.sender) && this.savedPaths.has(path) && existsSync(path)) shell.showItemInFolder(path)
+      if (this.owns(e.sender) && this.savedPaths.has(path) && existsSync(path)) showInFolder(path)
     })
   }
 

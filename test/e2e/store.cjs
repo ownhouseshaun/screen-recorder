@@ -5,7 +5,7 @@
 const { _electron: electron } = require('playwright-core')
 const fs = require('node:fs')
 const path = require('node:path')
-const { spawnSync } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 if (process.platform !== 'win32') { console.log('The Store test needs Windows. Skipped.'); process.exit(0) }
 const pkg = path.resolve(process.argv[2])
 const results = []
@@ -24,10 +24,13 @@ async function main() {
   const exe = path.join(about.InstallLocation, 'app', 'Screen Snap.exe')
   const roaming = path.join(process.env.LOCALAPPDATA, 'Packages', about.PackageFamilyName, 'LocalCache', 'Roaming', 'Screen Snap')
 
-  // from the Start menu
-  spawnSync('explorer.exe', [`shell:AppsFolder\\${about.PackageFamilyName}!ScreenSnap`])
-  const seen = await until(() => /Screen Snap/.test(ps("Get-Process 'Screen Snap' -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -ExpandProperty MainWindowTitle").out), 60000, 500)
-  check('Store: opened from the Start menu, its window comes', seen)
+  // from the Start menu (asked for the way Windows itself does it, which also says what went wrong)
+  if (!ps('Get-Process explorer -ErrorAction SilentlyContinue').out) { spawn('explorer.exe', [], { detached: true, stdio: 'ignore' }).unref(); await sleep(6000) }
+  const started = Date.now()
+  const said = ps(`Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IAam { int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string args, uint options, out uint pid); } [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")] public class Aam {} public static class Go { public static string Open(string id) { uint pid; int hr = ((IAam)new Aam()).ActivateApplication(id, "", 0, out pid); return "0x" + hr.ToString("X8") + " " + pid; } }'; [Go]::Open('${about.PackageFamilyName}!ScreenSnap')`)
+  const look = () => ps("Get-Process 'Screen Snap' -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Id) [$($_.MainWindowTitle)]\" }").out
+  const seen = await until(() => /\[Screen Snap\]/.test(look()), 90000, 500)
+  check('Store: opened from the Start menu, its window comes', seen, `${said.out} ${said.err.slice(0, 300)} after ${((Date.now() - started) / 1000).toFixed(1)} s; ${look().replace(/\s+/g, ' ')}`)
   await sleep(2000)
   ps("Get-Process 'Screen Snap' -ErrorAction SilentlyContinue | Stop-Process -Force")
   await sleep(1500)

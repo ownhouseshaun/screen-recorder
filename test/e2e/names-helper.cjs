@@ -17,5 +17,14 @@ async function namesHelper(helpers, times) {
   }
 }
 
-module.exports = { namesHelper }
+/** A program inside a Store package can't be started from outside it: a copy of it can. */
+function startable(exe) {
+  if (!/\\WindowsApps\\/i.test(exe)) return exe
+  const to = path.join(require('node:os').tmpdir(), 'outside-the-store', path.basename(exe))
+  require('node:fs').mkdirSync(path.dirname(to), { recursive: true })
+  require('node:fs').copyFileSync(exe, to)
+  return to
+}
+
+module.exports = { namesHelper, startable }
 if (require.main === module) namesHelper(process.argv.slice(3), Number(process.argv[2])).then((t) => console.log(t))
