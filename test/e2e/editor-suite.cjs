@@ -6,6 +6,8 @@ const path = require('node:path')
 
 async function editorSuite(c) {
   const { app, editor, main, check, warn, log, sleep, userData, ff, FFMPEG, save, validate, seekTo, editorState, answerPicker, pixelAt, nearColour, cutFirstThird, isWin, shot } = c
+  /** Where something is. (Much is drawn again after every change: for a moment there is nothing to measure.) */
+  const boxOf = async (what) => { for (let n = 0; n < 60; n++) { const b = await what.boundingBox({ timeout: 2000 }).catch(() => null); if (b) return b; await sleep(50) } throw new Error(`nothing to measure: ${what}`) }
   const state = () => editorState(editor)
   const store = (fn, arg) => editor.evaluate(fn, arg)
   const tag = 'Editor'
@@ -126,7 +128,7 @@ async function editorSuite(c) {
   // ---- the screen ----
   check(`${tag}: has the eleven tools on the left`, (await editor.locator('.rail-btn').count()) === 11, (await editor.locator('.rail-btn').allTextContents()).join(', '))
   check(`${tag}: the timeline has Video, Comments and Audio rows`, /Video/.test(await editor.textContent('#label-video')) && /Comments/.test(await editor.textContent('#label-over')) && /Audio/.test(await editor.textContent('#label-music')))
-  check(`${tag}: the preview shows the picture`, (await editor.locator('#layers video').count()) >= 1 && (await editor.locator('#frame').boundingBox()).width > 100)
+  check(`${tag}: the preview shows the picture`, (await editor.locator('#layers video').count()) >= 1 && (await boxOf(editor.locator('#frame'))).width > 100)
   const start = await state()
 
   // ---- cutting ----
@@ -147,7 +149,7 @@ async function editorSuite(c) {
 
   // dragging the end of a piece trims it and pulls everything later up
   const before = await state()
-  const edge = await editor.locator('.blk.clip .edge.r').first().boundingBox()
+  const edge = await boxOf(editor.locator('.blk.clip .edge.r').first())
   await editor.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2)
   await editor.mouse.down()
   await editor.mouse.move(edge.x - 70, edge.y + edge.height / 2, { steps: 8 })
@@ -310,8 +312,8 @@ async function editorSuite(c) {
   await sleep(300)
   const shows = await editor.evaluate(() => { const c = document.getElementById('overlay-canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let most = 0; for (let i = 3; i < d.length; i += 4) most = Math.max(most, d[i]); return most })
   check(`${tag}: a new comment can be seen at once, not only when it has faded in`, shows > 240, `alpha ${shows}`)
-  const fb = await editor.locator('#frame').boundingBox()
-  const sb = await editor.locator('#sel').boundingBox()
+  const fb = await boxOf(editor.locator('#frame'))
+  const sb = await boxOf(editor.locator('#sel'))
   await editor.mouse.move(sb.x + sb.width * 0.3, sb.y + sb.height * 0.6)
   await editor.mouse.down()
   await editor.mouse.move(sb.x + sb.width * 0.3 + fb.width * 0.1, sb.y + sb.height * 0.6 + fb.height * 0.05, { steps: 8 })
@@ -319,7 +321,7 @@ async function editorSuite(c) {
   let moved = (await state()).overlays[0]
   check(`${tag}: dragging it on the video moves it`, approx(moved.x - bubble.x, 0.1, 0.03) && approx(moved.y - bubble.y, 0.05, 0.03), `x ${bubble.x.toFixed(2)}→${moved.x.toFixed(2)}, y ${bubble.y.toFixed(2)}→${moved.y.toFixed(2)}`)
   check(`${tag}: its pointer moved with it`, approx(moved.tx - bubble.tx, 0.1, 0.03))
-  const grip = await editor.locator('#sel i.edge-e').boundingBox()
+  const grip = await boxOf(editor.locator('#sel i.edge-e'))
   await editor.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
   await editor.mouse.down()
   await editor.mouse.move(grip.x + grip.width / 2 + fb.width * 0.08, grip.y + grip.height / 2, { steps: 6 })
@@ -349,14 +351,14 @@ async function editorSuite(c) {
   await editor.locator('#prop-to').press('Tab')
   const t0 = (await state()).overlays[0]
   check(`${tag}: the end time can be typed in too`, approx(t0.end - t0.start, 2, 0.1), `${t0.start.toFixed(2)}→${t0.end.toFixed(2)}`)
-  const blk = await editor.locator('.blk.over').first().boundingBox()
+  const blk = await boxOf(editor.locator('.blk.over').first())
   await editor.mouse.move(blk.x + blk.width / 2, blk.y + blk.height / 2)
   await editor.mouse.down()
   await editor.mouse.move(blk.x + blk.width / 2 + 60, blk.y + blk.height / 2, { steps: 6 })
   await editor.mouse.up()
   const t1 = (await state()).overlays[0]
   check(`${tag}: dragging a comment along the timeline moves when it is shown`, approx(t1.start - t0.start, 60 / pxs, 0.15) && approx(t1.end - t0.end, 60 / pxs, 0.15), `${t0.start.toFixed(2)}→${t1.start.toFixed(2)}`)
-  const redge = await editor.locator('.blk.over .edge.r').first().boundingBox()
+  const redge = await boxOf(editor.locator('.blk.over .edge.r').first())
   await editor.mouse.move(redge.x + redge.width / 2, redge.y + redge.height / 2)
   await editor.mouse.down()
   await editor.mouse.move(redge.x + redge.width / 2 + 40, redge.y + redge.height / 2, { steps: 6 })
@@ -390,7 +392,8 @@ async function editorSuite(c) {
   }, [D])
   await editor.evaluate(() => window.__editor.store.select(null))
   await seekTo(editor, D * 0.8)
-  await sleep(500)
+  // (a busy computer draws it a little later)
+  await editor.waitForFunction(() => /scale\(/.test(document.querySelector('#layers').style.transform) && [...document.querySelectorAll('.blur-box')].some((b) => b.offsetParent), null, { timeout: 8000 }).catch(() => undefined)
   const zoomed = await editor.$eval('#layers', (e) => e.style.transform)
   check(`${tag}: while a zoom is on, the picture is magnified`, /scale\(/.test(zoomed), zoomed)
   check(`${tag}: blur areas are shown on the video`, (await editor.locator('.blur-box:visible').count()) >= 1)
@@ -494,7 +497,7 @@ async function editorSuite(c) {
   const pts = await editor.locator('#lvl-sound-graph circle.lvl-pt').count()
   check(`${tag}: and as points in the graph`, pts === 4, `${pts} points`)
   await editor.locator('#lvl-sound-graph').scrollIntoViewIfNeeded()
-  const box = await editor.locator('#lvl-sound-graph').boundingBox()
+  const box = await boxOf(editor.locator('#lvl-sound-graph'))
   // click half way between the two low points, wherever that is on the graph (its length depends on the sound), clear of every point
   const soundLen = await editor.evaluate((id) => window.__editor.store.project.sounds.find((m) => m.id === id).length, mus.id)
   const dipMid = (low[0].t + low[1].t) / 2
@@ -502,7 +505,7 @@ async function editorSuite(c) {
   env = await musEnv()
   check(`${tag}: clicking the graph adds a point`, env.length === 5 && env.some((p) => Math.abs(p.v - 0.5) < 0.2 && p.t > low[0].t && p.t < low[1].t), JSON.stringify(env))
   const lastPt = editor.locator('#lvl-sound-graph circle.lvl-pt >> nth=2')
-  const lp = await lastPt.boundingBox()
+  const lp = await boxOf(lastPt)
   await editor.mouse.move(lp.x + lp.width / 2, lp.y + lp.height / 2)
   await editor.mouse.down()
   await editor.mouse.move(lp.x + lp.width / 2, box.y + 8, { steps: 5 })
@@ -515,9 +518,7 @@ async function editorSuite(c) {
   // the way a person really does it: nothing in the side panel has focus, and the mouse moves in many small steps
   await editor.evaluate(() => { document.activeElement?.blur?.(); window.__lvlGraph = document.querySelector('#lvl-sound-graph') })
   const before2 = (await musEnv())[2]
-  // (it is drawn again after every change: for a moment there is nothing to measure)
-  let hit = null
-  for (let n = 0; !hit && n < 40; n++) hit = (await editor.locator('#lvl-sound-graph circle.lvl-hit >> nth=2').boundingBox({ timeout: 2000 }).catch(() => null)) ?? (await sleep(50), null)
+  const hit = await boxOf(editor.locator('#lvl-sound-graph circle.lvl-hit >> nth=2'))
   const hx = hit.x + hit.width / 2
   const hy = hit.y + hit.height / 2
   await editor.mouse.move(hx, hy)

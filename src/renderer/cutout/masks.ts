@@ -15,7 +15,7 @@ export function maskWork(api: EditorApi, progress: (part: number) => void): void
   api.onMakeMasks((job) => {
     const mine = ++current
     hurry = false
-    void make(job, () => mine === current, () => hurry, api, progress).then((ok) => (mine === current ? api.masksEnd(ok) : undefined)).finally(() => progress(1))
+    void make(job, () => mine === current, () => hurry, api, progress).then((ok) => (mine === current ? api.masksEnd(job.id, ok) : undefined)).finally(() => progress(1))
   })
 }
 
@@ -25,11 +25,11 @@ async function make(job: MaskJob, wanted: () => boolean, hurry: () => boolean, a
   const last = new Float32Array(N)
   let done = 0
   try {
-    let coming = api.masksNext(bunch)
+    let coming = api.masksNext(job.id, bunch)
     while (wanted()) {
       const rgb = await coming
       if (!rgb.length) return done > 0
-      coming = api.masksNext(bunch)
+      coming = api.masksNext(job.id, bunch)
       const t = performance.now()
       const count = rgb.length / one
       const each = Math.ceil(count / helpers.length)
@@ -44,7 +44,7 @@ async function make(job: MaskJob, wanted: () => boolean, hurry: () => boolean, a
         now.set(steady(last, now, done++ === 0))
       }
       const masks = await Promise.all(parts.map(({ h, n }, i) => h.ask<Uint8Array>({ what: 'mask', rgb: sure[i].rgb, all: sure[i].all, w: job.w, h: job.h, count: n }, [sure[i].rgb.buffer, sure[i].all.buffer])))
-      for (const m of masks) await api.masksPut(m)
+      for (const m of masks) await api.masksPut(job.id, m)
       progress(Math.min(0.99, done / job.frames))
       // nobody waits for it: the computer is for the person first
       if (!hurry()) await new Promise((r) => setTimeout(r, performance.now() - t))

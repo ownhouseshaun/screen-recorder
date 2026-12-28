@@ -187,9 +187,11 @@ async function wordsSuiteInner({ app, main, userData, outDir, isWin, check, log,
   if (!real) return
   // what does the engine hear in the saved video?
   const exe = process.env.E2E_WHISPER || startable(await app.evaluate(({ app: x }) => (x.isPackaged ? `${process.resourcesPath}\\whisper\\whisper-cli.exe` : `${x.getAppPath()}\\resources\\whisper\\win\\whisper-cli.exe`)))
-  const wav = path.join(outDir, 'words.wav')
+  // (the speech program doesn't understand special signs in a path, so it gets none: see run() in transcribe.ts)
+  const models = path.join(userData, 'models')
+  const wav = path.join(models, 'words.wav')
   spawnSync(FFMPEG, ['-v', 'error', '-y', '-i', out, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav])
-  const r = spawnSync(exe, ['-m', path.join(userData, 'models', 'ggml-small-q5_1.bin'), '-f', wav, '-l', 'en', '-ng', '-nt', '-np', '--prompt', 'Um, so, uh, I was like, um, you know, uh, hmm, let me think... Uh, okay, um.'], { encoding: 'utf8', timeout: 240000, windowsHide: true })
+  const r = spawnSync(exe, ['-m', 'ggml-small-q5_1.bin', '-f', 'words.wav', '-l', 'en', '-ng', '-nt', '-np', '--prompt', 'Um, so, uh, I was like, um, you know, uh, hmm, let me think... Uh, okay, um.'], { cwd: models, encoding: 'utf8', timeout: 240000, windowsHide: true })
   const heard = r.stdout.toLowerCase().replace(/[^a-z' ]+/g, ' ').split(' ').filter(Boolean)
   const ums = heard.filter((w) => /^(u+h+m*|u+m+)$/.test(w)).length
   const want = ['easy', 'access', 'from', 'south', 'baltimore', 'airport', 'importantly', 'washington', 'year', 'been', 'hot', 'sunny', 'really', 'quite', 'amazing']

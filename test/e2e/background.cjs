@@ -108,11 +108,22 @@ async function main() {
     const png = still?.id && fs.readdirSync(camera.replace(/\.camera\.mp4$/, '.media')).find((f) => f === `freeze-${still.id}.png`)
     const px = png && shot(path.join(camera.replace(/\.camera\.mp4$/, '.media'), png), null)
     check('Background: a still picture of the camera has it too', px && ROOM.every((r) => orange(colour(px, r))) && apart(px, room, FACE) < 25, px ? `${ROOM.map((r) => colour(px, r)).join(' / ')}; face differs ${apart(px, room, FACE).toFixed(1)}` : JSON.stringify(still))
-    const look = await ed.evaluate(() => window.editor.lookPicture({ media: 'camera', still: false, time: 1, crop: null, width: 320, height: 180, hide: [] }).then((j) => (j ? [...j] : null)))
+    // (several at the same moment, as the helper does)
+    const looks = await ed.evaluate(() => Promise.all([1, 0.4, 1.6, 2.2].map((time) => window.editor.lookPicture({ media: 'camera', still: false, time, crop: null, width: 320, height: 180, hide: [] }).then((j) => (j ? [...j] : null)))))
+    const look = looks.every((j) => j) ? looks[0] : null
     const jpg = path.join(dir, 'look.jpg')
     if (look) fs.writeFileSync(jpg, Buffer.from(look))
     const lp = look && shot(jpg, null)
     check('Background: and so has a picture for the AI helper: the room is never sent', lp && ROOM.every((r) => orange(colour(lp, r))), lp ? ROOM.map((r) => colour(lp, r)).join(' / ') : 'no picture')
+
+    // the camera's piece saved as a file of its own
+    const piece = path.join(dir, 'piece.mp4')
+    await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, piece)
+    const alone = () => ed.evaluate(() => { const c = window.__editor.store.project.clips.find((x) => x.media === 'camera'); return window.editor.saveAsset({ media: 'camera', name: 'me', what: 'video', from: 0, to: c.out }) })
+    const said1 = await alone()
+    const p1 = fs.existsSync(piece) && shot(piece, 1)
+    check('Background: the piece with the camera, saved as a file of its own, has it too', p1 && ROOM.every((r) => orange(colour(p1, r))) && !orange(colour(p1, FACE)), `${JSON.stringify(said1)} ${p1 && ROOM.map((r) => colour(p1, r)).join(' / ')}`)
+    fs.rmSync(piece, { force: true })
 
     // ---- the finished video ----
     /** The camera fills the whole video, so that every corner of it can be looked at. */
@@ -149,7 +160,8 @@ async function main() {
     check('Background: when it can’t be made it says so, and nothing is saved: the room is never shown instead', /background behind you could not be made/i.test(no.said ?? '') && !no.file, no.said)
     const noStill = await ed.evaluate(() => window.editor.grabFrame({ media: 'camera', time: 1, crop: null }))
     const noLook = await ed.evaluate(() => window.editor.lookPicture({ media: 'camera', still: false, time: 1, crop: null, width: 320, height: 180, hide: [] }))
-    check('Background: and then there is no still picture and nothing for the AI helper either', !!noStill?.error && !noLook, JSON.stringify(noStill))
+    const noPiece = await alone()
+    check('Background: and then there is no still picture, no piece of its own, and nothing for the AI helper either', !!noStill?.error && !noLook && !!noPiece?.error && !fs.existsSync(piece), JSON.stringify([noStill, noPiece]))
     await app.evaluate(() => global.__spawn())
     await closeSaved()
 
@@ -183,7 +195,24 @@ async function main() {
     await until(() => !app.windows().some((w) => !w.isClosed() && w.url().includes('editor.html')), 30000)
     await panel.evaluate((id) => window.api.deleteProject(id), list[0]?.id)
     await sleep(800)
-    check('Background: with the project everything that was made for it goes', !fs.readdirSync(pend).some((f) => /mask|camera/.test(f)) && !(fs.existsSync(path.join(dir, 'data', 'cutout')) && fs.readdirSync(path.join(dir, 'data', 'cutout')).length), fs.readdirSync(pend).join(', '))
+    check('Background: a project can be deleted right after it was closed, and everything that was made for it goes', !fs.readdirSync(pend).some((f) => /mask|camera/.test(f)) && !(fs.existsSync(path.join(dir, 'data', 'cutout')) && fs.readdirSync(path.join(dir, 'data', 'cutout')).length), fs.readdirSync(pend).join(', '))
+
+    // ---- thrown away at once ----
+    // (Windows doesn't delete a file that a program has open, and right after recording several of them are busy with it)
+    await panel.evaluate(() => window.api.setSettings({ cameraBackground: { kind: 'blur', amount: 55, picture: 'studio' } }))
+    await panel.click('#record')
+    await until(async () => (await panel.evaluate(() => window.api.getStatus())).state === 'recording', 60000)
+    await sleep(6000)
+    await panel.evaluate(() => window.api.toggleRecording())
+    const ed2 = await page('editor.html', 90000)
+    await ed2.waitForFunction(() => window.__editor?.store?.project, null, { timeout: 60000 })
+    const busy = await until(() => fs.readdirSync(pend).some((f) => f.endsWith('.mask.mkv.part')), 20000, 30)
+    const t1 = Date.now()
+    await ed2.evaluate(() => window.editor.discard()).catch(() => undefined)
+    const gone = await until(() => fs.readdirSync(pend).length === 0, 15000, 50)
+    check('Background: a recording can be thrown away while its background is still being worked out', busy && gone && Date.now() - t1 < 4000, `${busy ? '' : 'it was not busy; '}${Date.now() - t1} ms; left: ${fs.readdirSync(pend).join(', ') || 'nothing'}`)
+    await sleep(1500)
+    check('Background: and then nothing of it comes back', fs.readdirSync(pend).length === 0 && !app.windows().some((w) => !w.isClosed() && w.url().includes('editor.html')), fs.readdirSync(pend).join(', '))
   } finally {
     await app.close().catch(() => undefined)
   }

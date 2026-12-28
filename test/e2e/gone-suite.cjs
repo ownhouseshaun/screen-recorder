@@ -185,7 +185,8 @@ async function goneSuite({ app, main, userData, isWin, check, log, sleep, setSet
   await app.evaluate(() => global.__write())
   const pieces = fs.readdirSync(pend).filter((f) => /\.recording\d*\.mp4$/.test(f) && !/^Recording 2020/.test(f))
   check('Gone: when it can’t be put together the app doesn’t hang, says so, and both pieces are still there', !!stuck && /Nothing is lost/.test(stuck.error) && pieces.length === 2, `${stuck?.error?.slice(0, 160)}; ${pieces.join(', ')}`)
-  for (const p of pieces) fs.rmSync(path.join(pend, p), { force: true })
+  // (Windows doesn't delete what somebody still has open: a virus scanner, or the app that looks at it once more)
+  for (const p of pieces) for (let n = 0; ; n++) try { fs.rmSync(path.join(pend, p), { force: true }); break } catch (e) { if (n > 40) throw e; await sleep(250) }
   await app.evaluate(() => global.__gone.off())
 }
 

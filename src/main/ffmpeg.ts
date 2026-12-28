@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
@@ -106,4 +106,19 @@ export async function avfoundationScreens(): Promise<Map<number, number>> {
   if (process.platform !== 'darwin') return new Map()
   const { stderr } = await runFfmpeg(['-hide_banner', '-f', 'avfoundation', '-list_devices', 'true', '-i', ''], 15000)
   return parseAvfoundationScreens(stderr)
+}
+
+/** Ends a program and waits until it is gone: only then does Windows let go of the files it had open. */
+export function letGo(p: ChildProcess): Promise<void> {
+  return new Promise((resolve) => {
+    if (p.exitCode !== null || p.signalCode !== null) return resolve()
+    const late = setTimeout(resolve, 5000)
+    // ("exit", not "close": that one also waits until somebody has read everything it said)
+    p.once('exit', () => {
+      clearTimeout(late)
+      resolve()
+    })
+    // (nothing of what it was making is kept, so it needn't finish neatly)
+    p.kill('SIGKILL')
+  })
 }

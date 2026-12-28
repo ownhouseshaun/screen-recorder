@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, renameSync, rmSync } from 'node:fs'
 import type { MaskJob } from '../shared/api.ts'
-import { ffmpegPath, runFfmpeg } from './ffmpeg.ts'
+import { ffmpegPath, letGo } from './ffmpeg.ts'
 import { probeMedia } from './verify.ts'
 
 /**
@@ -16,11 +16,6 @@ const WIDE = 640
 
 /** How many bytes are kept ready. */
 const ENOUGH = 40_000_000
-
-async function picturesIn(file: string): Promise<number> {
-  const { stderr } = await runFfmpeg(['-hide_banner', '-i', file, '-map', '0:v:0', '-c', 'copy', '-f', 'null', '-'], 120_000)
-  return Number([...stderr.matchAll(/frame=\s*(\d+)/g)].pop()?.[1] ?? 0)
-}
 
 /** Hands out the pictures of a camera recording one bunch after the other, and writes down the masks that come back. */
 export class MaskMaker {
@@ -37,12 +32,16 @@ export class MaskMaker {
   private ended = false
   private wake: () => void = () => undefined
   private camera = ''
+  /** Every program that has a file of the recording open, and which job it is now: a job that was stopped does nothing more. */
+  private readonly running = new Set<ChildProcess>()
+  private turn = 0
   private taken = 0
 
   async begin(camera: string, out: string): Promise<MaskJob | null> {
-    this.stop()
-    const meta = await probeMedia(camera)
-    if (!meta || !meta.width || !meta.height) return null
+    const before = this.stop()
+    const turn = this.turn
+    const [meta] = await Promise.all([probeMedia(camera), before])
+    if (turn !== this.turn || !meta || !meta.width || !meta.height) return null
     const w = WIDE
     const h = Math.max(2, Math.round((WIDE * meta.height) / meta.width / 2) * 2)
     this.size = w * h
@@ -69,20 +68,22 @@ export class MaskMaker {
       this.wake()
     })
     this.to.stdin!.on('error', () => undefined)
-    this.from.on('error', () => undefined)
+    this.follow(this.from)
+    this.follow(this.to)
     this.done = new Promise((resolve) => {
       this.to!.once('close', resolve)
       this.to!.once('error', () => resolve(null))
     })
-    return { w, h, frames: Math.max(1, Math.round(meta.duration * (meta.fps || 30))) }
+    return { id: turn, w, h, frames: Math.max(1, Math.round(meta.duration * (meta.fps || 30))) }
   }
 
   /** The next pictures (at most this many); empty when there are no more. */
-  async next(count: number): Promise<Uint8Array> {
+  async next(id: number, count: number): Promise<Uint8Array> {
     const one = this.size * 3
-    if (!one) return new Uint8Array()
+    if (!one || id !== this.turn) return new Uint8Array()
     const want = one * Math.min(60, Math.max(1, Math.round(count)))
     while (this.waiting < want && !this.ended) await new Promise<void>((resolve) => (this.wake = resolve))
+    if (id !== this.turn) return new Uint8Array()
     const got: Buffer[] = []
     let n = 0
     while (n < want && this.store.length) {
@@ -100,20 +101,23 @@ export class MaskMaker {
   }
 
   /** The masks of the pictures that were handed out, in the same order. */
-  async put(masks: Uint8Array): Promise<void> {
+  async put(id: number, masks: Uint8Array): Promise<void> {
     const to = this.to?.stdin
-    if (!to || to.destroyed || masks.length % this.size) return
+    if (id !== this.turn || !to || to.destroyed || masks.length % this.size) return
     this.taken += masks.length / this.size
     if (!to.write(Buffer.from(masks.buffer, masks.byteOffset, masks.byteLength))) await Promise.race([once(to, 'drain'), once(to, 'close')]).catch(() => undefined)
   }
 
   /** There were no more. True when there is a mask for every picture. */
-  async end(): Promise<boolean> {
-    if (!this.to || !this.done) return false
+  async end(id: number): Promise<boolean> {
+    if (id !== this.turn || !this.to || !this.done) return false
+    const turn = this.turn
     this.to.stdin!.end()
     const code = await this.done
+    if (turn !== this.turn) return false
     // one mask for every picture, or the person would be in the wrong place, or gone, in a part of the video
-    const [want, got] = code === 0 && existsSync(this.part) ? await Promise.all([picturesIn(this.camera), picturesIn(this.part)]) : [0, 0]
+    const [want, got] = code === 0 && existsSync(this.part) ? await Promise.all([this.picturesIn(this.camera), this.picturesIn(this.part)]) : [0, 0]
+    if (turn !== this.turn) return false
     const ok = want > 0 && want === got && this.given === this.taken
     if (ok) {
       rmSync(this.out, { force: true })
@@ -123,15 +127,34 @@ export class MaskMaker {
     return ok
   }
 
-  stop(): void {
-    if (!this.from && !this.to) return
+  /** Stops it, whatever it is doing. The answer comes when no program has a file of the recording open any more. */
+  async stop(): Promise<void> {
+    this.turn++
     this.ended = true
     this.wake()
     this.store = []
-    this.from?.kill()
-    this.to?.kill()
+    this.waiting = 0
     const part = this.part
-    void this.done?.then(() => rmSync(part, { force: true }))
     this.from = this.to = this.done = null
+    this.part = ''
+    await Promise.all([...this.running].map(letGo))
+    if (part) rmSync(part, { force: true })
+  }
+
+  private follow(p: ChildProcess): void {
+    this.running.add(p)
+    p.on('error', () => this.running.delete(p))
+    p.once('exit', () => this.running.delete(p))
+  }
+
+  private picturesIn(file: string): Promise<number> {
+    return new Promise((resolve) => {
+      const p = spawn(ffmpegPath(), ['-hide_banner', '-i', file, '-map', '0:v:0', '-c', 'copy', '-f', 'null', '-'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
+      this.follow(p)
+      let said = ''
+      p.stderr!.on('data', (b: Buffer) => (said = (said + b.toString()).slice(-4000)))
+      p.once('error', () => resolve(0))
+      p.once('close', () => resolve(Number([...said.matchAll(/frame=\s*(\d+)/g)].pop()?.[1] ?? 0)))
+    })
   }
 }

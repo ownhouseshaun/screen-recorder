@@ -125,11 +125,23 @@ export function retryBusy<T>(run: () => T, tries = 12, pauseMs = 250): T {
   }
 }
 
-export function removePending(file: string): void {
-  for (const p of [file, proxyPathFor(file), joinListFor(file), cameraRawFor(file), cameraFileFor(file), cameraMaskFor(file), `${cameraMaskFor(file)}.part`, cameraInfoFor(file), clicksFileFor(file), keysFileFor(file), trackFileFor(file, 'pc'), trackFileFor(file, 'mic'), projectFileFor(file), keptFileFor(file), thumbFileFor(file), ...segmentsOf(file)]) {
-    retryBusy(() => rmSync(p, { force: true }))
+/** The same as `removePending`, for when somebody asked for it: while a file is still in use the app goes on, and tries again a little later. */
+export async function removeWhenFree(file: string, tries = 40): Promise<void> {
+  for (let n = 1; ; n++) {
+    try {
+      return removePending(file, 1)
+    } catch (err) {
+      if (n >= tries || !BUSY.has((err as NodeJS.ErrnoException).code ?? '')) throw err
+      await new Promise((r) => setTimeout(r, 250))
+    }
   }
-  retryBusy(() => rmSync(mediaDirFor(file), { recursive: true, force: true }))
+}
+
+export function removePending(file: string, tries?: number): void {
+  for (const p of [file, proxyPathFor(file), joinListFor(file), cameraRawFor(file), cameraFileFor(file), cameraMaskFor(file), `${cameraMaskFor(file)}.part`, cameraInfoFor(file), clicksFileFor(file), keysFileFor(file), trackFileFor(file, 'pc'), trackFileFor(file, 'mic'), projectFileFor(file), keptFileFor(file), thumbFileFor(file), ...segmentsOf(file)]) {
+    retryBusy(() => rmSync(p, { force: true }), tries)
+  }
+  retryBusy(() => rmSync(mediaDirFor(file), { recursive: true, force: true }), tries)
 }
 
 const DAMAGED = '.damaged'

@@ -28,7 +28,7 @@ import { Updater } from './updater.ts'
 import { avfoundationScreens, chooseEncoder, detectFeatures, needsBasicTuning, runFfmpeg, runFfmpegBinary } from './ffmpeg.ts'
 import { macDisplayOrder } from './mac-helper.ts'
 import { handleMediaProtocol, registerMediaScheme, setAddedMediaResolver } from './media-protocol.ts'
-import { cameraFileFor, cameraInfoFor, cameraRawFor, clicksFileFor, damagedOf, joinListFor, keysFileFor, listKept, listPending, pendingDir, projectSize, readKept, recoverInterrupted, removePending, resolvePending, segmentsOf, setAside, thumbFileFor } from './pending.ts'
+import { cameraFileFor, cameraInfoFor, cameraRawFor, clicksFileFor, damagedOf, joinListFor, keysFileFor, listKept, listPending, pendingDir, projectSize, readKept, recoverInterrupted, removeWhenFree, resolvePending, segmentsOf, setAside, thumbFileFor } from './pending.ts'
 import { alignCamera, convertCamera, writeCameraInfo } from './camera.ts'
 import { Recorder, type Alongside, type RecordedInfo } from './recorder.ts'
 import { GETTING_LOW, inWords, roomLeft, TOO_LITTLE } from './room.ts'
@@ -271,7 +271,7 @@ async function deleteProject(id: string): Promise<boolean> {
     detail: 'The recording and everything you changed in it are removed from this computer. Videos you already saved stay where they are.'
   })
   if (res.response !== 0) return false
-  removePending(file)
+  await removeWhenFree(file)
   mainWindow?.webContents.send('projects:changed')
   return true
 }

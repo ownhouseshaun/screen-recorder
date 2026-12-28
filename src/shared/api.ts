@@ -190,6 +190,8 @@ export type EditorLoad = { source: EditorSource } | { error: string }
 
 /** How the pictures of the camera come, in which the person has to be found (see main/cutout.ts). */
 export interface MaskJob {
+  /** Which job this is: what is said about one that was stopped counts for nothing. */
+  id: number
   w: number
   h: number
   frames: number
@@ -201,10 +203,10 @@ export interface EditorApi extends OwnPicturesApi {
   onMakeMasks(cb: (job: MaskJob) => void): void
   /** Somebody waits for them. */
   onHurry(cb: () => void): void
-  masksNext(count: number): Promise<Uint8Array>
-  masksPut(masks: Uint8Array): Promise<void>
+  masksNext(id: number, count: number): Promise<Uint8Array>
+  masksPut(id: number, masks: Uint8Array): Promise<void>
   /** `ok`: every picture was looked at. */
-  masksEnd(ok: boolean): Promise<void>
+  masksEnd(id: number, ok: boolean): Promise<void>
   /** What is being done while a video is made ('': the usual). */
   onStage(cb: (text: string) => void): void
   load(): Promise<EditorLoad>

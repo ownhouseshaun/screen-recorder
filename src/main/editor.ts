@@ -4,11 +4,11 @@ import { copyFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, sep } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import { buildCopyArgs, buildProxyArgs, TRACK_NAMES } from './args.ts'
-import { chooseEncoder, ffmpegPath, needsBasicTuning, runFfmpeg, runFfmpegBinary } from './ffmpeg.ts'
+import { chooseEncoder, ffmpegPath, needsBasicTuning, runFfmpeg, runFfmpegBinary, letGo } from './ffmpeg.ts'
 import { mediaUrl, addedMediaUrl } from './media-protocol.ts'
 import { showInFolder } from './store-files.ts'
 import { FROM_ELSEWHERE, isMediaFile, ProgressParser, parseMediaInfo } from './parse.ts'
-import { cameraFileFor, cameraInfoFor, cameraMaskFor, clicksFileFor, isKept, keysFileFor, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, resolvePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
+import { cameraFileFor, cameraInfoFor, cameraMaskFor, clicksFileFor, isKept, keysFileFor, mediaDirFor, projectFileFor, proxyPathFor, readKept, removePending, removeWhenFree, resolvePending, sanitizeFileName, thumbFileFor, trackFileFor, uniquePath, writeKept } from './pending.ts'
 import { buildProjectArgs, shortCommand, cropPixels, type ExportMedia, type ExportPicture } from './project-export.ts'
 import { findChanges, findEdge, takePicture } from './look.ts'
 import { silenced } from '../shared/words.ts'
@@ -88,7 +88,7 @@ export class EditorController {
   /** What is behind the person now, as the window says. */
   private background: CameraBackground = AS_IT_IS
   private readonly masks = new MaskMaker()
-  private masking: { of: string; done: Promise<boolean>; settle: (ok: boolean) => void } | null = null
+  private masking: { of: string; id: number; done: Promise<boolean>; settle: (ok: boolean) => void } | null = null
 
   /** Runs FFmpeg and returns what it printed, in a way that can be stopped (see `stopPreviewJobs`). */
   private preview(args: string[], timeoutMs: number): Promise<{ ok: boolean; stdout: Buffer }> {
@@ -115,18 +115,14 @@ export class EditorController {
 
   /** Stops the jobs that draw the timeline and waits until they have let go of the files. */
   private async stopPreviewJobs(): Promise<void> {
-    const jobs = [...this.previewJobs]
-    await Promise.all(
-      jobs.map(
-        (p) =>
-          new Promise<void>((resolve) => {
-            if (p.exitCode !== null) return resolve()
-            p.once('close', () => resolve())
-            p.kill()
-            setTimeout(resolve, 5000)
-          })
-      )
-    )
+    await Promise.all([...this.previewJobs].map(letGo))
+  }
+
+  /** Before a recording is deleted: stops everything that reads it, and waits for that. (Windows doesn't delete a file that a program still has open.) */
+  private async letGoOfFiles(): Promise<void> {
+    this.masking?.settle(false)
+    this.masking = null
+    await Promise.all([this.stopPreviewJobs(), this.masks.stop()])
   }
 
   /** Where the media:// protocol finds an added file. */
@@ -189,15 +185,18 @@ export class EditorController {
       if (OWN_PICTURE.test(this.background.picture)) keepPictureWith(this.background.picture, mediaDirFor(this.file))
       void this.ensureMasks(false)
     })
-    ipcMain.handle('editor:masks-next', (e, n: number) => (this.owns(e.sender) ? this.masks.next(n) : new Uint8Array()))
-    ipcMain.handle('editor:masks-put', (e, m: unknown) => (this.owns(e.sender) && m instanceof Uint8Array ? this.masks.put(m) : undefined))
-    ipcMain.handle('editor:masks-end', async (e, ok: boolean) => {
-      if (!this.owns(e.sender)) return
+    ipcMain.handle('editor:masks-next', (e, id: number, n: number) => (this.owns(e.sender) ? this.masks.next(id, n) : new Uint8Array()))
+    ipcMain.handle('editor:masks-put', (e, id: number, m: unknown) => (this.owns(e.sender) && m instanceof Uint8Array ? this.masks.put(id, m) : undefined))
+    ipcMain.handle('editor:masks-end', async (e, id: number, ok: boolean) => {
+      // (a job that was stopped has nothing to say about the one that came after it)
       const job = this.masking
-      const good = ok && (await this.masks.end())
-      if (!good) this.masks.stop()
-      if (this.masking === job) this.masking = null
-      job?.settle(good)
+      if (!this.owns(e.sender) || !job || job.id !== id) return
+      const good = ok && (await this.masks.end(id))
+      if (this.masking === job) {
+        if (!good) void this.masks.stop()
+        this.masking = null
+      }
+      job.settle(good)
     })
     ipcMain.handle('editor:waveform', (e, id: string, buckets: number) => (this.owns(e.sender) ? this.waveform(id, buckets) : []))
     ipcMain.handle('editor:strip', (e, id: string, count: number) => (this.owns(e.sender) ? this.strip(id, count) : ''))
@@ -221,7 +220,7 @@ export class EditorController {
       this.exportProc?.kill()
       // (waiting for the masks: they stop too, and are made another time)
       if (this.masking) {
-        this.masks.stop()
+        void this.masks.stop()
         this.masking.settle(false)
         this.masking = null
       }
@@ -354,6 +353,7 @@ export class EditorController {
     })
     this.win.on('closed', () => {
       this.win = null
+      for (const p of this.previewJobs) p.kill()
       this.dropCutout()
       // Closing the window after saving counts as finishing: the recording has been turned into a video, so it goes
       // (unless the person keeps recordings as projects, which can be opened and changed again later).
@@ -361,7 +361,6 @@ export class EditorController {
         const f = this.file
         this.file = null
         this.savedOnce = false
-        for (const p of this.previewJobs) p.kill()
         const kept = this.deps.settings().keepProjects && this.keep(f)
         if (!kept) {
           try {
@@ -383,7 +382,7 @@ export class EditorController {
 
   /** Lets go of everything that was made for the camera of a recording. */
   private dropCutout(): void {
-    this.masks.stop()
+    void this.masks.stop()
     this.masking?.settle(false)
     this.masking = null
     this.background = AS_IT_IS
@@ -641,7 +640,8 @@ export class EditorController {
     if (!file || this.exportProc) return false
     await this.stopPreviewJobs()
     const keepIt = this.deps.settings().keepProjects && this.keep(file)
-    if (!keepIt) removePending(file)
+    await this.letGoOfFiles()
+    if (!keepIt) await removeWhenFree(file)
     this.savedOnce = false
     this.close()
     this.deps.onFinished()
@@ -1050,7 +1050,7 @@ export class EditorController {
   /** Saves a stretch of one file as a file of its own: just its picture, or just its sound. */
   private async saveAsset(spec: AssetSave): Promise<{ path?: string; error?: string }> {
     const win = this.win
-    const src = this.pathOf(spec.media)
+    let src = this.pathOf(spec.media)
     if (!win || !src || !existsSync(src)) return { error: 'That file is no longer available.' }
     if (!(spec.to > spec.from) || spec.from < 0 || (spec.what !== 'video' && spec.what !== 'audio')) return { error: 'Nothing to save there.' }
     const meta = await probeMedia(src)
@@ -1069,6 +1069,9 @@ export class EditorController {
     if (res.canceled || !res.filePath) return {}
     const ext = extOf(res.filePath)
     const target = spec.what === 'video' ? (ext === 'mp4' ? res.filePath : `${res.filePath}.mp4`) : ['mp3', 'wav', 'm4a'].includes(ext) ? res.filePath : `${res.filePath}.mp3`
+    // (the picture of the camera, with the background that was chosen for it, or not at all)
+    if (spec.what === 'video') src = await this.seenPathOf(spec.media)
+    if (!src) return { error: NO_BACKGROUND }
     mkdirSync(dirname(target), { recursive: true })
     const cut = whole ? [] : ['-ss', String(spec.from), '-t', String(Math.max(0.1, spec.to - spec.from))]
     const args =
@@ -1105,11 +1108,13 @@ export class EditorController {
       this.masking?.settle(false)
       let settle: (ok: boolean) => void = () => undefined
       const done = new Promise<boolean>((resolve) => (settle = resolve))
-      const job = (this.masking = { of: file, done, settle })
+      const job = (this.masking = { of: file, id: 0, done, settle })
       void this.masks.begin(cameraFileFor(file), cameraMaskFor(file)).then((about) => {
         if (this.masking !== job) return
-        if (about) this.win?.webContents.send('editor:make-masks', about)
-        else {
+        if (about) {
+          job.id = about.id
+          this.win?.webContents.send('editor:make-masks', about)
+        } else {
           this.masking = null
           settle(false)
         }
@@ -1121,6 +1126,19 @@ export class EditorController {
 
   /** The camera with that background, as a file. Null when it can't be made: then nothing may be shown or saved instead. */
   private async cameraWith(look: CameraBackground, step?: (args: string[], seconds: number) => Promise<void>): Promise<string | null> {
+    // (it is made once, however many ask for it at the same time)
+    for (let going = this.putting; going; going = this.putting) await going.catch(() => null)
+    const mine = (this.putting = this.putBehind(look, step))
+    try {
+      return await mine
+    } finally {
+      if (this.putting === mine) this.putting = null
+    }
+  }
+
+  private putting: Promise<string | null> | null = null
+
+  private async putBehind(look: CameraBackground, step?: (args: string[], seconds: number) => Promise<void>): Promise<string | null> {
     const file = this.file
     if (!file) return null
     const camera = cameraFileFor(file)
@@ -1140,7 +1158,8 @@ export class EditorController {
     const args = composeArgs({ camera, mask: cameraMaskFor(file), look, picture, width: meta.width, height: meta.height, fps: meta.fps || 30, duration: meta.duration, out: part })
     try {
       if (step) await step(args, meta.duration)
-      else if (!(await runFfmpeg(args, 60 * 60 * 1000)).ok) return null
+      // (in a way that can be stopped, for when the recording is thrown away in the meantime)
+      else if (!(await this.preview(args, 60 * 60 * 1000)).ok || this.file !== file) return null
       renameSync(part, out)
       return out
     } finally {
@@ -1262,8 +1281,8 @@ export class EditorController {
       detail: this.savedOnce ? 'The video you saved stays where it is; the recording is deleted.' : 'It will be permanently deleted.'
     })
     if (res.response !== 0) return false
-    await this.stopPreviewJobs()
-    removePending(file)
+    await this.letGoOfFiles()
+    await removeWhenFree(file)
     this.savedOnce = false
     this.close()
     this.deps.onDiscarded()

@@ -223,6 +223,7 @@ export class Actions {
     const snd = s.project.sounds.find((x) => x.id === id)
     if (snd) spec = { media: snd.media, from: snd.offset, to: snd.offset + Math.min(snd.length * snd.speed, Math.max(0.1, snd.duration - snd.offset)), what: 'audio', name: snd.name }
     if (!spec) return this.onNote('Choose something with sound or video first.')
+    if (what === 'video' && spec.media === 'camera' && (s.project.cameraBackground?.kind ?? 'none') !== 'none') this.onNote('Your background is put behind you first. That can take a moment.')
     const r = await api.saveAsset(spec)
     if (r.error) this.onNote(r.error)
     else if (r.path) this.onNote(`Saved: ${r.path}`)
