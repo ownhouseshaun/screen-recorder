@@ -26,7 +26,7 @@ public static class N {
       Thread.Sleep(wait);
       SetCursorPos(x, y); Thread.Sleep(20); w.Start();
       mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(30); mouse_event(4, 0, 0, 0, UIntPtr.Zero);
-      bool ok = got.WaitOne(3500);
+      bool ok = got.WaitOne(6000);
       if (!ok && !hears.WaitOne(0)) came = -2; // (it wasn't listening yet, and did not hear the click at all)
       p.StandardInput.Close(); if (!p.WaitForExit(3000)) p.Kill();
     }

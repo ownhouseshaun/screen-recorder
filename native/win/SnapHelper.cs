@@ -327,7 +327,9 @@ static class Mouse {
 
 /** Finds out what is under the mouse when it is clicked. On a thread of its own: a program can take long to answer, and clicks must not wait. */
 class Names {
-  struct Click { public long Time; public double X, Y; }
+  struct Click { public long Time; public double X, Y; public IntPtr Window; }
+  [StructLayout(LayoutKind.Sequential)] struct Spot { public int X, Y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Spot p);
   readonly Queue<Click> asked = new Queue<Click>();
   readonly AutoResetEvent more = new AutoResetEvent(false);
 
@@ -339,20 +341,22 @@ class Names {
   }
 
   public void Ask(long time, int x, int y) {
-    lock (asked) asked.Enqueue(new Click { Time = time, X = x, Y = y });
+    lock (asked) asked.Enqueue(new Click { Time = time, X = x, Y = y, Window = WindowFromPoint(new Spot { X = x, Y = y }) });
     more.Set();
   }
 
   void Work() {
     // the first question takes the longest, as everything it needs is loaded then: get that over with before there is a click (the answer goes nowhere)
     try { System.Drawing.Point p = System.Windows.Forms.Cursor.Position; Of(AutomationElement.FromPoint(new System.Windows.Point(p.X, p.Y))); } catch { }
+    long ready = Now();
     while (true) {
       more.WaitOne();
       while (true) {
         Click c;
         lock (asked) { if (asked.Count == 0) break; c = asked.Dequeue(); }
-        // (after a second and a half, what is there is no longer what was clicked; until then a program that is too busy to answer is asked again)
-        while ((DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds - c.Time <= 1500) {
+        // (after a second and a half, what is there is no longer what was clicked; until then a program that is too busy to answer is asked again. The very first
+        // time on a slow computer it can take longer than that before anything can be asked: a click from before then still counts while its window is there)
+        while (Now() - c.Time <= 1500 || (c.Time < ready && Now() - ready <= 1500 && Now() - c.Time <= 8000 && WindowFromPoint(new Spot { X = (int)c.X, Y = (int)c.Y }) == c.Window)) {
           try {
             string what = Of(AutomationElement.FromPoint(new System.Windows.Point(c.X, c.Y)));
             if (what != null) Mouse.Tell("what " + c.Time + " " + what);
@@ -362,6 +366,8 @@ class Names {
       }
     }
   }
+
+  static long Now() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }
 
   // things that are clicked for what they are; the words and the picture on a button are parts of it
   static readonly HashSet<string> Whole = new HashSet<string> { "button", "splitbutton", "hyperlink", "menuitem", "tabitem", "checkbox", "radiobutton", "combobox", "listitem", "treeitem", "dataitem", "edit" };

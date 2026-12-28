@@ -1,5 +1,5 @@
 name: Names check
-# How long Windows takes with its first answer about what was clicked, on computers where the helper never ran before. Only on request ([names]).
+# The name of a click that comes while the helper is still loading: the helper before and after the change, both made slow on purpose. Only on request ([names]).
 on:
   push:
     branches: [editor-v3]
@@ -11,11 +11,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        n: [1, 2, 3]
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 100
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -24,8 +26,11 @@ jobs:
       - shell: bash
         run: |
           mkdir -p helpers
-          node test/e2e/names-diagnose.cjs
-          node -e "require('./scripts/build-helper.cjs')(require('path').resolve('helpers/diag.exe'))"
-          git checkout -q -- native/win/SnapHelper.cs
+          build() { node -e "require('./scripts/build-helper.cjs')(require('path').resolve('helpers/$1.exe'))"; }
+          build new
+          node test/e2e/names-diagnose.cjs; build new-slow
+          git checkout -q 16b72120f66ca9a9435d453037d63c8eda2712ae -- native/win/SnapHelper.cs
+          node test/e2e/names-diagnose.cjs; build old-slow
+          git checkout -q HEAD -- native/win/SnapHelper.cs
       - shell: bash
-        run: node test/e2e/names-helper.cjs 4 "$(pwd -W)/helpers/diag.exe"
+        run: node test/e2e/names-helper.cjs 3 "$(pwd -W)/helpers/old-slow.exe;$(pwd -W)/helpers/new-slow.exe;$(pwd -W)/helpers/new.exe"
