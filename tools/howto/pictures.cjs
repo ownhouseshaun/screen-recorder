@@ -30,12 +30,13 @@ async function film(dir) {
 }
 
 /** Opens the app on the example video. */
-async function open(work) {
+async function open(work, { recording = true, settings = {} } = {}) {
   const userData = path.join(work, 'data')
   fs.mkdirSync(path.join(userData, 'pending'), { recursive: true })
   fs.mkdirSync(path.join(work, 'Videos', 'Screen Snap'), { recursive: true })
-  fs.writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ outputDir: path.join(work, 'Videos', 'Screen Snap'), micEnabled: true, systemAudio: true, autoUpdate: false, keepProjects: true, aiEnabled: false }))
-  fs.copyFileSync(await film(work), path.join(userData, 'pending', 'House tour.mp4'))
+  fs.writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ outputDir: path.join(work, 'Videos', 'Screen Snap'), micEnabled: true, systemAudio: true, autoUpdate: false, keepProjects: true, aiEnabled: false, ...settings }))
+  const example = await film(work)
+  if (recording) fs.copyFileSync(example, path.join(userData, 'pending', 'House tour.mp4'))
   const model = http.createServer((_q, res) => { res.writeHead(200, { 'Content-Length': fs.statSync(process.env.E2E_MODEL).size }); fs.createReadStream(process.env.E2E_MODEL).pipe(res) })
   await new Promise((r) => model.listen(0, '127.0.0.1', r))
   model.unref()
@@ -47,4 +48,4 @@ async function open(work) {
 }
 
 module.exports = { open, ff, sleep, OUT, SIZE, ROOT }
-if (require.main === module) require('./scenes.cjs').then?.((x) => x)
+if (require.main === module) require(process.argv[3] === 'panel' ? './scenes-panel.cjs' : './scenes.cjs')
