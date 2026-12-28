@@ -37,7 +37,7 @@ jobs:
           mkdir -p made/x made/out && cd made
           curl -fsSL --retry 6 --retry-all-errors -o engine.zip "$ENGINE" && echo "$ENGINE_SHA  engine.zip" | sha256sum -c
           curl -fsSL --retry 6 --retry-all-errors -o out/rvm_mobilenetv3_fp32.onnx "$NETWORK" && echo "$NETWORK_SHA  out/rvm_mobilenetv3_fp32.onnx" | sha256sum -c
-          unzip -q engine.zip 'build/native/include/*' 'runtimes/win-x64/native/onnxruntime.dll' 'runtimes/linux-x64/native/libonnxruntime.so' LICENSE ThirdPartyNotices.txt -d x
+          python -c "import zipfile; z = zipfile.ZipFile('engine.zip'); z.extractall('x', [n for n in z.namelist() if n.startswith('build/native/include/') or n in ('runtimes/win-x64/native/onnxruntime.dll', 'runtimes/linux-x64/native/libonnxruntime.so', 'LICENSE', 'ThirdPartyNotices.txt')])"
           cat x/LICENSE x/ThirdPartyNotices.txt > out/ONNXRUNTIME.txt
           cp ../resources/licences/GPL-3.txt out/LICENSE.txt
           cp ../tools/person/README.txt out/README.txt
