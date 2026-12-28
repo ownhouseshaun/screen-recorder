@@ -31,7 +31,7 @@ async function howtoSuite({ app, main, editor, check, log, sleep, shot, waitForW
       if (await g.evaluate(() => { const v = document.getElementById('page'); return v.scrollWidth > v.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth })) wide.push(`${p}${small ? ' (small)' : ''}`)
     }
   }
-  check(`Guide window: all ${pages.length} pages fit, also in a small window`, pages.length === 20 && !wide.length, wide.join(', '))
+  check(`Guide window: all ${pages.length} pages fit, also in a small window`, pages.length === 21 && !wide.length, wide.join(', '))
 
   // watching: it goes on by itself, can be stopped, and comes to its end
   const step = () => g.textContent('.say .n')
@@ -136,6 +136,13 @@ async function howtoSuite({ app, main, editor, check, log, sleep, shot, waitForW
   check('Guide window: and says so when there is nothing', /Nothing found/.test(await g.textContent('#title')))
   await g.press('#search', 'Escape')
   check('Guide window: Esc goes back to the page', (await g.textContent('#title')) === 'Upright version')
+
+  // privacy and licences
+  await g.click('#go-about')
+  const texts = await g.$$eval('details.text', (d) => d.map((x) => { x.open = true; return [x.id, x.textContent.length, x.scrollWidth <= x.clientWidth + 1] }))
+  const all = await g.textContent('#page')
+  check('Guide window: the privacy policy, what comes with the app and FFmpeg’s licence can be read there', texts.length === 3 && texts.every(([, n, fits]) => n > 3000 && fits) && /huggingface\.co/.test(all) && /GNU GENERAL PUBLIC LICENSE/.test(all) && /ffmpeg-6\.0\.tar\.xz/.test(all) && !/\*\*|\]\(http/.test(all.replace(/\*\*\*+/g, '')), JSON.stringify(texts))
+  await shot(g, 'howto-about')
 
   // "Show me in the app"
   await g.click('#go-settings')

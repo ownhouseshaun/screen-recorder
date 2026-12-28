@@ -373,7 +373,8 @@ export class GuideView {
     const n = Math.min(most, this.guide?.steps.length ?? 0)
     this.aiRow.replaceChildren(
       button('Let AI write the words', () => void this.write(), 'accent', { id: 'guide-write', disabled: !n }),
-      h('span', { class: 'muted', id: 'guide-ai-note', text: this.ai!.pictures === 'no' ? `Sends the words of the steps to ${this.ai!.label.split(' · ')[0]} (this model can’t see pictures).` : `Sends the ${n === 1 ? 'picture' : `${n} pictures`} below, as you see ${n === 1 ? 'it' : 'them'}, to ${this.ai!.label.split(' · ')[0]}.` }))
+      h('span', { class: 'muted', id: 'guide-ai-note', text: this.ai!.pictures === 'no' ? `Sends the words of the steps to ${this.ai!.label.split(' · ')[0]} (this model can’t see pictures).` : `Sends the ${n === 1 ? 'picture' : `${n} pictures`} below, as you see ${n === 1 ? 'it' : 'them'}, to ${this.ai!.label.split(' · ')[0]}.` }),
+      ...(this.ai!.report ? [button('Report an answer that is wrong or offensive', () => void api.aiReport(), 'ai-report', { id: 'guide-report' })] : []))
   }
 
   private async write(): Promise<void> {

@@ -7,6 +7,7 @@ const shot: ShotApi = {
   aiAsk: (req) => ipcRenderer.invoke('ai:ask-shot', req),
   aiCancel: () => ipcRenderer.invoke('ai:cancel'),
   aiOpenSettings: () => ipcRenderer.invoke('ai:open-settings'),
+  aiReport: () => ipcRenderer.invoke('ai:report'),
   onAiChanged: (cb) => {
     const listener = (): void => cb()
     ipcRenderer.on('ai:changed', listener)

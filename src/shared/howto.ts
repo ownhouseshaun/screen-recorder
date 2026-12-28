@@ -63,6 +63,8 @@ export interface Page {
   lead: string
   lessons: Lesson[]
   lists?: List[]
+  /** Long texts that can be opened under it. */
+  texts?: Array<{ id: 'privacy' | 'licences' | 'gpl'; title: string }>
   /** Other words people look for. */
   also?: string
 }
@@ -518,6 +520,18 @@ export const PAGES: Page[] = [
       ]
     }],
     also: 'problem error help broken sound lost update version fix'
+  },
+  {
+    id: 'about', group: 'Help', name: 'Privacy and licences', lead: 'What you record stays on your own computer. Nobody else sees it.', lessons: [],
+    lists: [{
+      rows: [
+        ['Your recordings', 'They are only on this computer, in the folder you choose. The makers of Screen Snap receive nothing: no videos, no usage data.', { in: 'panel', settings: 'g-saving', mark: '#open-dir' }],
+        ['When it uses the internet', 'To fetch what it needs for transcripts (once), and to look for updates. Nothing about you or your recordings is sent.'],
+        ['Ask AI', 'Off until you switch it on. Then it sends what you ask to the service you chose, and only when you press Ask.', { in: 'panel', settings: 'g-ai', mark: '#ai-on' }]
+      ]
+    }],
+    texts: [{ id: 'privacy', title: 'The whole privacy policy' }, { id: 'licences', title: 'Programs and data by others that come with Screen Snap' }, { id: 'gpl', title: 'The licence of FFmpeg (GNU General Public License 3)' }],
+    also: 'policy data gdpr personal collect licence license open source ffmpeg legal terms about version'
   }
 ]
 

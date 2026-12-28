@@ -32,6 +32,8 @@ export interface AiStatus {
   problem: string
   /** Can the model read pictures (known for Anthropic; for the others after pressing Test)? */
   pictures: 'yes' | 'no' | 'unknown'
+  /** Can an answer be reported (see support.ts)? */
+  report: boolean
 }
 
 export interface AiTestLine {
@@ -228,6 +230,8 @@ export interface EditorApi {
   saveGuide(req: GuideSave): Promise<{ path?: string; error?: string }>
   /** Brings up the main window with Settings open at the AI helper. */
   aiOpenSettings(): Promise<void>
+  /** Tell the maker about an answer that should not have been given: opens a message in the mail program. */
+  aiReport(): Promise<void>
   /** The AI helper was turned on or off, or set up differently. */
   onAiChanged(cb: () => void): () => void
   onTranscribeProgress(cb: (p: { phase: 'model' | 'audio' | 'speech'; percent: number }) => void): () => void
@@ -268,6 +272,8 @@ export interface ShotApi {
   aiCancel(): Promise<void>
   /** Shows the main window with Settings open at the AI helper. */
   aiOpenSettings(): Promise<void>
+  /** Tell the maker about an answer that should not have been given: opens a message in the mail program. */
+  aiReport(): Promise<void>
   onAiChanged(cb: () => void): () => void
   /** The captured picture as PNG bytes. */
   bytes(): Promise<Uint8Array>

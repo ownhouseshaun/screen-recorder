@@ -1,15 +1,21 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { app } from 'electron'
-import ffmpegStatic from 'ffmpeg-static'
 import { buildEncoderProbeArgs, ENCODER_LABELS, HARDWARE_ENCODERS, YUV444_CAPABLE } from './args.ts'
 import { parseAvfoundationScreens } from './parse.ts'
 import type { EncoderInfo, Quality } from '../shared/types.ts'
 import type { FfmpegCodecs } from './ffmpeg-codecs.ts'
 
+let found = ''
+
+/** FFmpeg is a program of its own, next to the app (see extraResources in electron-builder.yml): nothing of it is part of the app itself. */
 export function ffmpegPath(): string {
-  const p = ffmpegStatic as unknown as string | null
-  if (!p) throw new Error('FFmpeg binary not found for this platform.')
-  return app.isPackaged ? p.replace('app.asar', 'app.asar.unpacked') : p
+  if (found) return found
+  const name = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
+  const p = app.isPackaged ? join(process.resourcesPath, 'ffmpeg', name) : join(app.getAppPath(), 'node_modules', 'ffmpeg-static', name)
+  if (!existsSync(p)) throw new Error('FFmpeg binary not found for this platform.')
+  return (found = p)
 }
 
 export function runFfmpeg(args: string[], timeoutMs = 20000): Promise<{ ok: boolean; stdout: string; stderr: string }> {

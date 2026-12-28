@@ -1,48 +1,40 @@
 # Publishing to the Microsoft Store
 
-Store apps are signed by Microsoft, so users installing from the Store never see the "Windows protected your PC" warning. You stay the publisher and owner; Microsoft only hosts and delivers the app.
+Read in December 2026: Store Policies 7.20, the publishing documentation, and what the Windows App Certification Kit says about the package.
 
-## 1. Create a developer account (free for individuals)
+Apps from the Store are signed by Microsoft, so nobody sees the "Windows protected your PC" warning. The Store also updates them.
 
-1. Go to <https://storedeveloper.microsoft.com> and choose **Individual developer**.
-2. Sign in with your Microsoft account and complete identity verification (ID document and selfie).
+## What the owner decides first
 
-## 2. Reserve the app name
+| Question | What is known |
+| --- | --- |
+| **Which account?** | Microsoft: *individual* is for hobby and things "not in relation to a business, trade or profession"; *company* is for everybody who sells as part of their work, also a freelancer on their own. Both are free now. A company account asks for proof of the business (see below) and shows its name under the app. |
+| **Which name?** | It has to be unique in the Store and free of advertising words. Partner Center says at once whether "Screen Snap" is free; a name can be reserved up to three months ahead. |
+| **How do people pay?** | Through Microsoft: a price, with a free trial of 1, 7, 15 or 30 days if wanted (the Store does that by itself, nothing has to be built), or free with something to buy inside; Microsoft keeps 15 % and handles the payments. Through a shop of one's own: 100 % is kept, but cards, taxes, invoices and licence keys are one's own work, and it has to be built. |
+| **An address for help** | Shown in the Store, and needed for reports about answers of Ask AI (policy 11.16). It goes into `src/shared/support.ts`; as long as it is empty the app offers no way to report, and must not go to the Store with Ask AI. |
+| **The public code and downloads** | Whoever looks for it can now download the app for free, and `package.json` says the code may be sold by anybody (MIT). To change: licence, visibility, and before that the place the updates come from. |
 
-1. In **Partner Center → Apps and games**, choose **New product → MSIX or PWA app**.
-2. Reserve a name. It must be unique in the Store, and plain "Screen Snap" is almost certainly taken, so pick something distinctive.
+## Steps in Partner Center
 
-## 3. Give the build your app identity
-
-1. In Partner Center open **Product management → Product identity** and copy:
-   - `Package/Identity/Name`
-   - `Package/Identity/Publisher` (looks like `CN=XXXXXXXX-XXXX-…`)
-   - `Package/Properties/PublisherDisplayName`
-2. In GitHub open **Settings → Secrets and variables → Actions → Variables**, and add these **repository variables** (variables, not secrets):
+1. Open an account at <https://storedeveloper.microsoft.com> and go through the identity check.
+2. **Apps and games → New product → MSIX or PWA app:** reserve the name.
+3. **Product identity:** copy the three values, and add them in GitHub under **Settings → Secrets and variables → Actions → Variables**:
 
    | Variable | Value |
    | --- | --- |
    | `STORE_IDENTITY_NAME` | Package/Identity/Name |
    | `STORE_PUBLISHER` | Package/Identity/Publisher |
    | `STORE_PUBLISHER_DISPLAY_NAME` | Package/Properties/PublisherDisplayName |
-   | `STORE_DISPLAY_NAME` | The name you reserved |
+   | `STORE_DISPLAY_NAME` | the name that was reserved |
 
-3. Re-run the latest **Build apps** workflow (Actions → Build apps → Run workflow). It produces a **screen-snap-microsoft-store** artifact containing the `.appx` package.
+   The next build then makes `screen-snap-microsoft-store`, the file to upload.
+4. Fill in the submission with [listing.md](listing.md) (texts, features, search terms, pictures from [images](images), notes for certification, the reason for runFullTrust, the declarations) and [privacy-policy.md](privacy-policy.md) (the text can be pasted; a web page of one's own is not needed).
+5. **Age ratings:** the questionnaire. Nothing in the app is objectionable; people can't share anything with each other in it; it uses the internet.
+6. If it costs money: **Account settings → Payout and tax profile** first.
+7. Submit. Microsoft looks at it for up to three working days and answers by e-mail.
 
-## 4. Create the submission
+## Before every submission
 
-| Section | What to enter |
-| --- | --- |
-| Pricing and availability | **Free** (or set a price) |
-| Properties | Category: **Photo & video** (or Productivity) |
-| Age ratings | Complete the questionnaire (no objectionable content) |
-| Packages | Upload the `.appx` from the artifact |
-| Store listing | Paste from [listing.md](listing.md); add 1–4 screenshots of the app (at least 1366×768) |
-| Privacy policy URL | Required, because the app can use the microphone. Publish [privacy-policy.md](privacy-policy.md) somewhere public (e.g. a public GitHub Gist) and paste the link |
-| Submission options → restricted capabilities | Explain **runFullTrust** with the text in [listing.md](listing.md) |
-
-Submit. Certification usually takes a few business days, and Microsoft emails you the result.
-
-## Updating the app
-
-Bump `version` in `package.json`, push, download the new Store artifact, and create a new submission with it. The Store delivers the update to users automatically.
+- The commit message `[store]` on `editor-v3` runs the **Store check**: the package is made, installed on a real Windows computer, used there, taken off again, and tested with Microsoft's own kit.
+- `npm test` holds the texts and pictures against Microsoft's limits.
+- Pictures again when the app looks different: `node tools/howto/store.cjs <folder of the lanes>` (see `tools/howto/README.md`).

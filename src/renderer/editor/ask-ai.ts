@@ -439,7 +439,8 @@ export class AskAi {
     if (!st?.enabled) return this.foot.replaceChildren()
     this.foot.replaceChildren(
       h('button', { type: 'button', class: 'fold-head', id: 'ai-settings', title: 'Opens Settings in the main window', onClick: () => void api.aiOpenSettings() },
-        h('span', { class: 'fold-title', text: 'AI settings' }), h('span', { class: 'fold-sum', text: `${st.label.split(' · ')[0]} ↗` }))
+        h('span', { class: 'fold-title', text: 'AI settings' }), h('span', { class: 'fold-sum', text: `${st.label.split(' · ')[0]} ↗` })),
+      ...(st.report ? [button('Report an answer that is wrong or offensive', () => void api.aiReport(), 'ai-report', { id: 'ai-report' })] : [])
     )
   }
 

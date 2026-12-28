@@ -241,6 +241,7 @@ export class ShotAsk {
           h('span', { text: `✓ Done: ${count} change${count === 1 ? '' : 's'} made.${hid ? ' Look the picture over before you share it: the AI can miss something private.' : ''}` }),
           button('Undo all of it', () => this.host.undo(), 'ghost small', { id: 'ai-undo' })))
       } else if (this.plan) kids.push(...this.planParts(this.plan))
+      if (this.status.report && (this.applied || this.plan)) kids.push(button('Report an answer that is wrong or offensive', () => void api.aiReport(), 'ai-report', { id: 'ai-report' }))
     }
     this.out.replaceChildren(...kids)
     if (held) document.getElementById(held)?.focus()

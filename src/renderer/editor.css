@@ -3239,3 +3239,20 @@ button.accent {
   flex: 1;
   min-width: 0;
 }
+
+/* telling the maker about an answer of the AI */
+.ai-report {
+  align-self: flex-start;
+  padding: 4px 2px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ai-report:hover {
+  color: var(--text);
+}

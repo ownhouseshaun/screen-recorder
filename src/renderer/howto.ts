@@ -3,6 +3,10 @@ import { PICTURES, SIZE } from '../shared/howto-pictures.ts'
 import { h } from './editor/dom.ts'
 import { Player } from './howto-ui/player.ts'
 import { hearPart } from './howto-ui/sound.ts'
+import { drawText } from './howto-ui/text.ts'
+import privacy from '../../store/privacy-policy.md?raw'
+import licences from '../../THIRD_PARTY_NOTICES.md?raw'
+import gpl from '../../node_modules/ffmpeg-static/ffmpeg.LICENSE?raw'
 
 const api = window.howto
 const files = import.meta.glob<string>('./howto/*.{webp,mp3}', { eager: true, query: '?url', import: 'default' })
@@ -179,6 +183,7 @@ function open(page: Page, id?: string): void {
     parts.push(drawList(list, n))
     n += list.rows.filter((r) => r[2]).length
   }
+  for (const t of page.texts ?? []) parts.push(h('details', { class: 'text', id: `text-${t.id}` }, h('summary', { text: t.title }), t.id === 'gpl' ? h('pre', { text: gpl }) : drawText(t.id === 'privacy' ? privacy : licences)))
   view.replaceChildren(...parts)
   if (!same) view.scrollTop = 0
   view.focus({ preventScroll: true })

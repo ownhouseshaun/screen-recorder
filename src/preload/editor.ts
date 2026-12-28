@@ -37,6 +37,7 @@ const editor: EditorApi = {
   aiGuide: (req) => ipcRenderer.invoke('ai:ask-guide', req),
   saveGuide: (req) => ipcRenderer.invoke('editor:save-guide', req),
   aiOpenSettings: () => ipcRenderer.invoke('ai:open-settings'),
+  aiReport: () => ipcRenderer.invoke('ai:report'),
   onAiChanged: (cb) => {
     const listener = (): void => cb()
     ipcRenderer.on('ai:changed', listener)

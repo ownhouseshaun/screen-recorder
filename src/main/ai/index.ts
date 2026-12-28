@@ -1,3 +1,4 @@
+import { reportMail, SUPPORT_EMAIL } from '../../shared/support.ts'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, net, safeStorage, shell, type IpcMain } from 'electron'
@@ -96,6 +97,7 @@ function status(s: Settings): AiStatus {
   const saw = s.aiProvider === 'anthropic' ? true : 'model' in model && 'base' in base ? readCaps()[capsKey(s, base.base, model.model)] : undefined
   return {
     enabled: s.aiEnabled,
+    report: !!SUPPORT_EMAIL,
     provider: s.aiProvider,
     tier: s.aiTier,
     model: 'model' in model ? model.model : '',
@@ -155,6 +157,11 @@ export function registerAiIpc(ipc: IpcMain, getSettings: () => Settings, changed
   ipc.handle('ai:key-page', async (_e, provider: AiProvider) => {
     const page = AI_PROVIDERS.includes(provider) ? PROVIDER_INFO[provider].keyPage : ''
     if (page && KEY_PAGES.has(page)) await shell.openExternal(page)
+  })
+
+  ipc.handle('ai:report', async () => {
+    const mail = reportMail(app.getVersion())
+    if (mail) await shell.openExternal(mail)
   })
 
   ipc.handle('ai:models', async (): Promise<AiModels> => {
