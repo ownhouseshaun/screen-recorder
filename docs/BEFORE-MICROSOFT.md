@@ -13,10 +13,10 @@ What the owner asked for, and what was found on the way. The steps themselves ar
 - [ ] Decisions of the owner: account, name, how people pay, AI without an account of their own.
 - [ ] The downloads and the code are public: the steps are in [GOING-PRIVATE.md](GOING-PRIVATE.md). (The licence is "all rights reserved" since 28 December 2026.)
 - [ ] "Get a link" needs the two registrations (`docs/SHARING-SETUP.md`). Not needed for the Store: without them it isn't offered.
-- [ ] The big review of December 2026 is live: a new Electron (45), nothing asked of the internet that isn't in the privacy text (`test/e2e/security.cjs`, the lane "safe"), a recording that
+- [x] The big review of December 2026 (live since 1.1.272): a new Electron (45), nothing asked of the internet that isn't in the privacy text (`test/e2e/security.cjs`, the lane "safe"), a recording that
   survives a locked screen, a lost microphone and a full disk (lane "gone"), folders with any signs in their name (lanes "odd"), and one recording of 40 minutes (`[windows] [soak]`).
 - [ ] FFmpeg: 6.0 of 2023. Files from elsewhere are only taken in when they are of an everyday kind (`src/main/parse.ts`), but a newer one is wanted. It is what records, so it gets a
   round of its own on Windows.
-- [ ] The camera's background: blurred, or a picture instead (approved and built; not live yet). Worked out on the person's own computer with a small network (`src/renderer/cutout`,
+- [x] The camera's background: blurred, or a picture instead (live since 1.1.272; still to be seen with a real webcam). Worked out on the person's own computer with a small network (`src/renderer/cutout`,
   `src/main/cutout.ts`, `src/main/compose.ts`); tested from choosing it to the finished video by `test/e2e/background.cjs` (lane "background"). When it can't be made nothing is saved:
   the room is never shown instead.
