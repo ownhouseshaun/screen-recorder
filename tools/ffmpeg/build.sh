@@ -21,14 +21,14 @@ pinned() { # <name> <address> <tag> <commit>
   [ -z "$4" ] || [ "$at" = "$4" ] || { echo "$1 is not the one that was looked at"; exit 1; }
 }
 rm -rf src sources.txt && mkdir src
-pinned ffmpeg https://github.com/FFmpeg/FFmpeg "n$VERSION" "${FFMPEG_COMMIT:-}"
-pinned nv-codec-headers https://github.com/FFmpeg/nv-codec-headers "$NV" "${NV_COMMIT:-}"
-pinned libvpl https://github.com/intel/libvpl v2.15.0 "${VPL_COMMIT:-}"
+pinned ffmpeg https://github.com/FFmpeg/FFmpeg "n$VERSION" 946fcce07b6dcd0331c8cc609192aeff5e1924f8
+pinned nv-codec-headers https://github.com/FFmpeg/nv-codec-headers "$NV" 451da99614412a7f9526ef301a5ee0c7a6f9ad76
+pinned libvpl https://github.com/intel/libvpl v2.15.0 c45b5d786bf7cdabbe49ff1bab78693ad78feb78
 
 make -s -C src/nv-codec-headers PREFIX="$OUT/pre" install
 # (Intel's: only its own part that looks for the driver, inside the program)
-cmake -S src/libvpl -B src/libvpl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DINSTALL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$OUT/pre" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > vpl.log
-cmake --build src/libvpl-build --target install >> vpl.log
+cmake -S src/libvpl -B src/libvpl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DINSTALL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$OUT/pre" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > vpl.log 2>&1 || { tail -40 vpl.log; exit 1; }
+cmake --build src/libvpl-build --target install >> vpl.log 2>&1 || { grep -E "error|FAILED" -A4 vpl.log | head -60; tail -20 vpl.log; exit 1; }
 export PKG_CONFIG_PATH="$OUT/pre/lib/pkgconfig:/ucrt64/lib/pkgconfig"
 
 cd src/ffmpeg
