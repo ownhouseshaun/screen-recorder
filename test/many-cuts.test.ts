@@ -77,11 +77,13 @@ test('a video with sixty cuts: one file is opened, and every picture and every s
     run(shortCommand(built.args, (t) => { writeFileSync(join(dir, 'g.txt'), t); return join(dir, 'g.txt') }))
     const T = totalDuration(p)
 
-    const px = run(['-v', 'error', '-i', out, '-vf', `scale=in_range=tv:out_range=tv,format=gray`, '-f', 'rawvideo', 'pipe:1'])
-    const n = px.length / (W * H)
+    // (the brightness as it is stored: every picture is that, and half as much again for the colours)
+    const px = run(['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'yuv420p', 'pipe:1'])
+    const one = W * H * 1.5
+    const n = px.length / one
     assert.ok(Math.abs(n - T * FPS) <= 1, `${n} frames for ${T} s`)
     const which = (k: number): number => {
-      const at = (x: number): number => px[k * W * H + 45 * W + x]
+      const at = (x: number): number => px[k * one + 45 * W + x]
       return Math.round((at(120) - 40) / 4) * 32 + Math.round((at(30) - 40) / 6)
     }
     let worst = 0

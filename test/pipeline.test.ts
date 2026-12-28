@@ -229,7 +229,8 @@ for (const quality of ['veryhigh', 'studio'] as const) {
       assert.equal(execFileSync(ffmpeg, ['-hide_banner', '-v', 'error', '-i', joined, '-f', 'null', '-'], { stdio: 'pipe' }).toString(), '')
       const v = streamSeconds(joined, 'v')
       const a = streamSeconds(joined, 'a')
-      assert.ok(Math.abs(v - 4.5) < 0.2, `video ${v}`)
+      // (a piece begins two pictures late, so without telling where to cut, as the app does, every join is that much longer)
+      assert.ok(Math.abs(v - 4.5) < 0.25, `video ${v}`)
       assert.ok(Math.abs(a - v) < 0.15, `audio ${a} vs video ${v}`)
       // Same colour tags and (for the playable tier) the same pixel format as a single-piece recording.
       assert.match(info, quality === 'studio' ? /yuv444p/ : /yuv420p\(tv, bt709/)

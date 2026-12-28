@@ -113,7 +113,7 @@ test('maximum is near-lossless 4:2:0 H.264 High with the slowest NVENC settings'
   assert.equal(after(nv, '-preset'), 'p7')
   assert.equal(after(nv, '-cq'), '12')
   assert.equal(after(nv, '-multipass'), 'qres')
-  assert.equal(after(nv, '-temporal_aq'), '1')
+  assert.equal(after(nv, '-temporal-aq'), '1')
   // GPUs that reject the extra tuning keep the quality target without it.
   const basic = buildRecordArgs({ ...base, quality: 'maximum', encoder: 'h264_nvenc', basicTuning: true })
   assert.equal(after(basic, '-cq'), '12')
@@ -145,7 +145,7 @@ test('lossless always uses x264 qp 0 in 4:4:4', () => {
 test('NVENC uses constant quality with adaptive quantisation', () => {
   const nv = encoderArgs('h264_nvenc', 'veryhigh', 0)
   assert.equal(after(nv, '-cq'), '16')
-  assert.equal(after(nv, '-spatial_aq'), '1')
+  assert.equal(after(nv, '-spatial-aq'), '1')
   assert.equal(after(nv, '-rc-lookahead'), '20')
   assert.equal(after(encoderArgs('h264_qsv', 'high', 0), '-global_quality'), '20')
   assert.equal(after(encoderArgs('libx264', 'veryhigh', 3840 * 2160 * 60), '-preset'), 'superfast')

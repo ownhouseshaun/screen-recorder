@@ -122,9 +122,9 @@ export function encoderArgs(encoder: string, quality: Quality, pixelRate: number
       return [
         '-c:v', encoder, '-preset', tuned ? 'p7' : 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', hevc ? hevcQ : String(q), '-b:v', '0',
         // Adaptive quantisation spends bits on detail (text, edges) instead of flat areas.
-        '-spatial_aq', '1', '-rc-lookahead', tuned ? '32' : '20',
+        '-spatial-aq', '1', '-rc-lookahead', tuned ? '32' : '20',
         // Top tiers: a quarter-resolution first pass and temporal AQ for steadier detail in motion.
-        ...(tuned ? ['-multipass', 'qres', '-temporal_aq', '1'] : []),
+        ...(tuned ? ['-multipass', 'qres', '-temporal-aq', '1'] : []),
         '-profile:v', hevc ? (full ? 'rext' : 'main') : full ? 'high444p' : 'high',
         ...(hevc ? ['-tag:v', 'hvc1'] : [])
       ]
