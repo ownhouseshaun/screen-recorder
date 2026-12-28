@@ -27,7 +27,8 @@ pinned libvpl https://github.com/intel/libvpl v2.15.0 c45b5d786bf7cdabbe49ff1bab
 
 make -s -C src/nv-codec-headers PREFIX="$OUT/pre" install
 # (Intel's: only its own part that looks for the driver, inside the program)
-cmake -S src/libvpl -B src/libvpl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DINSTALL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$OUT/pre" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > vpl.log 2>&1 || { tail -40 vpl.log; exit 1; }
+# (_STRALIGN_H_: a header of the compiler and a shortcut in here have the same name for two things; it isn't needed)
+cmake -S src/libvpl -B src/libvpl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DINSTALL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$OUT/pre" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_CXX_FLAGS=-D_STRALIGN_H_ > vpl.log 2>&1 || { tail -40 vpl.log; exit 1; }
 cmake --build src/libvpl-build --target install >> vpl.log 2>&1 || { grep -E "error|FAILED" -A4 vpl.log | head -60; tail -20 vpl.log; exit 1; }
 export PKG_CONFIG_PATH="$OUT/pre/lib/pkgconfig:/ucrt64/lib/pkgconfig"
 
