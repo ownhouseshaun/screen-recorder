@@ -38,6 +38,8 @@ test('what Microsoft wants to be told is told', () => {
   const start = part('Description').slice(0, 700)
   assert.match(start, /generative AI/)
   assert.match(start, /downloads a speech model/)
+  // (policy 10.8: how the trial works, and that projects can't be opened when it is over)
+  assert.match(part('Description').slice(0, 1300), /15 days.*After that Screen Snap opens again when you have bought it.*only open them again after buying/s)
   assert.match(part('Properties'), /generative AI features:\*\* yes/)
   const privacy = read('store/privacy-policy.md')
   for (const w of ['Microphone', 'Camera', 'huggingface.co', 'github.com', 'Anthropic', 'OpenAI', 'OpenRouter', 'Last updated']) assert.ok(privacy.includes(w), `privacy policy: ${w}`)

@@ -10,7 +10,7 @@ Apps from the Store are signed by Microsoft, so nobody sees the "Windows protect
 | --- | --- |
 | **Which account?** | Microsoft: *individual* is for hobby and things "not in relation to a business, trade or profession"; *company* is for everybody who sells as part of their work, also a freelancer on their own. Both are free now. A company account asks for proof of the business (see below) and shows its name under the app. |
 | **Which name?** | It has to be unique in the Store and free of advertising words. Partner Center says at once whether "Screen Snap" is free; a name can be reserved up to three months ahead. |
-| **How do people pay?** | Through Microsoft: a price, with a free trial of 1, 7, 15 or 30 days if wanted (the Store does that by itself, nothing has to be built), or free with something to buy inside; Microsoft keeps 15 % and handles the payments. Through a shop of one's own: 100 % is kept, but cards, taxes, invoices and licence keys are one's own work, and it has to be built. |
+| **How do people pay?** | *Decided on 28 December 2026:* through Microsoft, once (no subscription), after a free trial. In **Pricing and availability**: choose the base price; **Free trial → Time-limited → 15 days** (there is only 1, 7, 15 or 30). The Store does the rest by itself: when the trial is over the app doesn't open any more, and Windows offers to buy it. Policy 10.8 wants people to be told beforehand that they can't get at their projects then: that is at the beginning of the description. Microsoft keeps 15 % and handles the payments. |
 | **An address for help** | Shown in the Store, and needed for reports about answers of Ask AI (policy 11.16). It goes into `src/shared/support.ts`; as long as it is empty the app offers no way to report, and must not go to the Store with Ask AI. |
 | **The public code and downloads** | Whoever looks for it can now download the app for free. The steps to change that, without breaking updates, are in [docs/GOING-PRIVATE.md](../docs/GOING-PRIVATE.md). |
 
@@ -30,7 +30,7 @@ Apps from the Store are signed by Microsoft, so nobody sees the "Windows protect
    The next build then makes `screen-snap-microsoft-store`, the file to upload.
 4. Fill in the submission with [listing.md](listing.md) (texts, features, search terms, pictures from [images](images), notes for certification, the reason for runFullTrust, the declarations) and [privacy-policy.md](privacy-policy.md) (the text can be pasted; a web page of one's own is not needed).
 5. **Age ratings:** the questionnaire. Nothing in the app is objectionable; people can't share anything with each other in it; it uses the internet.
-6. If it costs money: **Account settings → Payout and tax profile** first.
+6. **Account settings → Payout and tax profile** first: without it a price can't be used. The tax form for the United States belongs to it; without it up to 30 % of what is sold there is held back.
 7. Submit. Microsoft looks at it for up to three working days and answers by e-mail.
 
 ## Before every submission

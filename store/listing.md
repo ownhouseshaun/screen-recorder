@@ -13,6 +13,8 @@ Screen Snap records your screen and makes a finished video of it. No timeline sk
 
 Good to know before you install: the optional helper "Ask AI" uses live generative AI from a service you choose, and needs your own account with that service. It is off until you switch it on. Everything else works without it. For transcripts the app downloads a speech model once (190 MB).
 
+Try it first: for 15 days everything works, with nothing left out and no watermark. After that Screen Snap opens again when you have bought it. You pay once; it is not a subscription. Videos and pictures you have saved are yours and always stay in your own folders. Recordings you have not saved, and projects, stay on your computer, but you can only open them again after buying the app, so save the videos you want to keep before the 15 days are over.
+
 RECORD
 • The whole screen, a part of it, or one window, on any monitor
 • Razor-sharp: every pixel of your screen, up to 4K and 120 frames a second
