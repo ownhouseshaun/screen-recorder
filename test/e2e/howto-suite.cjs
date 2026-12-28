@@ -163,6 +163,8 @@ async function howtoSuite({ app, main, editor, check, log, sleep, shot, waitForW
   await g.keyboard.press('Escape').catch(() => undefined) // (it is gone before the key is let go)
   await waitGone(app, 'howto.html', 8000)
   check('Guide window: Esc closes it, and Screen Snap stays open', (await windows()) === 0 && (await main.isVisible('#record')))
+  // ("Show me" left the settings open; the tests after this one expect them as they were)
+  if (await main.isVisible('#settings-wrap')) await main.click('#settings-toggle')
 }
 
 module.exports = { howtoSuite }
