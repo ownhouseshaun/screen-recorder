@@ -30,6 +30,18 @@ async function main() {
   const said = ps(`Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IAam { int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string args, uint options, out uint pid); } [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")] public class Aam {} public static class Go { public static string Open(string id) { uint pid; int hr = ((IAam)new Aam()).ActivateApplication(id, "", 0, out pid); return "0x" + hr.ToString("X8") + " " + pid; } }'; [Go]::Open('${about.PackageFamilyName}!ScreenSnap')`)
   const look = () => ps("Get-Process 'Screen Snap' -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Id) [$($_.MainWindowTitle)]\" }").out
   const seen = await until(() => /\[Screen Snap\]/.test(look()), 90000, 500)
+  if (!seen) {
+    // what is there instead: every window of the app, whether it is shown, and whether Windows hides it ("cloaked")
+    const every = (when) => log(when, ps(`Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; using System.Collections.Generic; public static class W { delegate bool F(IntPtr h, IntPtr p); [DllImport("user32.dll")] static extern bool EnumWindows(F f, IntPtr p); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n); [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n); public static string All() { var o = new StringBuilder(); EnumWindows((h, p) => { uint pid; GetWindowThreadProcessId(h, out pid); string n; try { n = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { return true; } var t = new StringBuilder(200); GetWindowText(h, t, 200); var c = new StringBuilder(200); GetClassName(h, c, 200); int k = 0; DwmGetWindowAttribute(h, 14, out k, 4); if (n == "Screen Snap" || IsWindowVisible(h)) o.AppendLine(n + " " + pid + " | " + c + " | " + t + " | shown " + IsWindowVisible(h) + " | cloaked " + k); return true; }, IntPtr.Zero); return o.ToString(); } }'; [W]::All()`).out)
+    every('all windows:')
+    // the same once more, now that Windows has seen the app
+    ps("Get-Process 'Screen Snap' -ErrorAction SilentlyContinue | Stop-Process -Force")
+    await sleep(2000)
+    ps(`Start-Process 'shell:AppsFolder\\${about.PackageFamilyName}!ScreenSnap'`)
+    const second = await until(() => /\[Screen Snap\]/.test(look()), 30000, 500)
+    log('started a second time:', second ? 'its window comes' : 'no window either', look().replace(/\s+/g, ' '))
+    every('all windows then:')
+  }
   check('Store: opened from the Start menu, its window comes', seen, `${said.out} ${said.err.slice(0, 300)} after ${((Date.now() - started) / 1000).toFixed(1)} s; ${look().replace(/\s+/g, ' ')}`)
   await sleep(2000)
   ps("Get-Process 'Screen Snap' -ErrorAction SilentlyContinue | Stop-Process -Force")

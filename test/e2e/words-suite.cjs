@@ -3,6 +3,7 @@
 // out, the video is saved, and the engine listens to what was saved. Without it a stand-in makes the words up.
 const fs = require('node:fs')
 const path = require('node:path')
+const { startable } = require('./names-helper.cjs')
 const { spawnSync } = require('node:child_process')
 
 async function wordsSuite(o) {
@@ -185,7 +186,7 @@ async function wordsSuiteInner({ app, main, userData, outDir, isWin, check, log,
   check('Words: the saved video is as long as the edit', !!m && Math.abs(Number(m[2]) * 60 + Number(m[3]) - last.d) < 0.15, `${m?.[0]} for ${last.d.toFixed(2)} s`)
   if (!real) return
   // what does the engine hear in the saved video?
-  const exe = process.env.E2E_WHISPER || (await app.evaluate(({ app: x }) => (x.isPackaged ? `${process.resourcesPath}\\whisper\\whisper-cli.exe` : `${x.getAppPath()}\\resources\\whisper\\win\\whisper-cli.exe`)))
+  const exe = process.env.E2E_WHISPER || startable(await app.evaluate(({ app: x }) => (x.isPackaged ? `${process.resourcesPath}\\whisper\\whisper-cli.exe` : `${x.getAppPath()}\\resources\\whisper\\win\\whisper-cli.exe`)))
   const wav = path.join(outDir, 'words.wav')
   spawnSync(FFMPEG, ['-v', 'error', '-y', '-i', out, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav])
   const r = spawnSync(exe, ['-m', path.join(userData, 'models', 'ggml-small-q5_1.bin'), '-f', wav, '-l', 'en', '-ng', '-nt', '-np', '--prompt', 'Um, so, uh, I was like, um, you know, uh, hmm, let me think... Uh, okay, um.'], { encoding: 'utf8', timeout: 240000, windowsHide: true })

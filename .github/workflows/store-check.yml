@@ -17,6 +17,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # On these computers there is no desktop until somebody asks for one; on everybody else's it has been there for a long time.
+      - name: Start the Windows desktop
+        shell: pwsh
+        run: |
+          Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, StartTime
+          Start-Process explorer.exe
       - run: npm ci
       # The speech engine for the Transcript tool: whisper.cpp, built from a pinned release as one program with no extra files, and shipped
       # inside the app (it needs a processor with AVX2, which is every PC since about 2013). It is cached, so most runs skip the build.
