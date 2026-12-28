@@ -1,4 +1,4 @@
-import type { ChildProcess } from 'node:child_process'
+import { execFile, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { rmSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BrowserWindow, ipcMain, type IpcMainEvent } from 'electron'
 import type { AudioInput } from './args.ts'
+import { helperPath } from './helper.ts'
 import { spawnSystemAudio } from './mac-helper.ts'
 import type { CameraOpenPayload, CameraOpenResult, SoundTrouble } from '../shared/api.ts'
 import type { AudioLevels, CameraInfo, MicInfo } from '../shared/types.ts'
@@ -33,6 +34,7 @@ let pipeSeq = 0
 export class PcmPipe {
   /** Usually one. Two for a moment, when a recording goes on in a new piece while FFmpeg still finishes the one before. */
   private sinks = new Set<Socket>()
+  private visits = 0
   /** Called each time FFmpeg connects: that moment is when the recording's clock starts for this sound. */
   onConnect: (() => void) | null = null
 
@@ -47,6 +49,7 @@ export class PcmPipe {
     let pipe: PcmPipe | null = null
     const server = createServer((socket) => {
       // Only audio captured after FFmpeg connects is sent, so it lines up with the first video frame.
+      if (pipe) pipe.visits++
       pipe?.sinks.add(socket)
       pipe?.onConnect?.()
       socket.on('error', () => socket.destroy())
@@ -58,6 +61,27 @@ export class PcmPipe {
       server.listen(path, () => resolve())
     })
     return pipe
+  }
+
+  /**
+   * Leaves nobody but the person themselves in (Windows lets everybody on the computer read from a new pipe). Before any sound goes through it; and whoever was
+   * quick enough to be there already is sent away. False when that didn't work.
+   */
+  static async lock(pipes: PcmPipe[]): Promise<boolean> {
+    const helper = helperPath()
+    if (process.platform !== 'win32' || !pipes.length) return true
+    const code = helper
+      ? await new Promise<number>((resolve) => {
+          execFile(helper, ['lock', ...pipes.map((p) => p.path.slice('\\\\.\\pipe\\'.length))], { windowsHide: true, timeout: 5000 }, (err) => resolve(err ? Number(err.code) || -1 : 0))
+        })
+      : -1
+    for (const p of pipes) {
+      // (the helper was there too: when that is told later, it must not be taken for FFmpeg)
+      for (let n = 0; code === 0 && !p.visits && n < 30; n++) await new Promise((r) => setTimeout(r, 10))
+      for (const s of p.sinks) s.destroy()
+      p.sinks.clear()
+    }
+    return code === 0
   }
 
   /** FFmpeg input URL for this pipe. */
@@ -261,7 +285,9 @@ export class AudioCapture extends EventEmitter {
       if (pipe) {
         if (rendererCfg.system) this.pipes.system = await PcmPipe.create()
         if (rendererCfg.mic) this.pipes.mic = await PcmPipe.create()
-        for (const p of [this.pipes.system, this.pipes.mic]) if (p) p.onConnect = () => this.noteConnect()
+        const made = [this.pipes.system, this.pipes.mic].filter((p) => p !== null)
+        if (!(await PcmPipe.lock(made))) this.emit('unlocked')
+        for (const p of made) p.onConnect = () => this.noteConnect()
       }
       this.rendererRunning = true
       const res = await this.request<{ started: string[]; errors: string[] }>('audio:start', rendererCfg)

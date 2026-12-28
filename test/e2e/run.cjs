@@ -41,10 +41,9 @@ const target = process.argv[2]
 const isWin = process.platform === 'win32'
 // E2E_ODD=1: everything in a folder like that of somebody whose name isn't written with the 26 plain letters (Windows has no : * ? " < > | in names)
 const base = process.env.E2E_ODD ? path.join(os.tmpdir(), 'José Müller 日本 & Söhne’s 100% #1') : os.tmpdir()
-if (process.env.E2E_ODD) {
-  fs.mkdirSync(base, { recursive: true })
-  for (const k of ['TEMP', 'TMP', 'TMPDIR']) process.env[k] = base
-}
+if (process.env.E2E_ODD) fs.mkdirSync(base, { recursive: true })
+// (only for the app: the tools of the tests trip over it themselves)
+const oddTemp = process.env.E2E_ODD ? { TEMP: base, TMP: base, TMPDIR: base } : {}
 const userData = fs.mkdtempSync(path.join(base, 'sr-e2e-'))
 const outDir = path.join(userData, 'saved')
 
@@ -628,7 +627,7 @@ async function save(app, editor, name) {
   }
   // (COMPlus_…: the helper is a .NET program, which clears away what it no longer uses once there is a certain amount of it: 64 KB here. On these
   // test computers it would be hundreds of MB, and a mistake that only shows after that would never be seen.)
-  const app = await electron.launch({ ...launch, timeout: 120000, env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1', ...(isWin ? { COMPlus_GCgen0size: '10000', SCREEN_SNAP_UPDATE_FEED: feedUrl, SCREEN_SNAP_UPDATE_STALE_MS: '4000' } : {}), ...speechEnv } })
+  const app = await electron.launch({ ...launch, timeout: 120000, env: { ...process.env, ...oddTemp, ELECTRON_ENABLE_LOGGING: '1', ...(isWin ? { COMPlus_GCgen0size: '10000', SCREEN_SNAP_UPDATE_FEED: feedUrl, SCREEN_SNAP_UPDATE_STALE_MS: '4000' } : {}), ...speechEnv } })
   const errors = []
   app.process().stderr.on('data', (d) => {
     const s = String(d)

@@ -12,6 +12,10 @@
 //   snap-helper front <number>
 //       Brings that window to the front.
 //
+//   snap-helper lock <name> [<name>]
+//       The sound of a recording goes to FFmpeg through a named pipe. Windows lets everybody on the computer read from a new one, also somebody else who is signed in.
+//       This leaves only the person themselves (and Windows) in.
+//
 //   snap-helper mouse
 //       While a recording runs: prints when and where a mouse button goes down or up ("down <ms since 1970> <x> <y>"), so the editor can
 //       zoom in there. It asks Windows for the mouse only, in a way that can't slow the mouse down or change anything. It ends when its
@@ -68,11 +72,38 @@ static class Program {
       if (args.Length > 0 && args[0] == "windows") return Windows.List(args.Length > 1 ? uint.Parse(args[1]) : 0);
       if (args.Length > 1 && args[0] == "front") return Windows.Front(new IntPtr(long.Parse(args[1])));
       if (args.Length > 0 && args[0] == "mouse") return Mouse.Listen(Array.IndexOf(args, "keys") > 0, Array.IndexOf(args, "names") > 0, Array.IndexOf(args, "zoom"), args);
+      if (args.Length > 1 && args[0] == "lock") return Pipes.Lock(args);
       if (args.Length > 0 && args[0] == "update") return new Update(args).Run();
       string self = Process.GetCurrentProcess().MainModule.FileName;
       if (!string.Equals(Path.GetFileName(self), "snap-helper.exe", StringComparison.OrdinalIgnoreCase)) return StandIn.Clicked();
     } catch (Exception e) { try { Console.Error.Write(e.ToString()); } catch { } }
     return 1;
+  }
+}
+
+// ---------- pipes ----------
+
+static class Pipes {
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFile(string name, uint access, uint share, IntPtr security, uint how, uint flags, IntPtr template);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(string text, uint revision, out IntPtr descriptor, IntPtr size);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetKernelObjectSecurity(IntPtr h, uint what, IntPtr descriptor);
+
+  public static int Lock(string[] args) {
+    // (P: nothing is inherited; FA: everything; the person, and SY: Windows itself)
+    string rule = "D:P(A;;FA;;;" + System.Security.Principal.WindowsIdentity.GetCurrent().User.Value + ")(A;;FA;;;SY)";
+    IntPtr descriptor;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptor(rule, 1, out descriptor, IntPtr.Zero)) return 2;
+    try {
+      for (int i = 1; i < args.Length; i++) {
+        // READ_CONTROL and WRITE_DAC: only to change who may use it. All its connections share one rule, also those that are made later.
+        IntPtr h = CreateFile(@"\\.\pipe\" + args[i], 0x20000 | 0x40000, 0, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (h == new IntPtr(-1)) return 3;
+        try { if (!SetKernelObjectSecurity(h, 4, descriptor)) return 4; } finally { CloseHandle(h); }
+      }
+    } finally { LocalFree(descriptor); }
+    return 0;
   }
 }
 

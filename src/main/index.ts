@@ -1405,6 +1405,7 @@ recorder.on('recorded', async (file: string, info: RecordedInfo) => {
 
 /** What to say when the recording is done, about sound that was missing for a while. */
 let soundNote = ''
+audio.on('unlocked', () => recorder.addNote('sound: Windows didn’t let us close it to other people on this computer'))
 audio.on('trouble', (t: SoundTrouble) => {
   const { state, elapsed } = recorder.getStatus()
   if (state !== 'recording' && state !== 'paused') return
