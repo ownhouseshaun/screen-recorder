@@ -15,9 +15,9 @@ What the owner asked for, and what was found on the way. The steps themselves ar
 - [ ] "Get a link" needs the two registrations (`docs/SHARING-SETUP.md`). Not needed for the Store: without them it isn't offered.
 - [x] The big review of December 2026 (live since 1.1.272): a new Electron (45), nothing asked of the internet that isn't in the privacy text (`test/e2e/security.cjs`, the lane "safe"), a recording that
   survives a locked screen, a lost microphone and a full disk (lane "gone"), folders with any signs in their name (lanes "odd"), and one recording of 40 minutes (`[windows] [soak]`).
-- [ ] FFmpeg 9.0.2 instead of 6.0 (built, being tried on Windows; not live yet). For Windows it is built from its source (`tools/ffmpeg/build.sh`), because the ready-made ones need the
+- [x] FFmpeg 9.0.2 instead of 6.0 (live since 1.1.282; not tried with a real graphics card before that). For Windows it is built from its source (`tools/ffmpeg/build.sh`), because the ready-made ones need the
   newest graphics drivers, and whoever has an older one would record with the processor. It can't use the internet. `test/ffmpeg.test.ts` holds every setting for a graphics card against it.
-- [ ] The bar with Stop is there during every recording, whatever happens to it (`test/e2e/bar.cjs`, lane "bar"), and other programs can record the app's own windows. Built; not live yet.
+- [x] The bar with Stop is there during every recording, whatever happens to it (`test/e2e/bar.cjs`, lane "bar"), and other programs can record the app's own windows (live since 1.1.282).
 - [ ] A better cut-out for the camera's background: hands, fast movement, a grainy webcam. A network of our own is learning that.
 - [x] The camera's background: blurred, or a picture instead (live since 1.1.272; still to be seen with a real webcam). Worked out on the person's own computer with a small network (`src/renderer/cutout`,
   `src/main/cutout.ts`, `src/main/compose.ts`); tested from choosing it to the finished video by `test/e2e/background.cjs` (lane "background"). When it can't be made nothing is saved:
