@@ -9,6 +9,7 @@ import { buildConcatArgs, buildRemuxArgs, buildTryArgs, concatList, effectiveEnc
 import { cipher, registerAiIpc, stopAi } from './ai/index.ts'
 import { registerSharing, Sharing } from './share/index.ts'
 import { registerBackgrounds } from './backgrounds.ts'
+import { registerPerson } from './person.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
 import { HowTo } from './howto.ts'
@@ -1311,6 +1312,7 @@ function registerIpc(): void {
   }
   registerAiIpc(ipcMain, getSettings, aiChanged)
   registerBackgrounds(ipcMain, (page) => editor.folderOf(page))
+  registerPerson(ipcMain)
   registerSharing(ipcMain, new Sharing(join(app.getPath('userData'), 'share-keys.json'), cipher), (page, path) => editor.maySend(page, path))
   ipcMain.handle('ai:open-settings', () => {
     showMainWindow()

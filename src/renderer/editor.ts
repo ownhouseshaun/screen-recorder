@@ -1,5 +1,4 @@
 import { AS_IT_IS } from '../shared/cutout.ts'
-import { maskWork } from './cutout/masks.ts'
 import { PAGE_OF_TOOL } from '../shared/howto.ts'
 import { showMe } from './show-me.ts'
 import { addCameraClip, isDrawn, isPlain, newProject, pruneMissing, SPEEDS, type Clip, type Project, type Overlay } from '../shared/project.ts'
@@ -279,7 +278,7 @@ api.onStage((text) => {
   }
 })
 let showMasks: (part: number) => void = () => undefined
-maskWork(api, (part) => {
+api.onMasks((part) => {
   showMasks(part)
   if (!stageText || busy.hidden) return
   busyBar.parentElement!.classList.remove('indeterminate')

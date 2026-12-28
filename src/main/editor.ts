@@ -89,7 +89,7 @@ export class EditorController {
   /** What is behind the person now, as the window says. */
   private background: CameraBackground = AS_IT_IS
   private readonly masks = new MaskMaker()
-  private masking: { of: string; id: number; done: Promise<boolean>; settle: (ok: boolean) => void } | null = null
+  private masking: { of: string; done: Promise<boolean>; settle: (ok: boolean) => void } | null = null
 
   /** Runs FFmpeg and returns what it printed, in a way that can be stopped (see `stopPreviewJobs`). */
   private preview(args: string[], timeoutMs: number): Promise<{ ok: boolean; stdout: Buffer }> {
@@ -178,26 +178,13 @@ export class EditorController {
     })
     ipcMain.handle('editor:save-guide', (e, req: GuideSave) => (this.owns(e.sender) ? this.saveGuide(req) : {}))
     ipcMain.handle('editor:grab-frame', (e, spec: { media: string; time: number; crop: Rect | null }) => (this.owns(e.sender) ? this.grabFrame(spec) : { error: 'Not available.' }))
-    // the camera with another background: the window finds the person in the pictures it is given (see cutout.ts)
+    // the camera with another background: the person is found in every picture of it (see cutout.ts)
     ipcMain.handle('editor:background', (e, look: unknown) => {
       if (!this.owns(e.sender) || !this.file) return
       this.background = cleanBackground(look)
       if (this.background.kind === 'none') return
       if (OWN_PICTURE.test(this.background.picture)) keepPictureWith(this.background.picture, mediaDirFor(this.file))
       void this.ensureMasks(false)
-    })
-    ipcMain.handle('editor:masks-next', (e, id: number, n: number) => (this.owns(e.sender) ? this.masks.next(id, n) : new Uint8Array()))
-    ipcMain.handle('editor:masks-put', (e, id: number, m: unknown) => (this.owns(e.sender) && m instanceof Uint8Array ? this.masks.put(id, m) : undefined))
-    ipcMain.handle('editor:masks-end', async (e, id: number, ok: boolean) => {
-      // (a job that was stopped has nothing to say about the one that came after it)
-      const job = this.masking
-      if (!this.owns(e.sender) || !job || job.id !== id) return
-      const good = ok && (await this.masks.end(id))
-      if (this.masking === job) {
-        if (!good) void this.masks.stop()
-        this.masking = null
-      }
-      job.settle(good)
     })
     ipcMain.handle('editor:waveform', (e, id: string, buckets: number) => (this.owns(e.sender) ? this.waveform(id, buckets) : []))
     ipcMain.handle('editor:strip', (e, id: string, count: number) => (this.owns(e.sender) ? this.strip(id, count) : ''))
@@ -1110,20 +1097,20 @@ export class EditorController {
       this.masking?.settle(false)
       let settle: (ok: boolean) => void = () => undefined
       const done = new Promise<boolean>((resolve) => (settle = resolve))
-      const job = (this.masking = { of: file, id: 0, done, settle })
-      void this.masks.begin(cameraFileFor(file), cameraMaskFor(file)).then((about) => {
+      const job = (this.masking = { of: file, done, settle })
+      const tell = (part: number): void => {
+        if (this.win && !this.win.isDestroyed()) this.win.webContents.send('editor:masks', part)
+      }
+      void this.masks.make(cameraFileFor(file), cameraMaskFor(file), tell).catch(() => false).then((ok) => {
+        // (a job that was stopped has nothing to say about the one that came after it)
         if (this.masking !== job) return
-        if (about) {
-          job.id = about.id
-          this.win?.webContents.send('editor:make-masks', about)
-        } else {
-          this.masking = null
-          settle(false)
-        }
+        this.masking = null
+        tell(1)
+        settle(ok)
       })
     }
-    if (wanted) this.win.webContents.send('editor:masks-hurry')
-    return this.masking!.done
+    if (wanted) this.masks.hurry()
+    return this.masking?.done ?? Promise.resolve(false)
   }
 
   /** The camera with that background, as a file. Null when it can't be made: then nothing may be shown or saved instead. */

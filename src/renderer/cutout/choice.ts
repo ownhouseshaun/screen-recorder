@@ -1,6 +1,6 @@
 import './choice.css'
 import { cleanBackground, OWN_PICTURE, PICTURES, type CameraBackground } from '../../shared/cutout.ts'
-import type { OwnPicture, OwnPicturesApi } from '../../shared/api.ts'
+import type { OwnPicture, OwnPicturesApi, PersonApi } from '../../shared/api.ts'
 
 const FILES = import.meta.glob('../../../resources/backgrounds/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const fileOf = (id: string): string => FILES[`../../../resources/backgrounds/${id}.webp`] ?? ''
@@ -40,7 +40,11 @@ export class BackgroundChoice {
   private readonly note = node('p', 'cbg-note')
 
   /** `url`: where the chosen picture is loaded from ('' when there is none). */
-  constructor(private readonly api: OwnPicturesApi, private readonly change: (v: CameraBackground, url: string, done: boolean) => void, private readonly words: { none: string }) {
+  constructor(private readonly api: OwnPicturesApi & Pick<PersonApi, 'canFindPerson'>, private readonly change: (v: CameraBackground, url: string, done: boolean) => void, private readonly words: { none: string }) {
+    // (what finds the person is a program that isn't there for every computer)
+    void api.canFindPerson().then((ok) => {
+      if (!ok) this.el.replaceChildren(node('p', 'cbg-note', 'Another background behind you isn’t possible on this computer yet.'))
+    })
     this.kinds.setAttribute('role', 'group')
     this.kinds.setAttribute('aria-label', 'Background')
     for (const [kind, name] of KINDS) {

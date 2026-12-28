@@ -31,6 +31,15 @@ extraResources:
       - ffmpeg
       - ffmpeg.exe
       - '*.txt'
+  # and so is what finds the person in front of a camera (GPL 3 too; there is none for a Mac yet)
+  - from: vendor/person
+    to: person
+    filter:
+      - person*
+      - '*.onnx'
+      - '*.dll'
+      - '*.so'
+      - '*.txt'
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
 

@@ -18,7 +18,8 @@ What the owner asked for, and what was found on the way. The steps themselves ar
 - [x] FFmpeg 9.0.2 instead of 6.0 (live since 1.1.282; not tried with a real graphics card before that). For Windows it is built from its source (`tools/ffmpeg/build.sh`), because the ready-made ones need the
   newest graphics drivers, and whoever has an older one would record with the processor. It can't use the internet. `test/ffmpeg.test.ts` holds every setting for a graphics card against it.
 - [x] The bar with Stop is there during every recording, whatever happens to it (`test/e2e/bar.cjs`, lane "bar"), and other programs can record the app's own windows (live since 1.1.282).
-- [ ] A better cut-out for the camera's background: hands, fast movement, a grainy webcam. A network of our own is learning that.
-- [x] The camera's background: blurred, or a picture instead (live since 1.1.272; still to be seen with a real webcam). Worked out on the person's own computer with a small network (`src/renderer/cutout`,
+- [ ] A better cut-out for the camera's background: hands, fast movement, a grainy webcam, a dark room. With Robust Video Matting, in a program of its own (`tools/person`, `src/main/person.ts`;
+  GPL 3, so its source has to stay public, like FFmpeg's). Built, being tried on Windows; not live yet. There is none for a Mac yet: there the choice says so.
+- [x] The camera's background: blurred, or a picture instead (live since 1.1.272; still to be seen with a real webcam). Worked out on the person's own computer (`src/renderer/cutout`,
   `src/main/cutout.ts`, `src/main/compose.ts`); tested from choosing it to the finished video by `test/e2e/background.cjs` (lane "background"). When it can't be made nothing is saved:
   the room is never shown instead.

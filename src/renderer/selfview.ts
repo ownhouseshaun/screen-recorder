@@ -13,7 +13,7 @@ void navigator.mediaDevices
     const { cameraBackground } = await window.api.getSettings()
     if (cameraBackground.kind === 'none') return
     const url = await new BackgroundChoice(window.api, () => undefined, { none: '' }).set(cameraBackground)
-    const cutout = new LiveCutout(v, { mirror: true, rest: 3 })
+    const cutout = new LiveCutout(window.api, v, { mirror: true, rest: 3, careful: true })
     v.after(cutout.canvas)
     cutout.set(cameraBackground, url)
   })

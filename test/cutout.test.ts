@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createRequire } from 'node:module'
 import { composeArgs } from '../src/main/compose.ts'
-import { AS_IT_IS, Calm, cleanBackground, even, PICTURES, shrink, sigmaOf } from '../src/shared/cutout.ts'
+import { AS_IT_IS, cleanBackground, liveSize, LOOK, lookOf, maskSize, PICTURES, sigmaOf, tooSlow } from '../src/shared/cutout.ts'
 
 const ffmpeg = createRequire(import.meta.url)('../scripts/ffmpeg.cjs') as string
 const ff = (...args: string[]): Buffer => {
@@ -23,94 +23,55 @@ test('what is behind the person is always something the app knows', () => {
   for (const p of PICTURES) assert.ok(existsSync(join(import.meta.dirname, `../resources/backgrounds/${p.id}.webp`)), p.id)
 })
 
-/** A grey picture with a light square in it, with the grain of a webcam: red, green and blue after each other. */
-const W = 96, H = 64
-const seen = (at: number, seed: number): Float32Array => {
-  let r = seed * 7919 + 1
-  const grain = (): number => ((r = (r * 48271) % 2147483647) / 2147483647 - 0.5) * 0.16
-  const one = Float32Array.from({ length: W * H }, (_, i) => (i % W >= at && i % W < at + 24 && i / W > 16 ? 0.75 : 0.3))
-  return Float32Array.from({ length: W * H * 3 }, (_, i) => one[i % (W * H)] + grain())
+test('the person is looked for in a picture of the same shape, small enough to be quick', () => {
+  assert.deepEqual(maskSize({ width: 1920, height: 1080 }), { w: 960, h: 540 })
+  assert.deepEqual(maskSize({ width: 640, height: 480 }), { w: 640, h: 480 })
+  assert.deepEqual(liveSize({ width: 1280, height: 720 }), { w: 480, h: 270 })
+  assert.deepEqual(liveSize({ width: 720, height: 1280 }), { w: 270, h: 480 })
+  for (const m of [{ width: 641, height: 359 }, { width: 40, height: 1000 }]) for (const s of [maskSize(m), liveSize(m)]) assert.ok(s.w % 2 === 0 && s.h % 2 === 0 && s.w >= 32 && s.h >= 32, JSON.stringify(s))
+  assert.equal(lookOf({ w: 960, h: 540 }, LOOK.good), 384)
+  assert.equal(lookOf({ w: 270, h: 480 }, LOOK.good), 216)
+})
+
+test('only when it is slow again and again does it look less closely', () => {
+  assert.equal(tooSlow(Array(7).fill(200)), false)
+  assert.equal(tooSlow([20, 20, 20, 400, 30, 20, 400, 25]), false)
+  assert.equal(tooSlow([70, 80, 90, 60, 70, 20, 65, 75]), true)
+})
+
+const person = createRequire(import.meta.url)('../scripts/person.cjs') as string
+const [PW, PH] = [480, 270]
+/** What the program says about pictures: an outline for each. `flags`: with "live", the byte before each picture. */
+const outlines = (pictures: Buffer, flags?: number[]): Buffer => {
+  const one = PW * PH * 3
+  const input = flags ? Buffer.concat(flags.flatMap((f, i) => [Buffer.from([f]), pictures.subarray(i * one, (i + 1) * one)])) : pictures
+  const r = spawnSync(person, [PW, PH, LOOK.good, 2, ...(flags ? ['live'] : [])].map(String), { input, maxBuffer: 1e9 })
+  assert.equal(r.status, 0, String(r.stderr))
+  return r.stdout
 }
-/** What a network says that isn't quite sure: right, give or take a little, with another opinion every time. */
-const said = (at: number, seed: number, unsure: number): Float32Array => {
-  let r = seed * 104729 + 3
-  return Float32Array.from({ length: W * H }, (_, i) => {
-    r = (r * 48271) % 2147483647
-    return Math.min(1, Math.max(0, (i % W >= at && i % W < at + 24 && i / W > 16 ? 0.85 : 0.15) + (r / 2147483647 - 0.5) * unsure))
-  })
-}
+const filmed = (filter: string, n: number): Buffer => spawnSync(ffmpeg, ['-v', 'error', '-i', join(import.meta.dirname, 'fixtures', 'person.mp4'), '-vf', `${filter}scale=${PW}:${PH}`, '-frames:v', String(n), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e9 }).stdout
+/** How much of the points is said to be something else. */
+const differs = (a: Buffer, b: Buffer): number => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 127 ? 1 : 0), 0) / a.length
 
-test('where nothing moves the outline doesn’t flicker, however grainy the picture is', () => {
-  const calm = new Calm({ w: W, h: H })
-  const free = new Calm({ w: W, h: H })
-  let [with_, without] = [0, 0]
-  let a = new Uint8Array(W * H), b = new Uint8Array(W * H)
-  for (let k = 0; k < 24; k++) {
-    free.forget()
-    const [now, raw] = [calm.next(seen(30, k), said(30, k, 0.9)), free.next(seen(30, k), said(30, k, 0.9))]
-    if (k > 6) for (let i = 0; i < W * H; i++) {
-      with_ += Math.abs(now[i] - a[i])
-      without += Math.abs(raw[i] - b[i])
-    }
-    a = now
-    b = raw
+test('the program that finds the person: one outline for every picture, in a dark and grainy room too', { skip: !existsSync(person) && 'not on this computer' }, () => {
+  const n = 12
+  const day = outlines(filmed('', n))
+  assert.equal(day.length, PW * PH * n)
+  const at = (k: number, x: number, y: number): number => day[k * PW * PH + Math.round(y * PH) * PW + Math.round(x * PW)]
+  for (const k of [0, 5, n - 1]) {
+    for (const [x, y] of [[0.7, 0.35], [0.7, 0.6], [0.6, 0.95]]) assert.ok(at(k, x, y) > 250, `picture ${k}: a piece of them is missing at ${x}, ${y}`)
+    for (const [x, y] of [[0.02, 0.05], [0.1, 0.3], [0.98, 0.1], [0.3, 0.5], [0.25, 0.9]]) assert.ok(at(k, x, y) < 5, `picture ${k}: a piece of the room is there at ${x}, ${y}`)
   }
-  assert.ok(with_ < without * 0.45, `it changes ${(with_ / without).toFixed(2)} times as much as without`)
+  const evening = outlines(filmed('eq=brightness=-0.25:contrast=0.5,noise=alls=14:allf=t,', n))
+  assert.ok(differs(day, evening) < 0.02, `in the dark ${(differs(day, evening) * 100).toFixed(1)}% is seen otherwise`)
 })
 
-test('where somebody moves it is there at once: nothing of the room stays behind them, and nothing of them is cut off', () => {
-  const calm = new Calm({ w: W, h: H })
-  let out = new Uint8Array(W * H)
-  for (let k = 0; k < 8; k++) out = calm.next(seen(20, k), said(20, k, 0.1))
-  // a hand that goes 12 points further with every picture
-  for (let k = 1; k <= 4; k++) {
-    const at = 20 + k * 12
-    out = calm.next(seen(at, 50 + k), said(at, 50 + k, 0.1))
-    const row = out.subarray(40 * W, 41 * W)
-    for (let x = 0; x < W; x++) {
-      if (x >= at && x < at + 24) assert.ok(row[x] > 235, `picture ${k}: a piece of the hand is missing at ${x} (${row[x]})`)
-      else assert.ok(row[x] < 20, `picture ${k}: a piece of the room is seen at ${x} (${row[x]})`)
-    }
-  }
-})
-
-test('in a dark room too: whoever moves there is not taken for somebody who sits still', () => {
-  const calm = new Calm({ w: W, h: H })
-  // (an evening with one lamp, a tenth of the light, and an arm that is hardly lighter than the couch behind it)
-  const dark = (at: number, seed: number): Float32Array => seen(at, seed).map((v) => (0.3 + (v - 0.3) / 3) * 0.1)
-  let out = new Uint8Array(W * H)
-  for (let k = 0; k < 8; k++) out = calm.next(dark(20, k), said(20, k, 0.1))
-  out = calm.next(dark(32, 60), said(32, 60, 0.1))
-  const row = out.subarray(40 * W, 41 * W)
-  for (let x = 0; x < W; x++) {
-    if (x >= 32 && x < 56) assert.ok(row[x] > 235, `a piece of the hand is missing at ${x} (${row[x]})`)
-    else assert.ok(row[x] < 20, `a piece of the room is seen at ${x} (${row[x]})`)
-  }
-})
-
-test('the light is evened out exactly as it was when the network learned', () => {
-  // (the numbers come from even() in tools/person-finder/data.py, for the same picture)
-  const cases: Array<[number, number[], number]> = [[0.12, [0.3768, 0.3011, 0.4063, 0.3171], 0.3831], [0.3, [0.3292, 0.1991, 0.3899, 0.2235], 0.4125], [1, [0.3292, 0.1991, 0.3899, 0.2235], 0.4125]]
-  for (const [k, points, mean] of cases) {
-    const n = W * H, rgb = new Float32Array(n * 3)
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      rgb[y * W + x] = (((x * 7 + y * 3) % 97) / 96) * k
-      rgb[n + y * W + x] = (((x * 5 + y * 11) % 89) / 88) * k * 0.8
-      rgb[2 * n + y * W + x] = (((x * 3 + y * 13) % 83) / 82) * k * 0.6
-    }
-    const got = even(rgb, { w: W, h: H })
-    const at = [[3, 4, 0], [50, 20, 1], [90, 60, 2], [17, 33, 0]].map(([x, y, c]) => got[c * n + y * W + x])
-    at.forEach((v, i) => assert.ok(Math.abs(v - points[i]) < 0.002, `light ${k}, point ${i}: ${v} instead of ${points[i]}`))
-    assert.ok(Math.abs(got.reduce((a, b) => a + b, 0) / got.length - mean) < 0.002, `light ${k}: the mean`)
-  }
-})
-
-test('a smaller picture is the mean of the big one, of any shape', () => {
-  const big = new Uint8Array(200 * 100 * 4)
-  for (let i = 0; i < 200 * 100; i++) big.set(i % 200 < 100 ? [255, 0, 51, 9] : [0, 255, 102, 9], i * 4)
-  const small = shrink(big, 200, 100, 4, { w: 20, h: 8 })
-  const at = (x: number, y: number): number[] => [0, 1, 2].map((c) => Math.round(small[c * 160 + y * 20 + x] * 100) / 100)
-  assert.deepEqual([at(3, 4), at(15, 7)], [[1, 0, 0.2], [0, 1, 0.4]])
+test('the program that finds the person: when they suddenly are somewhere else nothing of where they were stays behind', { skip: !existsSync(person) && 'not on this computer' }, () => {
+  const here = filmed('', 4), there = filmed('hflip,', 4)
+  const one = PW * PH
+  const after = outlines(Buffer.concat([here, there.subarray(0, one * 3)]), [1, 0, 0, 0, 1])
+  const alone = outlines(there.subarray(0, one * 3), [1])
+  assert.deepEqual(after.subarray(4 * one), alone, 'the picture after a jump is as if it was the first')
 })
 
 test('the finished picture: the person as they were, another room, and nothing of them in the blur', () => {

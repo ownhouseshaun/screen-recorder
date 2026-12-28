@@ -242,7 +242,7 @@ async function showBackground(): Promise<void> {
   const url = await camBackground.set(v)
   if (v.kind === 'none' && !cutout) return
   if (!cutout && previewStream && !noLive) {
-    cutout = new LiveCutout(el.camPreview, { mirror: true, rest: 0.5 })
+    cutout = new LiveCutout(api, el.camPreview, { mirror: true, rest: 0.5 })
     cutout.onFail = () => {
       cutout = null
       noLive = true

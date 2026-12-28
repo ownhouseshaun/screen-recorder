@@ -116,7 +116,20 @@ export interface OwnPicturesApi {
   removePicture(id: string): Promise<void>
 }
 
-export interface Api extends OwnPicturesApi {
+/** Another background behind the person, seen live (see main/person.ts). */
+export interface PersonApi {
+  /** Whether that is possible on this computer. */
+  canFindPerson(): Promise<boolean>
+  /**
+   * How much of every point is the person (0–255), or null when it can't be done. `who`: a number for each camera that is seen. `rgb`: three bytes a point. `first`: this picture has nothing to do with the one before.
+   * `careful`: a recording is running, and that comes first.
+   */
+  findPerson(who: number, rgb: Uint8Array, w: number, h: number, how: { first: boolean; careful: boolean }): Promise<Uint8Array | null>
+  /** It isn't needed any more for now. */
+  personDone(who: number): void
+}
+
+export interface Api extends OwnPicturesApi, PersonApi {
   getCapabilities(refresh?: boolean): Promise<Capabilities>
   getSettings(): Promise<Settings>
   setSettings(patch: Partial<Settings>): Promise<Settings>
@@ -188,25 +201,11 @@ export interface AssetSave {
 
 export type EditorLoad = { source: EditorSource } | { error: string }
 
-/** How the pictures of the camera come, in which the person has to be found (see main/cutout.ts). */
-export interface MaskJob {
-  /** Which job this is: what is said about one that was stopped counts for nothing. */
-  id: number
-  w: number
-  h: number
-  frames: number
-}
-
-export interface EditorApi extends OwnPicturesApi {
+export interface EditorApi extends OwnPicturesApi, PersonApi {
   /** What is behind the person now. */
   setBackground(look: CameraBackground): Promise<void>
-  onMakeMasks(cb: (job: MaskJob) => void): void
-  /** Somebody waits for them. */
-  onHurry(cb: () => void): void
-  masksNext(id: number, count: number): Promise<Uint8Array>
-  masksPut(id: number, masks: Uint8Array): Promise<void>
-  /** `ok`: every picture was looked at. */
-  masksEnd(id: number, ok: boolean): Promise<void>
+  /** How far it is with finding the person in every picture of the camera, for the finished video (0–1; 1: nothing is being done any more). */
+  onMasks(cb: (part: number) => void): void
   /** What is being done while a video is made ('': the usual). */
   onStage(cb: (text: string) => void): void
   load(): Promise<EditorLoad>

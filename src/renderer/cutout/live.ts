@@ -1,15 +1,18 @@
-import { LIVE, type CameraBackground } from '../../shared/cutout.ts'
+import type { PersonApi } from '../../shared/api.ts'
+import { liveSize, type CameraBackground } from '../../shared/cutout.ts'
 import { Painter } from './paint.ts'
-import { Helper } from './team.ts'
 
 /**
  * Shows a video of a person in front of another background, while it plays. The canvas always shows a picture together with its own mask; when the computer can't do
  * them all it leaves some out, and never falls behind.
  */
 export class LiveCutout {
+  private static last = 0
+  private readonly who = ++LiveCutout.last
   readonly canvas = document.createElement('canvas')
   private painter: Painter | null = null
-  private helper: Helper | null = null
+  /** The small copy of the picture in which the person is looked for. */
+  private pen: OffscreenCanvasRenderingContext2D | null = null
   private look: CameraBackground = { kind: 'none', amount: 55, picture: '' }
   private shown = ''
   private busy = false
@@ -26,12 +29,18 @@ export class LiveCutout {
   onFail: ((why: string) => void) | null = null
 
   /**
-   * `rest`: after a picture it does nothing for this many times as long as that took. While a recording runs that comes first, and this only gets what is left over.
+   * `rest`: after a picture it does nothing for this many times as long as that took. `careful`: a recording is running; that comes first, and this only gets what is left over.
    */
-  constructor(private readonly video: HTMLVideoElement, private readonly opts: { mirror?: boolean; rest?: number } = {}) {
+  constructor(private readonly api: PersonApi, private readonly video: HTMLVideoElement, private readonly opts: { mirror?: boolean; rest?: number; careful?: boolean } = {}) {
     this.canvas.width = 640
     this.canvas.height = 360
     for (const ev of ['seeked', 'loadeddata', 'playing'] as const) video.addEventListener(ev, this.wake)
+    for (const ev of ['seeking', 'emptied'] as const) video.addEventListener(ev, this.jump)
+  }
+
+  /** The next picture is from another moment: what was seen until now says nothing about it. */
+  private readonly jump = (): void => {
+    this.first = true
   }
 
   private readonly wake = (): void => {
@@ -62,7 +71,6 @@ export class LiveCutout {
   private start(): boolean {
     try {
       this.painter ??= new Painter(this.canvas, false, !!this.opts.mirror)
-      this.helper ??= new Helper()
       return true
     } catch (e) {
       this.fail(e as Error)
@@ -99,12 +107,15 @@ export class LiveCutout {
     let full: ImageBitmap | null = null
     try {
       full = await createImageBitmap(this.video)
-      const small = await createImageBitmap(full, { resizeWidth: LIVE.w, resizeHeight: LIVE.h, resizeQuality: 'medium' })
-      const mask = await this.helper!.ask<Uint8Array>({ what: 'live', picture: small, first: this.first }, [small])
+      const size = liveSize(full)
+      const small = await createImageBitmap(full, { resizeWidth: size.w, resizeHeight: size.h, resizeQuality: 'medium' })
+      const first = this.first
+      this.first = false
+      const mask = await this.api.findPerson(this.who, this.pointsOf(small), size.w, size.h, { first, careful: !!this.opts.careful })
       if (!this.closed) {
-        this.first = false
+        if (!mask) throw new Error('The person can’t be found on this computer.')
         if (this.canvas.width !== full.width || this.canvas.height !== full.height) Object.assign(this.canvas, { width: full.width, height: full.height })
-        this.painter!.setMask(mask, LIVE)
+        this.painter!.setMask(mask, size)
         this.painter!.draw(full, this.look)
         this.count++
         this.took = performance.now() - t
@@ -127,11 +138,29 @@ export class LiveCutout {
     }
   }
 
+  /** Its red, green and blue, a byte each. */
+  private pointsOf(small: ImageBitmap): Uint8Array {
+    const { width: w, height: h } = small
+    if (!this.pen || this.pen.canvas.width !== w || this.pen.canvas.height !== h) this.pen = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!
+    this.pen.drawImage(small, 0, 0)
+    small.close()
+    const all = this.pen.getImageData(0, 0, w, h).data
+    const rgb = new Uint8Array(w * h * 3)
+    for (let from = 0, to = 0; from < all.length; from += 4) {
+      rgb[to++] = all[from]
+      rgb[to++] = all[from + 1]
+      rgb[to++] = all[from + 2]
+    }
+    return rgb
+  }
+
   close(): void {
+    if (this.closed) return
     this.closed = true
     this.ticket++
     for (const ev of ['seeked', 'loadeddata', 'playing'] as const) this.video.removeEventListener(ev, this.wake)
-    this.helper?.close()
+    for (const ev of ['seeking', 'emptied'] as const) this.video.removeEventListener(ev, this.jump)
+    this.api.personDone(this.who)
     this.painter?.close()
     this.canvas.remove()
   }

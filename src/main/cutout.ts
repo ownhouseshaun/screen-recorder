@@ -1,139 +1,84 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { once } from 'node:events'
 import { existsSync, renameSync, rmSync } from 'node:fs'
-import type { MaskJob } from '../shared/api.ts'
-import { FULL } from '../shared/cutout.ts'
+import { maskSize } from '../shared/cutout.ts'
 import { ffmpegPath, letGo } from './ffmpeg.ts'
+import { rank, startPerson } from './person.ts'
 import { probeMedia } from './verify.ts'
 
 /**
- * The camera with another background, for the finished video. In two steps: for every picture of the camera a mask is made once (white is the person; the network that
- * finds them runs in the editor's window, see renderer/cutout), and FFmpeg puts the person in front of whatever was chosen (compose.ts). The camera's own file is never
- * changed.
+ * The camera with another background, for the finished video. In two steps: for every picture of the camera a mask is made once (white is the person, see person.ts), and
+ * FFmpeg puts the person in front of whatever was chosen (compose.ts). The camera's own file is never changed.
  */
-
-/** How many bytes are kept ready. */
-const ENOUGH = 40_000_000
-
-/** Hands out the pictures of a camera recording one bunch after the other, and writes down the masks that come back. */
 export class MaskMaker {
-  private from: ChildProcess | null = null
-  private to: ChildProcess | null = null
-  private size = 0
-  private done: Promise<number | null> | null = null
-  private part = ''
-  private out = ''
-  private given = 0
-  /** What FFmpeg has given and nobody has taken yet. (It is taken out of its pipe at once: Node throws away what is still in there when a program ends.) */
-  private store: Buffer[] = []
-  private waiting = 0
-  private ended = false
-  private wake: () => void = () => undefined
-  private camera = ''
   /** Every program that has a file of the recording open, and which job it is now: a job that was stopped does nothing more. */
   private readonly running = new Set<ChildProcess>()
   private turn = 0
-  private taken = 0
+  private part = ''
+  private quiet = true
 
-  async begin(camera: string, out: string): Promise<MaskJob | null> {
+  /**
+   * Makes the masks of a camera recording. True when there is one for every picture. It works quietly, while the person goes on with their work, until somebody waits for
+   * it (`hurry`). `progress`: 0–1.
+   */
+  async make(camera: string, out: string, progress: (part: number) => void): Promise<boolean> {
     const before = this.stop()
     const turn = this.turn
     const [meta] = await Promise.all([probeMedia(camera), before])
-    if (turn !== this.turn || !meta || !meta.width || !meta.height) return null
-    // (the size the network looks at, whatever the shape of the picture: the mask is stretched to it again when it is used)
-    const { w, h } = FULL
-    this.size = w * h
-    this.out = out
-    this.part = `${out}.part`
-    this.given = this.taken = this.waiting = 0
-    this.store = []
-    this.ended = false
-    this.camera = camera
-    const quiet = ['-hide_banner', '-loglevel', 'error']
-    this.from = spawn(ffmpegPath(), [...quiet, '-nostdin', '-i', camera, '-map', '0:v:0', '-vf', `scale=${w}:${h}:flags=area`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
-    this.to = spawn(ffmpegPath(), [...quiet, '-y', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${w}x${h}`, '-r', String(meta.fps || 30), '-i', '-', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'gray', '-color_range', 'pc', '-f', 'matroska', this.part], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
-    const from = this.from
-    from.stdout!.on('data', (b: Buffer) => {
-      if (this.from !== from) return
-      this.store.push(b)
-      this.waiting += b.length
-      if (this.waiting > ENOUGH) from.stdout!.pause()
-      this.wake()
+    if (turn !== this.turn || !meta || !meta.width || !meta.height) return false
+    const { w, h } = maskSize(meta)
+    const part = (this.part = `${out}.part`)
+    const said = ['-hide_banner', '-loglevel', 'error']
+    const from = spawn(ffmpegPath(), [...said, '-nostdin', '-i', camera, '-map', '0:v:0', '-vf', `scale=${w}:${h}:flags=area`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    const person = startPerson({ w, h }, { live: false })
+    const to = spawn(ffmpegPath(), [...said, '-y', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${w}x${h}`, '-r', String(meta.fps || 30), '-i', '-', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'gray', '-color_range', 'pc', '-f', 'matroska', part], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
+    const all = [from, person, to]
+    const ends = all.map((p) => {
+      this.follow(p)
+      rank(p, this.quiet)
+      return new Promise<boolean>((resolve) => {
+        p.once('error', () => resolve(false))
+        p.once('close', (code) => resolve(code === 0))
+      })
     })
-    for (const ev of ['end', 'close'] as const) from.stdout!.once(ev, () => {
-      if (this.from !== from) return
-      this.ended = true
-      this.wake()
+    to.stdin!.on('error', () => undefined)
+    // when one of them stops too early the others have nothing left to do
+    ends.forEach((end) => void end.then((ok) => (ok ? undefined : all.forEach((p) => p.kill('SIGKILL')))))
+    const frames = Math.max(1, Math.round(meta.duration * (meta.fps || 30)))
+    let done = 0
+    let told = 0
+    person.stdout!.on('data', (b: Buffer) => {
+      done += b.length
+      if (turn !== this.turn || Date.now() - told < 250) return
+      told = Date.now()
+      progress(Math.min(0.99, done / (w * h) / frames))
     })
-    this.to.stdin!.on('error', () => undefined)
-    this.follow(this.from)
-    this.follow(this.to)
-    this.done = new Promise((resolve) => {
-      this.to!.once('close', resolve)
-      this.to!.once('error', () => resolve(null))
-    })
-    return { id: turn, w, h, frames: Math.max(1, Math.round(meta.duration * (meta.fps || 30))) }
-  }
-
-  /** The next pictures (at most this many); empty when there are no more. */
-  async next(id: number, count: number): Promise<Uint8Array> {
-    const one = this.size * 3
-    if (!one || id !== this.turn) return new Uint8Array()
-    const want = one * Math.min(60, Math.max(1, Math.round(count)))
-    while (this.waiting < want && !this.ended) await new Promise<void>((resolve) => (this.wake = resolve))
-    if (id !== this.turn) return new Uint8Array()
-    const got: Buffer[] = []
-    let n = 0
-    while (n < want && this.store.length) {
-      const b = this.store.shift()!
-      const take = Math.min(b.length, want - n)
-      got.push(b.subarray(0, take))
-      if (take < b.length) this.store.unshift(b.subarray(take))
-      n += take
-    }
-    this.waiting -= n
-    if (this.waiting < ENOUGH / 2) this.from?.stdout?.resume()
-    const whole = Math.floor(n / one)
-    this.given += whole
-    return Buffer.concat(got, n).subarray(0, whole * one)
-  }
-
-  /** The masks of the pictures that were handed out, in the same order. */
-  async put(id: number, masks: Uint8Array): Promise<void> {
-    const to = this.to?.stdin
-    if (id !== this.turn || !to || to.destroyed || masks.length % this.size) return
-    this.taken += masks.length / this.size
-    if (!to.write(Buffer.from(masks.buffer, masks.byteOffset, masks.byteLength))) await Promise.race([once(to, 'drain'), once(to, 'close')]).catch(() => undefined)
-  }
-
-  /** There were no more. True when there is a mask for every picture. */
-  async end(id: number): Promise<boolean> {
-    if (id !== this.turn || !this.to || !this.done) return false
-    const turn = this.turn
-    this.to.stdin!.end()
-    const code = await this.done
+    from.stdout!.on('error', () => undefined).pipe(person.stdin!)
+    person.stdout!.on('error', () => undefined).pipe(to.stdin!)
+    const well = (await Promise.all(ends)).every(Boolean)
     if (turn !== this.turn) return false
     // one mask for every picture, or the person would be in the wrong place, or gone, in a part of the video
-    const [want, got] = code === 0 && existsSync(this.part) ? await Promise.all([this.picturesIn(this.camera), this.picturesIn(this.part)]) : [0, 0]
+    const [want, got] = well && existsSync(part) ? await Promise.all([this.picturesIn(camera), this.picturesIn(part)]) : [0, 0]
     if (turn !== this.turn) return false
-    const ok = want > 0 && want === got && this.given === this.taken
+    const ok = want > 0 && want === got
     if (ok) {
-      rmSync(this.out, { force: true })
-      renameSync(this.part, this.out)
-    } else rmSync(this.part, { force: true })
-    this.from = this.to = this.done = null
+      rmSync(out, { force: true })
+      renameSync(part, out)
+    } else rmSync(part, { force: true })
+    this.part = ''
     return ok
+  }
+
+  /** Somebody waits for it: as fast as the computer can. */
+  hurry(): void {
+    this.quiet = false
+    for (const p of this.running) rank(p, false)
   }
 
   /** Stops it, whatever it is doing. The answer comes when no program has a file of the recording open any more. */
   async stop(): Promise<void> {
     this.turn++
-    this.ended = true
-    this.wake()
-    this.store = []
-    this.waiting = 0
+    this.quiet = true
     const part = this.part
-    this.from = this.to = this.done = null
     this.part = ''
     await Promise.all([...this.running].map(letGo))
     if (part) rmSync(part, { force: true })

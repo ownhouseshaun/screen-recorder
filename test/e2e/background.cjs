@@ -10,6 +10,7 @@ const { spawnSync } = require('node:child_process')
 const ROOT = path.resolve(__dirname, '../..')
 const target = process.argv[2] && path.resolve(process.argv[2])
 const FFMPEG = require('../../scripts/ffmpeg.cjs')
+const isWin = process.platform === 'win32'
 const RESULTS = path.join(ROOT, 'test-results', 'background')
 fs.rmSync(RESULTS, { recursive: true, force: true })
 fs.mkdirSync(RESULTS, { recursive: true })
@@ -77,6 +78,14 @@ async function main() {
     check('Background: a picture of their own is used at once, and remembered', !!mine && ROOM.every((r) => orange(colour(live, r))) && !orange(colour(live, FACE)), `${JSON.stringify(mine)} ${ROOM.map((r) => colour(live, r)).join(' / ')} face ${colour(live, FACE)}`)
     const kept = fs.readdirSync(path.join(dir, 'data', 'backgrounds'))
     check('Background: it is kept on this computer, no bigger than a screen', kept.length === 1 && /1920x110\d/.test(ff(['-hide_banner', '-i', path.join(dir, 'data', 'backgrounds', kept[0])]).stderr.toString()), kept.join())
+
+    // (it is a program of its own, and one that runs quietly: no window, and nothing left over)
+    check('Background: one program finds the person for the one picture that is seen', atWork() === 1, `${atWork()}`)
+    if (!isWin) spawnSync('pkill', ['-KILL', '-x', 'person'])
+    else spawnSync('taskkill', ['/F', '/IM', 'person.exe'], { windowsHide: true })
+    await sleep(2500)
+    const after = await seen(panel, '#camera-row canvas', true)
+    check('Background: when that program is stopped by something else it is started again, and the room stays hidden', atWork() === 1 && ROOM.every((r) => orange(colour(after, r))) && !(await panel.isVisible('#cam-bg .cbg-note')), `${atWork()}; ${ROOM.map((r) => colour(after, r)).join(' / ')}`)
 
     // ---- while recording ----
     await panel.click('#record')
@@ -216,9 +225,16 @@ async function main() {
   } finally {
     await app.close().catch(() => undefined)
   }
+  check('Background: when the app has closed, the program that finds the person has ended too', await until(() => atWork() === 0, 8000), `${atWork()} left`)
   await sleep(600)
   const asked = [...new Set([...fs.readFileSync(net, 'utf8').matchAll(/"(?:url|original_url)":"([^"]+)"/g)].map((m) => m[1]))].filter((u) => /^(https?|wss?):/.test(u) && !/^http:\/\/127\.0\.0\.1[:/]/.test(u))
   check('Background: all of it without asking the internet for anything', !asked.length, asked.join(' '))
+}
+
+/** How many of the programs that find the person run on this computer. */
+function atWork() {
+  const said = isWin ? spawnSync('tasklist', ['/FI', 'IMAGENAME eq person.exe', '/NH', '/FO', 'CSV'], { encoding: 'utf8', windowsHide: true }).stdout : spawnSync('pgrep', ['-x', 'person'], { encoding: 'utf8' }).stdout
+  return (said.match(isWin ? /person\.exe/gi : /\d+/g) ?? []).length
 }
 
 /** A computer whose graphics card can't draw it live: that is said, and the finished video has it all the same. */
