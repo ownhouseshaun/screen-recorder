@@ -39,9 +39,10 @@ try {
   foreach ($busy in $false, $true) {
     [N]::Busy($busy)
     foreach ($h in $helpers.Split(';')) {
-      $all = foreach ($wait in 500, 900, 1500) { for ($i = 0; $i -lt $times; $i++) { "$wait>" + [N]::Try($h, $wait, $x, $y, 'edit Customer') } }
+      $missed = ''
+      $all = foreach ($wait in 500, 900, 1500) { for ($i = 0; $i -lt $times; $i++) { $ms = [N]::Try($h, $wait, $x, $y, 'edit Customer'); if ($ms -lt 0) { $missed += " | missed: $([N]::Last)" }; "$wait>$ms" } }
       $heard = @($all | Where-Object { $_ -notmatch '>-2$' }); $named = @($heard | Where-Object { $_ -notmatch '>-1$' })
-      "$([IO.Path]::GetFileName($h))$(if ($busy) { ', busy computer' }): $($named.Count) of $($heard.Count) named | $($all -join ' ') | last: $([N]::Last)"
+      "$([IO.Path]::GetFileName($h))$(if ($busy) { ', busy computer' }): $($named.Count) of $($heard.Count) named | $($all -join ' ') | last: $([N]::Last)$missed"
     }
   }
 } finally { [N]::Busy($false) }
