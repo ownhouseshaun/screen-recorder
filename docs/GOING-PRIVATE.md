@@ -15,6 +15,10 @@ updates. The owner agrees to every step before it is done.
 | 4 | The owner's computer moves to the Store version | after 3 | yes |
 | 5 | The repository becomes private. The update page is closed with it | after 4 | yes |
 
+**What has to stay public.** FFmpeg is under the GPL: whoever has the app may have the source code of the FFmpeg in it. That is on the page `ffmpeg-9.0.2-1` of this repository
+(`THIRD_PARTY_NOTICES.md` points there), and would be closed with it. So before step 5 those files get a small public place of their own, and `scripts/ffmpeg.cjs` and the notices point to that.
+Nothing of Screen Snap itself is in them.
+
 **What changes after that.** Updates go through Microsoft's check (up to three working days) instead of 30 minutes. Tests on Windows are free for public code only: for private code GitHub asks
 0.010 dollars a minute for Windows after the free minutes of the month; one update is about 150 minutes here, and more on the slower computers that private code gets.
 
