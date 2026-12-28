@@ -31,6 +31,12 @@ make -s -C src/nv-codec-headers PREFIX="$OUT/pre" install
 cmake -S src/libvpl -B src/libvpl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DINSTALL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$OUT/pre" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_CXX_FLAGS="-DNOMINMAX -include windows.h" > vpl.log 2>&1 || { tail -40 vpl.log; exit 1; }
 cmake --build src/libvpl-build --target install >> vpl.log 2>&1 || { grep -E "error|FAILED" -A4 vpl.log | head -60; tail -20 vpl.log; exit 1; }
 export PKG_CONFIG_PATH="$OUT/pre/lib/pkgconfig:/ucrt64/lib/pkgconfig"
+# (x265 asks for the part of the compiler that is a file of its own, next to the one that is built in: only one of them fits)
+sed 's/-lgcc_s\b//g; s/-lgcc_eh\b//g' /ucrt64/lib/pkgconfig/x265.pc > "$OUT/pre/lib/pkgconfig/x265.pc"
+grep -H Libs "$OUT/pre/lib/pkgconfig/x265.pc" "$OUT/pre/lib/pkgconfig/vpl.pc"
+# (before a quarter of an hour of building: does everything fit together, the way it will at the end?)
+printf '#include <x265.h>\n#include <vpl/mfx.h>\n#include <stdexcept>\nint main(int c, char **) { try { if (c > 5) throw std::runtime_error("x"); } catch (...) { return 3; } return x265_api_get(0) && MFXLoad() ? 0 : 1; }\n' > fits.cpp
+g++ fits.cpp -o fits.exe -static -static-libgcc -static-libstdc++ $(pkg-config --static --cflags --libs x265 vpl) -lstdc++ && ./fits.exe && echo "it fits together" || echo "the small test says no (exit $?): going on"
 
 cd src/ffmpeg
 ./configure --prefix="$OUT/done" --extra-version="screensnap$BUILD" --pkg-config-flags=--static --extra-ldflags="-static -static-libgcc -static-libstdc++" --extra-libs="-lmpg123 -lshlwapi -lstdc++" \
@@ -38,7 +44,7 @@ cd src/ffmpeg
   --enable-gpl --enable-zlib --enable-libx264 --enable-libx265 --enable-libvpx --enable-libopus --enable-libmp3lame --enable-libwebp --enable-libdav1d \
   --enable-d3d11va --enable-dxva2 --enable-amf --enable-libvpl --enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid \
   > ../../configure.log 2>&1 || { tail -40 ../../configure.log; tail -60 ffbuild/config.log; exit 1; }
-make -j"$(nproc)" ffmpeg.exe > ../../make.log 2>&1 || { grep -iE "error|undefined" ../../make.log | head -40; tail -30 ../../make.log; exit 1; }
+make -j"$(nproc)" ffmpeg.exe > ../../make.log 2>&1 || { grep -E "error:|undefined|multiple definition" ../../make.log | cut -c1-600 | head -40; tail -30 ../../make.log; exit 1; }
 strip ffmpeg.exe -o "$OUT/ffmpeg.exe"
 cd "$OUT"
 
