@@ -17,7 +17,7 @@ jobs:
         # "published" tries the version people have now, to see that this check finds what is wrong with it (only when asked for)
         # and this version three times over, each on a computer of its own, because some faults only show now and then
         # "real": the installer as people get it, from the outside only; the others look into a twin of it that lets them in (scripts/after-pack.cjs)
-        which: ${{ fromJSON(contains(github.event.head_commit.message, '[often]') && contains(github.event.head_commit.message, '[compare]') && '["1","2","3","4","5","6","real","published"]' || (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compare]')) && '["1","2","3","real","published"]' || contains(github.event.head_commit.message, '[often]') && '["1","2","3","4","5","6"]' || '["1","2","3","real"]') }}
+        which: ${{ fromJSON(contains(github.event.head_commit.message, '[often]') && contains(github.event.head_commit.message, '[compare]') && '["1","2","3","4","5","6","real","published"]' || (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compare]')) && '["1","2","3","real","published"]' || contains(github.event.head_commit.message, '[often]') && '["1","2","3","4","5","6","real","real 2","real 3"]' || '["1","2","3","real"]') }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -46,13 +46,15 @@ jobs:
           curl -sSfL -o "Screen-Snap-Setup-$v.exe" "$feed/Screen-Snap-Setup-$v.exe"
           node test/e2e/everyday.cjs "Screen-Snap-Setup-$v.exe" dist-newer --report
       - name: The real installer, as people get it
-        if: matrix.which == 'real'
+        if: startsWith(matrix.which, 'real')
+        env:
+          ROUNDS: 8
         run: |
           pack() { SNAP_TESTABLE=$1 npx electron-builder --win nsis --publish never "-c.extraMetadata.version=$2" "-c.directories.output=$3" -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1; }
           pack '' 1.9.0 dist-real; pack 1 1.9.0 dist-twin; pack '' 2.0.0 dist-next
           node test/e2e/as-people-get-it.cjs dist-real/Screen-Snap-Setup-1.9.0.exe dist-twin/Screen-Snap-Setup-1.9.0.exe dist-next
       - name: This version
-        if: matrix.which != 'published' && matrix.which != 'real'
+        if: matrix.which != 'published' && !startsWith(matrix.which, 'real')
         run: |
           npx electron-builder --win nsis --publish never -c.extraMetadata.version=1.9.0 -c.directories.output=dist-older -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
           node test/e2e/everyday.cjs dist-older/Screen-Snap-Setup-1.9.0.exe dist-newer

@@ -637,7 +637,9 @@ class Update {
       // The program gets a second name, and the stand-in takes its first one, in one step: there is no moment in which the shortcut has nothing
       // to open. (Taking one away and then putting the other there leaves a few milliseconds, and a click in them gives an error message.)
       if (CreateHardLink(Held, app, IntPtr.Zero)) {
-        for (int i = 0; i < 40; i++) {
+        // (With somebody who keeps clicking there is a copy starting nearly all the time, on a slow computer: so it takes its time, and has it.)
+        DateTime until = DateTime.UtcNow.AddSeconds(10);
+        for (int i = 0; i < 2 || DateTime.UtcNow < until; i++) {
           if (Swap(spare, app)) { Note("the stand-in is in place" + (i > 0 ? " (try " + (i + 1) + ")" : "")); return true; }
           // A program that runs can't be replaced. Someone clicked the shortcut, and the app is starting: it would see the update, leave word that
           // it is wanted and close again. That takes it a second, and with another click there is another one. So this is done for it, at once.
