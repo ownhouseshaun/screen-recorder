@@ -50,7 +50,9 @@ async function main() {
   // ---- the twin the other tests looked into ----
   install(twin)
   await until(() => fs.existsSync(EXE) && version() === NOW, 60000)
-  const looked = { exe: fs.readFileSync(EXE), files: Object.fromEntries(all(DIR).map((f) => [f, sum(path.join(DIR, f))])), lock: locked() }
+  // (the compiler of Windows puts another number in the helper each time, so of that only the size can be the same)
+  const seen = (f) => (/snap-helper\.exe$/.test(f) ? `${fs.statSync(path.join(DIR, f)).size} bytes` : sum(path.join(DIR, f)))
+  const looked = { exe: fs.readFileSync(EXE), files: Object.fromEntries(all(DIR).map((f) => [f, seen(f)])), lock: locked() }
   await kill()
 
   // ---- the real one ----
@@ -60,7 +62,7 @@ async function main() {
   const exe = fs.readFileSync(EXE)
   let differs = 0
   for (let i = 0; i < Math.max(exe.length, looked.exe.length); i++) if (exe[i] !== looked.exe[i]) differs++
-  const files = Object.fromEntries(all(DIR).map((f) => [f, sum(path.join(DIR, f))]))
+  const files = Object.fromEntries(all(DIR).map((f) => [f, seen(f)]))
   const other = [...new Set([...Object.keys(files), ...Object.keys(looked.files)])].filter((f) => files[f] !== looked.files[f] && !/^(Screen Snap|Uninstall Screen Snap)\.exe$/i.test(f))
   check('As people get it: what the other tests looked into is the same, but for the lock (one byte)', /NOT LOCKED/.test(looked.lock) && differs === 1 && !other.length, `${differs} byte of ${exe.length}; other files: ${other.join(', ') || 'all the same'}`)
 
@@ -70,14 +72,14 @@ async function main() {
   await sleep(5000)
   check('As people get it: a click on the desktop opens it, and it stays', open && windows().includes('Screen Snap'), windows().join(', '))
   await until(() => fs.existsSync(path.join(DATA, 'pending')), 20000)
-  press('%+r') // Alt+Shift+R: it counts down from 3
-  await sleep(11000)
+  press('%+r') // Alt+Shift+R: it finds out what this computer can do, and counts down from 3
+  await sleep(17000)
   press('%+r')
   const video = await until(() => { const f = fs.readdirSync(path.join(DATA, 'pending')).find((n) => /^Recording [^.]+\.mp4$/.test(n)); return f && windows().length && path.join(DATA, 'pending', f) }, 60000)
   const said = video ? spawnSync(FFMPEG, ['-hide_banner', '-i', video], { encoding: 'utf8', windowsHide: true }).stderr : ''
   const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(said)
   const seconds = m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : 0
-  check('As people get it: a recording with the keyboard alone, from the first press to the second', seconds > 3 && seconds < 12 && /Video: h264/.test(said), `${seconds} s; ${fs.existsSync(path.join(DATA, 'pending')) ? fs.readdirSync(path.join(DATA, 'pending')).join(', ') : 'nothing'}`)
+  check('As people get it: a recording with the keyboard alone, from the first press to the second', seconds > 3 && seconds < 16 && /Video: h264/.test(said), `${seconds} s; ${fs.existsSync(path.join(DATA, 'pending')) ? fs.readdirSync(path.join(DATA, 'pending')).join(', ') : 'nothing'}`)
   check('As people get it: and the editor opens with it', await until(() => /Review/.test(ps("Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public class W { delegate bool E(IntPtr h, IntPtr p); [DllImport(\"user32.dll\")] static extern bool EnumWindows(E f, IntPtr p); [DllImport(\"user32.dll\")] static extern bool IsWindowVisible(IntPtr h); [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n); public static string All() { var r = new StringBuilder(); EnumWindows((h, p) => { if (IsWindowVisible(h)) { var s = new StringBuilder(200); GetWindowText(h, s, 200); r.Append(s).Append(\"|\"); } return true; }, IntPtr.Zero); return r.ToString(); } }'; [W]::All()")), 60000, 1000))
   await kill()
 
