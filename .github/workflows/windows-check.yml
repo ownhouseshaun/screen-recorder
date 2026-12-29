@@ -20,7 +20,7 @@ jobs:
         # "background" = the camera with another background, from choosing it to the finished video
         # "cut" = the app is killed, closed, robbed of its sound and given broken files; and two people use the same computer
         # "safe" = the app is attacked, and everything it asks of the internet is looked at; "odd" = everything in a folder with signs that many programs trip over
-        parts: ${{ fromJSON(contains(github.event.head_commit.message, '[soak]') && '["soak","soak,withcamera"]' || contains(github.event.head_commit.message, '[cut]') && '["cut"]' || contains(github.event.head_commit.message, '[clicks]') && '["clicks,whole"]' || contains(github.event.head_commit.message, '[new]') && '["formats,screenshots,aishot,ai,panel,updates"]' || '["all","clicks,whole","gone","backdrop,keys,window,guide,upright,share,noise","studio,region,cancel,updates,maximum,transcript,words,play,discard","pause,camera,quality,long,speed","formats,screenshots,aishot,ai,panel,howto","ailook,aivideo,edit,saveas,projects,switch","safe","cut","background","bar","odd,screenshots,guide,transcript,words,noise,region","odd,pause,camera,formats,saveas,projects,updates,howto"]') }}
+        parts: ${{ fromJSON(contains(github.event.head_commit.message, '[soak]') && '["soak","soak,withcamera"]' || contains(github.event.head_commit.message, '[cut]') && '["cut kill","cut quit","cut sound","cut pieces","cut broken","cut awake","cut saving","cut people"]' || contains(github.event.head_commit.message, '[clicks]') && '["clicks,whole"]' || contains(github.event.head_commit.message, '[new]') && '["formats,screenshots,aishot,ai,panel,updates"]' || '["all","clicks,whole","gone","backdrop,keys,window,guide,upright,share,noise","studio,region,cancel,updates,maximum,transcript,words,play,discard","pause,camera,quality,long,speed","formats,screenshots,aishot,ai,panel,howto","ailook,aivideo,edit,saveas,projects,switch","safe","cut kill","cut quit","cut sound","cut pieces","cut broken","cut awake","cut saving","cut people","background","bar","odd,screenshots,guide,transcript,words,noise,region","odd,pause,camera,formats,saveas,projects,updates,howto"]') }}
     runs-on: windows-latest
     timeout-minutes: ${{ contains(github.event.head_commit.message, '[soak]') && 90 || 45 }}
     steps:
@@ -30,7 +30,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # (once is enough for these)
       - run: npm test
+        if: "!startsWith(matrix.parts, 'cut')"
       # The speech engine for the Transcript tool: whisper.cpp, built from a pinned release as one program with no extra files, and shipped
       # inside the app (it needs a processor with AVX2, which is every PC since about 2013). It is cached, so most runs skip the build.
       - name: Cache the speech engine
@@ -79,9 +81,14 @@ jobs:
         run: node test/e2e/security.cjs "dist/win-unpacked/Screen Snap.exe" && node test/e2e/update-notice.cjs "dist/win-unpacked/Screen Snap.exe"
 
       - name: Nothing gets lost, and nothing is seen by somebody else
-        if: matrix.parts == 'cut'
+        if: startsWith(matrix.parts, 'cut')
         shell: bash
-        run: node test/e2e/cut-off.cjs "dist/win-unpacked/Screen Snap.exe" && node test/e2e/two-people.cjs "dist/win-unpacked/Screen Snap.exe"
+        timeout-minutes: 12
+        env:
+          PART: ${{ matrix.parts }}
+        run: |
+          part=${PART#cut }
+          if [ "$part" = people ]; then node test/e2e/two-people.cjs "dist/win-unpacked/Screen Snap.exe"; else CUT_ONLY=$part node test/e2e/cut-off.cjs "dist/win-unpacked/Screen Snap.exe"; fi
 
       - name: The bar with Stop, whatever happens to it
         if: matrix.parts == 'bar'
@@ -94,7 +101,7 @@ jobs:
         run: node test/e2e/background.cjs "dist/win-unpacked/Screen Snap.exe"
 
       - name: End-to-end test of the packaged app
-        if: matrix.parts != 'safe' && matrix.parts != 'cut' && matrix.parts != 'background' && matrix.parts != 'bar'
+        if: matrix.parts != 'safe' && !startsWith(matrix.parts, 'cut') && matrix.parts != 'background' && matrix.parts != 'bar'
         shell: bash
         env:
           E2E_ONLY: ${{ matrix.parts }}
