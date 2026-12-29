@@ -8,8 +8,10 @@ on:
 permissions:
   contents: read
 env:
-  BEFORE: 8d3753c4bbec6f18070d25ff14637eee73e93695
-  BEFORE_VERSION: 1.1.293
+  BEFORE: 47e6c79b6ae6189b2e1646fe076aec259c29953d
+  BEFORE_VERSION: 1.1.304
+  # (made again here from its code, and this test has to look into it: scripts/after-pack.cjs)
+  SNAP_TESTABLE: '1'
   FEED: https://github.com/ownhouseshaun/screen-recorder/releases/download/updates
 jobs:
   check:
