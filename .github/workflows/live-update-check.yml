@@ -41,5 +41,5 @@ jobs:
         working-directory: before
         run: |
           v=$(curl -sSfL $FEED/latest.yml | sed -n 's/^version: *//p' | tr -d '\r')
-          cp ../now/test/e2e/live-update.cjs test/e2e/
+          cp ../now/test/e2e/live-update.cjs ../now/test/e2e/let-in.cjs test/e2e/
           node test/e2e/live-update.cjs "dist/Screen-Snap-Setup-$BEFORE_VERSION.exe" "$v"
