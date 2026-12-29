@@ -10,7 +10,7 @@ What the owner asked for, and what was found on the way. The steps themselves ar
 - [x] The Store version installed and used on Windows (17 Store checks, and 352 of the ordinary ones inside the package), and Microsoft's own test: PASS. Its one remark ("Blocked executables", optional) is about Windows 10 S and names only the app's own files.
 - [ ] An individual developer account at Microsoft (decided on 29 December 2026: the app is made on the side, so no company is needed), and first of all whether payout and tax details can be filled in there.
 - [ ] An address for help, for reports about Ask AI (`src/shared/support.ts`).
-- [ ] Decisions of the owner: name, AI without an account of their own. (Decided: an individual account, $ price in Partner Center, 15 days of trial.)
+- [ ] Decisions of the owner: AI without an account of their own. (Decided: the name stays Screen Snap, to be reserved in Partner Center; an individual account, $ price in Partner Center, 15 days of trial.)
 - [ ] The downloads and the code are public: the steps are in [GOING-PRIVATE.md](GOING-PRIVATE.md). (The licence is "all rights reserved" since 28 December 2026.)
 - [ ] "Get a link" needs the two registrations (`docs/SHARING-SETUP.md`). Not needed for the Store: without them it isn't offered.
 - [x] The big review of December 2026 (live since 1.1.272): a new Electron (45), nothing asked of the internet that isn't in the privacy text (`test/e2e/security.cjs`, the lane "safe"), a recording that
