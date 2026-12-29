@@ -287,8 +287,15 @@ async function deleteProject(id: string): Promise<boolean> {
     detail: 'The recording and everything you changed in it are removed from this computer. Videos you already saved stay where they are.'
   })
   if (res.response !== 0) return false
-  await removeWhenFree(file)
-  mainWindow?.webContents.send('projects:changed')
+  try {
+    await removeWhenFree(file)
+  } catch (err) {
+    keepLog('deleting a project', err)
+    recorder.update({ warning: `“${name}” can’t be deleted completely right now: another program has it open. Try again in a moment.` })
+    return false
+  } finally {
+    mainWindow?.webContents.send('projects:changed')
+  }
   return true
 }
 

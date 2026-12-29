@@ -701,7 +701,6 @@ function bind(): void {
   el.pillSystem.addEventListener('click', () => void save({ systemAudio: !settings.systemAudio }))
   el.pillCamera.addEventListener('click', () => void save({ camera: !settings.camera }))
   el.pillMic.addEventListener('click', () => void save({ micEnabled: !settings.micEnabled }))
-  el.pillCamera.addEventListener('click', () => void save({ camera: !settings.camera }))
   el.cameraSelect.addEventListener('change', () => void save({ cameraDevice: el.cameraSelect.value }))
   el.resolution.addEventListener('change', () =>
     void save({ outputHeight: el.resolution.value === 'native' ? null : Number(el.resolution.value) })

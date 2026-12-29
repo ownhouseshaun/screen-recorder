@@ -6,6 +6,16 @@ If anything fails, send a screenshot plus the newest file from the logs folder. 
 - Windows: `%APPDATA%\Screen Snap\logs`
 - macOS: `~/Library/Logs/Screen Snap`
 
+## What the machines check by themselves
+
+On real Windows computers, before anything goes near the live app (`.github/workflows/windows-check.yml`, a commit with `[windows]`):
+
+- `test/e2e/run.cjs`: everything in this list, with the finished files looked at one by one
+- `test/e2e/cut-off.cjs`: the app is killed and closed in the middle of a recording, its sound breaks down, its files are broken, a folder isn't there, a video that is replaced fails half way: nothing recorded may get lost, and the screen stays on
+- `test/e2e/two-people.cjs`: two people are signed in on one computer: the second one tries to open every file of the first, and opens the app too
+- `test/e2e/security.cjs`: a page that has been taken over, a false video, another program, another person who listens; and everything the app asks of the internet
+- `test/e2e/bar.cjs`, `update-notice.cjs`, `background.cjs`; and with `[windows] [soak]` a recording of 40 minutes, once more with the camera
+
 ## First launch
 
 - [ ] **Windows:** SmartScreen warns (expected until the app is published to the Microsoft Store). Click **More info → Run anyway**.

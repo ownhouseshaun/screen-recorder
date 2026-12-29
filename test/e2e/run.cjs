@@ -1011,10 +1011,13 @@ async function save(app, editor, name) {
         // you can see yourself while recording, in a window that is kept out of the recording
         during: async () => {
           const view = await waitForWindow(app, 'selfview.html', 15000).catch(() => null)
-          const info = view && (await app.evaluate(({ BrowserWindow }) => {
+          const look = () => app.evaluate(({ BrowserWindow }) => {
             const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('selfview.html'))
             return w ? { visible: w.isVisible(), top: w.isAlwaysOnTop(), handle: w.getNativeWindowHandle().length === 8 ? w.getNativeWindowHandle().readBigUInt64LE(0).toString() : '0' } : null
-          }))
+          })
+          // (it is shown when there is something to see in it, which is not at once on a busy computer)
+          let info = view && (await look())
+          for (let n = 0; info && !info.visible && n < 40; n++) { await sleep(150); info = await look() }
           check('Camera: while recording, you can see yourself in a small window', !!info && info.visible && info.top, JSON.stringify(info))
           if (view) {
             await sleep(1200)

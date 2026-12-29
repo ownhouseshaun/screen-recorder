@@ -15,7 +15,7 @@ import { findChanges, findEdge, takePicture } from './look.ts'
 import { silenced } from '../shared/words.ts'
 import { cleanFileIn, cleanFileThere, loudnessOf, SoundCleaner } from './clean-sound.ts'
 import { Transcriber } from './transcribe.ts'
-import { probeMedia } from './verify.ts'
+import { checkStructure, probeMedia } from './verify.ts'
 import { AS_IT_IS, cleanBackground, OWN_PICTURE, type CameraBackground } from '../shared/cutout.ts'
 import { keepPictureWith, ownPicturePath } from './backgrounds.ts'
 import { ownWindow } from './own-windows.ts'
@@ -392,6 +392,8 @@ export class EditorController {
     if (!file || !existsSync(file)) return { error: 'This recording has already been saved or deleted.' }
     const [meta, tracks, formats] = await Promise.all([probeMedia(file), this.loadTracks(file), this.deps.formats()])
     if (!meta) {
+      // (nobody may be told to throw away a good recording because the computer was too busy to look at it)
+      if ((await checkStructure(file)).unsure) return { error: 'This recording can’t be opened right now, because your computer is very busy. It is still there: close this window, and open it again in a moment.' }
       return { error: "This recording can't be opened -- it has no video in it (the recording probably failed). You can discard it." }
     }
     const name = basename(file)
@@ -646,7 +648,8 @@ export class EditorController {
     await this.stopPreviewJobs()
     const keepIt = this.deps.settings().keepProjects && this.keep(file)
     await this.letGoOfFiles()
-    if (!keepIt) await removeWhenFree(file)
+    // (still held by another program after ten seconds: then it is offered again, and can be thrown away later)
+    if (!keepIt) await removeWhenFree(file).catch(() => undefined)
     this.savedOnce = false
     this.close()
     this.deps.onFinished()
@@ -1317,7 +1320,12 @@ export class EditorController {
     })
     if (res.response !== 0) return false
     await this.letGoOfFiles()
-    await removeWhenFree(file)
+    try {
+      await removeWhenFree(file)
+    } catch {
+      void dialog.showMessageBox(this.win, { type: 'info', buttons: ['OK'], message: 'This recording can’t be deleted right now', detail: 'Another program has it open. Close that, or try again in a moment.' })
+      return false
+    }
     this.savedOnce = false
     this.close()
     this.deps.onDiscarded()
