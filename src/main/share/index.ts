@@ -32,7 +32,8 @@ export class Sharing {
     this.keys = new KeyStore(file, cipher)
   }
 
-  private readonly call: Fetch = (url, init) => net.fetch(url, init as RequestInit)
+  /** (Not on to another address when a service says so: the sign-in would go along.) */
+  private readonly call: Fetch = (url, init) => net.fetch(url, { ...(init as RequestInit), redirect: 'error', credentials: 'omit' })
 
   status(): ShareStatus {
     return { safe: this.keys.canProtect, services: KINDS.filter((k) => this.set.apps[k]?.id).map((id) => ({ id, name: SHARE_NAMES[id], connected: this.keys.has(id) })) }

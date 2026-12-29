@@ -104,6 +104,9 @@ export class Updater extends EventEmitter {
       autoUpdater.forceDevUpdateConfig = true
       autoUpdater.setFeedURL({ provider: 'generic', url: override })
     }
+    // The library makes up a number for every computer and sends it along with each question, so that one computer can be told from another. This app has no use for
+    // that, and nobody else should have it: everybody sends the same.
+    Object.assign(autoUpdater, { stagingUserIdPromise: { value: Promise.resolve('00000000-0000-0000-0000-000000000000') } })
     autoUpdater.autoInstallOnAppQuit = true
     autoUpdater.allowDowngrade = false
     autoUpdater.logger = null

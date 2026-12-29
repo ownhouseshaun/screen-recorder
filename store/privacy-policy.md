@@ -1,13 +1,13 @@
 # Screen Snap: Privacy Policy
 
-_Last updated: 28 December 2026_
+_Last updated: 29 December 2026_
 
 Screen Snap records your screen, and if you switch them on your computer's sound, your microphone and your camera. It does that only when you start a recording. What you record stays on your own computer. The publisher of Screen Snap receives nothing: no recordings, no usage data, nothing about you.
 
 ## What the app uses, and when
 
 - **Screen:** only the screen, window or area you choose, and only while you are recording or taking a screenshot.
-- **Microphone:** only if you switch it on, and only while recording or when you press *Test*.
+- **Microphone:** only if you switch on the microphone or the camera, and only while recording or when you press *Test*. (The camera records your voice together with your picture, also when the microphone is off for the screen. In the editor you can take that sound out.)
 - **Camera:** only if you switch it on: to show you yourself, and to record your face while you are recording. If you want another background, the app finds you in the picture on your own computer; nothing is sent anywhere, and nobody is recognised. The camera itself is kept with the recording as it is, so that you can change your mind. A picture of your own for the background is kept in the app's folder until you take it off the list.
 - **Computer sound:** only if you switch it on, and only while recording or testing.
 - **Mouse clicks (Windows):** where and when you click while a recording is running, so the video can show a ring or zoom in there and a written guide can have a step for it. Each use can be turned off; with all of them off, the app doesn't look at the mouse.
@@ -23,10 +23,16 @@ Clicks, names, shortcuts and transcripts are kept with the recording on your own
 
 Only on your own computer: first in the app's own folder while you edit them, then in the folder you choose when you save. You can delete a recording at any time, before or after you have saved the video. If you remove Screen Snap, the videos and pictures you saved stay in your own folders. Recordings you have not saved, and saved projects, can be deleted together with the app, so save the videos you want to keep first.
 
+## Who can see them
+
+Only you. There is no account with us, no shared folder and no server: every person who uses Screen Snap has their own copy with their own recordings, screenshots and settings, in the folders of their own Windows account. Somebody else who signs in to the same computer under their own name can't open them, and the app shows them nothing of yours. People who use the same Windows account as you share everything in it, also this; so give everybody their own account on a computer you share. Whoever manages the computer (its administrator) can always open all files on it.
+
+If something goes wrong inside the app, it writes that down in a small file on your own computer, to help find the mistake. It is not sent to anybody.
+
 ## When the app uses the internet
 
 - **The speech model:** the first time you make a transcript, the app downloads the model it needs (190 MB) from Hugging Face (huggingface.co). Nothing about you or your recording is sent; like every website, Hugging Face sees your internet address.
-- **Updates:** the version from the Microsoft Store is updated by the Store. The version that is installed with a Setup file asks GitHub (github.com) whether there is a newer version; GitHub then sees your internet address. You can turn this off.
+- **Updates:** the version from the Microsoft Store is updated by the Store. The version that is installed with a Setup file asks GitHub (github.com) a few times a minute, while it is open, whether there is a newer version; GitHub then sees your internet address, and nothing else that tells you from others. In the settings you can choose that a new version is only announced, and not fetched and installed by itself.
 - **Ask AI and Get a link:** only if you use them; see below.
 
 Nothing else is sent anywhere.

@@ -61,7 +61,9 @@ function render(s: RecordingStatus): void {
               : 'Resuming…'
             : `Paused ${formatTime(s.elapsed)}`
         : s.state === 'saving'
-          ? 'Finishing…'
+          ? s.finishing
+            ? `Finishing ${s.finishing}`
+            : 'Finishing…'
           : ''
 }
 

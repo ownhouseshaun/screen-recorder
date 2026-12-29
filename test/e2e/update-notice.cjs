@@ -21,8 +21,10 @@ const until = async (fn, ms, every = 100) => { const t = Date.now(); for (;;) { 
   // (never installed here: it only has to arrive whole)
   const file = crypto.randomBytes(4096), sha512 = crypto.createHash('sha512').update(file).digest('base64')
   let version = ''
+  const asked = []
   const feed = http.createServer((req, res) => {
     const what = req.url.split('?')[0]
+    asked.push(req.headers)
     if (/\/latest[\w-]*\.yml$/.test(what)) {
       const name = `Screen-Snap-Setup-${version}.${process.platform === 'win32' ? 'exe' : 'AppImage'}`
       res.end(`version: ${version}\nfiles:\n  - url: ${name}\n    sha512: ${sha512}\n    size: ${file.length}\npath: ${name}\nsha512: ${sha512}\nreleaseDate: '2026-01-01T00:00:00.000Z'\n`)
@@ -78,6 +80,8 @@ const until = async (fn, ms, every = 100) => { const t = Date.now(); for (;;) { 
     check('Notice: a click on it opens Screen Snap', !!(await until(() => app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('index.html')); return w.isVisible() && !w.isMinimized() }), 5000)))
     await main.screenshot({ path: path.join(RESULTS, 'window.png') })
     const box = await main.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const h = r('header.top'); return { fits: ['#update-now', '#how-to', '#chip', '.brand h1'].every((s) => { const b = r(s); return b.left >= h.left - 1 && b.right <= h.right + 1 && b.height < 34 }), wide: document.documentElement.scrollWidth <= innerWidth } })
+    const marks = [...new Set(asked.flatMap((h) => Object.entries(h).filter(([k, v]) => k === 'cookie' || /[0-9a-f]{8}-[0-9a-f]{4}-/.test(v)).map(([k, v]) => `${k}: ${v}`)))]
+    check('Notice: whoever looks for a new version can’t be told from anybody else', asked.length > 2 && marks.every((m) => /: 00000000-0000-0000-0000-000000000000$/.test(m)) && !fs.existsSync(path.join(dir, 'data', '.updaterId')), marks.join(' | ') || 'no number at all')
     check('Notice: there is room for it at the top', box.fits && box.wide, JSON.stringify(box))
   } finally {
     await app.evaluate(({ app: a }) => a.exit(0)).catch(() => undefined)

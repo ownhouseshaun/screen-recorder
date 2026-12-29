@@ -283,7 +283,10 @@ async function openCamera(p: { device: string; mic: string | null }): Promise<{ 
     if (p.mic) return openCamera({ device: p.device, mic: null })
     return { ok: false, error: cameraErrorText(err) }
   }
-  const v = camStream.getVideoTracks()[0]?.getSettings() ?? {}
+  const picture = camStream.getVideoTracks()[0]
+  // (unplugged, or another program took it)
+  if (picture) picture.onended = () => camRecorder && bridge.trouble({ source: 'camera', state: 'gone', device: picture.label })
+  const v = picture?.getSettings() ?? {}
   return { ok: true, width: v.width, height: v.height, hasAudio: camStream.getAudioTracks().length > 0 }
 }
 

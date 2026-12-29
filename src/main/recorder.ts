@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { constants, setPriority } from 'node:os'
 import { createWriteStream, existsSync, rmSync, statSync, writeFileSync, type WriteStream } from 'node:fs'
+import { gone, patience } from './files.ts'
 import {
   buildConcatArgs, buildJoinReencodeArgs, buildRecordArgs, buildRemuxArgs, concatList, cutAt, effectiveEncoder, ENCODER_LABELS, outputSize,
   type Cut, type RecordArgsInput
@@ -9,7 +10,7 @@ import {
 import { ClockLines, type Stretch } from './click-times.ts'
 import { ffmpegPath, runFfmpeg } from './ffmpeg.ts'
 import { ProgressParser } from './parse.ts'
-import { joinListFor, moveFile, segmentPathFor, setAside } from './pending.ts'
+import { dropPieces, joinListFor, moveFile, segmentPathFor, setAside } from './pending.ts'
 import { firstPicture, probeMedia, verifyRecording, type Verdict } from './verify.ts'
 import type { RecordingStatus } from '../shared/types.ts'
 
@@ -21,6 +22,8 @@ export interface Alongside {
   works: (a: Attempt) => Promise<boolean>
   /** The capture is being started: goes on with it, or stays paused when that fails. */
   goOn: (launched: Promise<void>) => Promise<void>
+  /** The screen recording is there (`ok`), or came to nothing: what recorded along with it is finished too. The recording counts as saved only after that. */
+  finish: (file: string, ok: boolean) => Promise<void>
 }
 
 export interface RecordedInfo extends Verdict {
@@ -59,6 +62,9 @@ const COME_BACK_MS = 700
 /** Two of them this close together: then there is no hurry. */
 const TIGHT_MS = 5000
 const NO_SCREEN = 'Windows isn’t showing the screen right now: it is locked, or a question is waiting for your answer. The recording goes on by itself as soon as the screen is back. Stop saves what you have so far.'
+/** (One that was made to stop has no exit code.) */
+const ended = (p: ChildProcess): boolean => p.exitCode !== null || p.signalCode !== null
+const sizeOf = (files: string[]): number => files.reduce((n, f) => n + (existsSync(f) ? statSync(f).size : 0), 0)
 const NO_ROOM = /No space left on device|not enough space on the disk/i
 
 export class Recorder extends EventEmitter {
@@ -171,6 +177,8 @@ export class Recorder extends EventEmitter {
     } catch {
       // (not allowed: then it is one of many)
     }
+    // (it can be gone just when it is told to finish: writing to it then is no reason to stop the app)
+    proc.stdin!.on('error', () => undefined)
     this.starting = proc
     const spawnedAt = Date.now()
     const parser = new ProgressParser()
@@ -211,7 +219,8 @@ export class Recorder extends EventEmitter {
         settled = true
         if (this.starting === proc) this.starting = null
         clearTimeout(watchdog)
-        rmSync(piecePath, { force: true })
+        // (somebody can be looking at it; what stays behind goes when the recording is finished)
+        gone(piecePath, 2)
         reject(new Error(msg.trim().split(/\r?\n/).slice(-3).join(' ') || 'exited immediately'))
       }
 
@@ -285,7 +294,7 @@ export class Recorder extends EventEmitter {
       this.notBefore = Date.now() + LIGHTEN_AGAIN_MS
       this.log?.write(`\n! that did not work: ${(err as Error).message}\n`)
       // (and the old one broke off in the meantime: nobody else looks after that)
-      if (old.exitCode !== null && !this.stopping) await this.comeBack(attempt, piece)
+      if (ended(old) && !this.stopping) await this.comeBack(attempt, piece)
       return
     }
     this.attempt = light
@@ -433,7 +442,7 @@ export class Recorder extends EventEmitter {
     if (end <= 0.2) return
     this.expected += end
     const t0 = Date.now()
-    while (clock.last < end && proc.exitCode === null && Date.now() - Math.max(t0, clock.saidAt) < STUCK_MS) await new Promise((r) => setTimeout(r, 50))
+    while (clock.last < end && !ended(proc) && Date.now() - Math.max(t0, clock.saidAt) < STUCK_MS) await new Promise((r) => setTimeout(r, 50))
     const got = clock.last >= end
     if (got) this.ends.set(piece, cutAt(end, this.attempt?.fps ?? 60))
     this.log?.write(`\n> pressed at ${end.toFixed(2)}s of this piece; FFmpeg was ${got ? 'there' : `at ${clock.last.toFixed(2)}s`} ${((Date.now() - t0) / 1000).toFixed(1)}s later\n`)
@@ -441,7 +450,7 @@ export class Recorder extends EventEmitter {
 
   /** Asks FFmpeg to finish the file cleanly ('q'), and makes sure it really has exited. */
   private async closeProcess(proc: ChildProcess): Promise<void> {
-    if (proc.exitCode !== null) return
+    if (ended(proc)) return
     await new Promise<void>((resolve) => {
       let retry: NodeJS.Timeout | null = null
       const killer = setTimeout(() => {
@@ -466,13 +475,10 @@ export class Recorder extends EventEmitter {
   /** One piece → a normal faststart MP4 (falling back to the raw fragmented file if that can't be proven to play). */
   private async finishOne(piece: string): Promise<Verdict> {
     let verdict: Verdict = { ok: false, reason: 'FFmpeg did not create a recording.' }
-    const remux = await runFfmpeg(buildRemuxArgs(piece, this.finalPath, this.ends.get(piece)?.end), 10 * 60 * 1000)
+    const remux = await runFfmpeg(buildRemuxArgs(piece, this.finalPath, this.ends.get(piece)?.end), patience(sizeOf([piece])))
     if (remux.ok) verdict = await verifyRecording(this.finalPath)
     await this.reading
-    if (verdict.ok) {
-      rmSync(piece, { force: true })
-      return verdict
-    }
+    if (verdict.ok) return verdict
     const raw = await verifyRecording(piece)
     if (raw.ok) {
       // The fragmented file is still a valid MP4, just less seek-friendly: keep it rather than lose the take.
@@ -491,28 +497,18 @@ export class Recorder extends EventEmitter {
     const list = joinListFor(this.finalPath)
     const ends = pieces.map((p) => this.ends.get(p))
     writeFileSync(list, concatList(pieces, ends))
-    const clean = async (): Promise<void> => {
-      await this.reading
-      for (const p of [...pieces, list]) rmSync(p, { force: true })
-    }
-
-    const joined = await runFfmpeg(buildConcatArgs(list, this.finalPath), 10 * 60 * 1000)
+    const joined = await runFfmpeg(buildConcatArgs(list, this.finalPath), patience(sizeOf(pieces)))
     let verdict: Verdict = joined.ok ? await verifyRecording(this.finalPath) : { ok: false, reason: `Joining the pieces failed: ${joined.stderr.trim().split(/\r?\n/).pop() ?? ''}` }
-    if (verdict.ok) {
-      await clean()
-      return { verdict }
-    }
+    if (verdict.ok) return { verdict }
     this.log?.write(`\n! the straight join did not play (${verdict.reason ?? ''}) — encoding the pieces together instead\n`)
 
     const first = await verifyRecording(pieces[0])
     const again = await runFfmpeg(
-      buildJoinReencodeArgs(pieces, this.finalPath, first.meta?.hasAudio ?? false, this.attempt?.quality ?? 'veryhigh', ends.map((c) => c?.end)), 60 * 60 * 1000
+      buildJoinReencodeArgs(pieces, this.finalPath, first.meta?.hasAudio ?? false, this.attempt?.quality ?? 'veryhigh', ends.map((c) => c?.end)),
+      Math.max(60 * 60 * 1000, this.expected * 10 * 1000)
     )
     verdict = again.ok ? await verifyRecording(this.finalPath) : { ok: false, reason: 'Could not join the pieces.' }
-    if (verdict.ok) {
-      await clean()
-      return { verdict }
-    }
+    if (verdict.ok) return { verdict }
 
     // Never lose a take: keep the longest piece that plays and say that only part of it was saved.
     this.log?.write(`\n! could not join the pieces (${verdict.reason ?? ''}) — keeping the longest one that plays\n`)
@@ -521,13 +517,14 @@ export class Recorder extends EventEmitter {
     for (const piece of ranked) {
       const one = await this.finishOne(piece)
       if (one.ok) {
-        setAside(pieces)
-        await clean()
+        await this.reading
+        setAside(pieces.filter((p) => p !== piece))
         return { verdict: one, only: piece, note: 'The recording could only be saved in part: the pieces from before and after the pause could not be joined, so only one of them was kept.' }
       }
     }
+    await this.reading
     setAside(pieces)
-    await clean()
+    gone(list)
     return { verdict }
   }
 
@@ -560,7 +557,7 @@ export class Recorder extends EventEmitter {
 
     // Join the pieces, then prove the result plays. If it doesn't, fall back to what was captured.
     const pieces = this.pieces.filter((p) => existsSync(p) && statSync(p).size > 0)
-    for (const p of this.pieces) if (!pieces.includes(p)) rmSync(p, { force: true })
+    for (const p of this.pieces) if (!pieces.includes(p)) gone(p)
     let verdict: Verdict = { ok: false, reason: 'FFmpeg did not create a recording.' }
     let note: string | undefined
     // when each piece was captured, if somebody wants to know (the clicks)
@@ -575,6 +572,10 @@ export class Recorder extends EventEmitter {
     let only: string | undefined
     if (pieces.length === 1) verdict = await this.finishOne(pieces[0])
     else if (pieces.length > 1) ({ verdict, note, only } = await this.finishMany(pieces))
+    if (verdict.ok) {
+      await this.reading
+      dropPieces(this.finalPath)
+    }
     // It must never happen that a part is missing and nobody says so.
     const missing = this.expected - (verdict.meta?.duration ?? this.expected)
     if (verdict.ok && missing > 2) {
@@ -595,6 +596,7 @@ export class Recorder extends EventEmitter {
     for (const c of this.clocks.values()) if (c.clock) this.log?.write(`\n> first picture at ${new Date(c.clock).toISOString()} (lines came ${c.delays()} ms later)\n`)
     this.pieces = []
     this.log?.write(`\n> verdict: ${JSON.stringify(verdict)}\n`)
+    await this.alongside?.finish(this.finalPath, verdict.ok).catch((e: Error) => this.log?.write(`\n! what was recorded along with it could not be finished: ${e.message}\n`))
     this.log?.end()
     this.log = null
     this.stopping = null

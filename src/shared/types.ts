@@ -150,6 +150,8 @@ export interface RecordingStatus {
   lastShot?: string
   error?: string
   warning?: string
+  /** What still has to be done before the recording is there, while state is 'saving' ("your camera 40%"), when that takes a while. */
+  finishing?: string
   /** Something is wrong with the sound right now, in a word or two, for the bar. */
   soundTrouble?: string
 }

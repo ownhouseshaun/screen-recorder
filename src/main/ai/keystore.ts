@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { writeSafely } from '../files.ts'
 import type { AiProvider } from '../../shared/ai-providers.ts'
 
 /** What can lock and unlock a key (Windows and macOS keep their own secret for the signed-in person). */
@@ -43,7 +44,7 @@ export class KeyStore {
 
   private write(all: Record<string, string>): void {
     mkdirSync(dirname(this.file), { recursive: true })
-    writeFileSync(this.file, JSON.stringify(all), { mode: 0o600 })
+    writeSafely(this.file, JSON.stringify(all), 0o600)
   }
 
   get canProtect(): boolean {

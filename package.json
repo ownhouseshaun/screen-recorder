@@ -33,6 +33,11 @@
     "typescript": "5.6.3",
     "vite": "5.4.11"
   },
+  "overrides": {
+    "electron-updater": {
+      "semver": "7.8.6"
+    }
+  },
   "signedBuild": false,
   "releasePage": ""
 }

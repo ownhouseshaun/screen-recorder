@@ -1,12 +1,14 @@
 import { AS_IT_IS, cleanBackground, OFFERED } from '../shared/cutout.ts'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
 import { app } from 'electron'
 import { AI_PROVIDERS, AI_TIERS } from '../shared/ai-providers.ts'
 import { IMAGE_FORMATS, VIDEO_FORMATS } from '../shared/formats.ts'
 import { DEFAULT_PAUSE_HOTKEY, DEFAULT_RECORD_HOTKEY, DEFAULT_SHOT_HOTKEY } from '../shared/hotkeys.ts'
 import { basename } from 'node:path'
 import { carryOver } from './old-settings.ts'
+import { writeSafely } from './files.ts'
+import { keepLog } from './tidy.ts'
 import type { Brand, Settings } from '../shared/types.ts'
 
 const file = (): string => join(app.getPath('userData'), 'settings.json')
@@ -78,8 +80,30 @@ function cleanModels(raw: unknown): Settings['aiModels'] {
 
 function sanitize(s: Settings): Settings {
   const d = defaults()
+  const yes = (v: unknown, or: boolean): boolean => (typeof v === 'boolean' ? v : or)
+  const oneOf = <T>(v: T, all: readonly T[], or: T): T => (all.includes(v) ? v : or)
+  const volume = (v: unknown): number => (typeof v === 'number' && v >= 0 && v <= 4 ? v : 1)
+  const folder = (v: unknown, or: string): string => (typeof v === 'string' && isAbsolute(v) ? v : or)
   return {
     ...s,
+    countdown: Number.isInteger(s.countdown) && s.countdown >= 0 && s.countdown <= 10 ? s.countdown : d.countdown,
+    outputHeight: s.outputHeight === null || (Number.isInteger(s.outputHeight) && s.outputHeight >= 144 && s.outputHeight <= 8640) ? s.outputHeight : d.outputHeight,
+    fps: Number.isInteger(s.fps) && s.fps >= 1 && s.fps <= 240 ? s.fps : d.fps,
+    quality: oneOf(s.quality, ['maximum', 'veryhigh', 'high', 'studio', 'lossless'], d.quality),
+    encoder: typeof s.encoder === 'string' && /^[\w-]{1,40}$/.test(s.encoder) ? s.encoder : d.encoder,
+    backend: oneOf(s.backend, ['auto', 'ddagrab', 'gdigrab'], d.backend),
+    showCursor: yes(s.showCursor, d.showCursor),
+    outputDir: folder(s.outputDir, d.outputDir),
+    shotDir: folder(s.shotDir, d.shotDir),
+    systemAudio: yes(s.systemAudio, d.systemAudio),
+    systemVolume: volume(s.systemVolume),
+    micEnabled: yes(s.micEnabled, d.micEnabled),
+    micDevice: typeof s.micDevice === 'string' && s.micDevice ? s.micDevice : d.micDevice,
+    micLabel: typeof s.micLabel === 'string' ? s.micLabel : null,
+    micVolume: volume(s.micVolume),
+    noiseSuppression: yes(s.noiseSuppression, d.noiseSuppression),
+    shotClipboard: yes(s.shotClipboard, d.shotClipboard),
+    shotCursor: yes(s.shotCursor, d.shotCursor),
     videoFormat: VIDEO_FORMATS.some((f) => f.id === s.videoFormat) ? s.videoFormat : d.videoFormat,
     shotFormat: IMAGE_FORMATS.some((f) => f.id === s.shotFormat) ? s.shotFormat : d.shotFormat,
     shotMode: s.shotMode === 'fullscreen' || s.shotMode === 'region' ? s.shotMode : d.shotMode,
@@ -124,6 +148,10 @@ export function getSettings(): Settings {
 
 export function updateSettings(patch: Partial<Settings>): Settings {
   current = sanitize({ ...getSettings(), ...patch })
-  writeFileSync(file(), JSON.stringify(current, null, 2))
+  try {
+    writeSafely(file(), JSON.stringify(current, null, 2))
+  } catch (err) {
+    keepLog('settings', err) // (a full disk: they hold until the app is closed)
+  }
   return current
 }

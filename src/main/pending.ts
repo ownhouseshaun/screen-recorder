@@ -1,6 +1,7 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { app } from 'electron'
+import { gone, retryBusy, unfinishedFor, writeSafely } from './files.ts'
 
 /** Finished recordings live here until the user saves or discards them. */
 export function pendingDir(): string {
@@ -22,6 +23,10 @@ export const cameraMaskFor = (file: string): string => file.replace(/\.mp4$/i, '
 /** The ones of 1.1.272 to 1.1.282, which cut off hands and were late: they are made again, and these go. */
 export const formerMaskFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.mask.mkv')
 export const cameraInfoFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.json')
+/** When the camera and the screen began, written down as soon as that is known: with it the two can still be put together after the computer went off. */
+export const cameraStartFor = (file: string): string => file.replace(/\.mp4$/i, '.camera.start.json')
+/** Present when the finished recording was seen to play: what is left of its pieces is no longer needed for anything. */
+const finishedFor = (file: string): string => file.replace(/\.mp4$/i, '.finished')
 /** Where the person clicked while it was recorded. */
 export const clicksFileFor = (file: string): string => file.replace(/\.mp4$/i, '.clicks.json')
 /** Which shortcuts were pressed while it was recorded. */
@@ -39,7 +44,7 @@ export const trackFileFor = (file: string, kind: 'pc' | 'mic'): string => file.r
 /** An interrupted recording while it is being put back together; it gets its real name only when it is complete. */
 const joiningFor = (file: string): string => file.replace(/\.mp4$/i, '.joining.mp4')
 
-const isRecording = (name: string): boolean => /\.mp4$/i.test(name) && !/\.(recording\d*|proxy|camera|joining)\.mp4$/i.test(name)
+const isRecording = (name: string): boolean => /\.mp4$/i.test(name) && !/\.(recording\d*|proxy|camera|joining|unfinished)\.mp4$/i.test(name)
 
 /** Resolves a basename to a file inside the pending folder, refusing anything else. */
 export function resolvePending(name: string): string | null {
@@ -61,22 +66,33 @@ export interface KeptInfo {
 
 export const isKept = (file: string): boolean => existsSync(keptFileFor(file))
 
-export function readKept(file: string): KeptInfo | null {
+/** (When it can't be read any more the project is still a project: it goes by the name of its file then.) */
+export function readKept(file: string): KeptInfo {
+  let j: Partial<KeptInfo> = {}
   try {
-    const j = JSON.parse(readFileSync(keptFileFor(file), 'utf8')) as Partial<KeptInfo>
-    return {
-      name: typeof j.name === 'string' && j.name ? j.name : basename(file).replace(/\.mp4$/i, ''),
-      savedAt: typeof j.savedAt === 'number' ? j.savedAt : statSync(file).mtimeMs,
-      duration: typeof j.duration === 'number' ? j.duration : 0,
-      outputs: Array.isArray(j.outputs) ? j.outputs.filter((x): x is string => typeof x === 'string') : []
-    }
+    j = (JSON.parse(readFileSync(keptFileFor(file), 'utf8')) as Partial<KeptInfo> | null) ?? {}
   } catch {
-    return null
+    // what is known about the file itself has to do
+  }
+  return {
+    name: typeof j.name === 'string' && j.name ? j.name : basename(file).replace(/\.mp4$/i, ''),
+    savedAt: typeof j.savedAt === 'number' ? j.savedAt : changedAt(file),
+    duration: typeof j.duration === 'number' ? j.duration : 0,
+    outputs: Array.isArray(j.outputs) ? j.outputs.filter((x): x is string => typeof x === 'string') : []
+  }
+}
+
+/** (A file can be gone between being listed and being looked at.) */
+function changedAt(file: string): number {
+  try {
+    return statSync(file).mtimeMs
+  } catch {
+    return 0
   }
 }
 
 export function writeKept(file: string, info: KeptInfo): void {
-  writeFileSync(keptFileFor(file), JSON.stringify(info))
+  writeSafely(keptFileFor(file), JSON.stringify(info))
 }
 
 /** Recordings waiting for review (the ones kept as projects are listed by `listKept`). */
@@ -86,7 +102,7 @@ export function listPending(): string[] {
     .filter(isRecording)
     .map((n) => join(dir, n))
     .filter((f) => !isKept(f))
-    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
+    .sort((a, b) => changedAt(b) - changedAt(a))
 }
 
 /** Recordings kept as projects, the most recently saved first. */
@@ -96,7 +112,7 @@ export function listKept(): string[] {
     .filter(isRecording)
     .map((n) => join(dir, n))
     .filter(isKept)
-    .sort((a, b) => (readKept(b)?.savedAt ?? 0) - (readKept(a)?.savedAt ?? 0))
+    .sort((a, b) => readKept(b).savedAt - readKept(a).savedAt)
 }
 
 /** Everything a project takes up on disk: its recording, camera, sound files, pictures and added files. */
@@ -113,19 +129,6 @@ export function projectSize(file: string): number {
 }
 
 const BUSY = new Set(['EBUSY', 'EPERM', 'EACCES'])
-const wait = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-
-/** Runs a file operation, trying again for a moment if Windows says the file is in use (something still has it open). */
-export function retryBusy<T>(run: () => T, tries = 12, pauseMs = 250): T {
-  for (let n = 1; ; n++) {
-    try {
-      return run()
-    } catch (err) {
-      if (n >= tries || !BUSY.has((err as NodeJS.ErrnoException).code ?? '')) throw err
-      wait(pauseMs)
-    }
-  }
-}
 
 /** The same as `removePending`, for when somebody asked for it: while a file is still in use the app goes on, and tries again a little later. */
 export async function removeWhenFree(file: string, tries = 40): Promise<void> {
@@ -140,7 +143,8 @@ export async function removeWhenFree(file: string, tries = 40): Promise<void> {
 }
 
 export function removePending(file: string, tries?: number): void {
-  for (const p of [file, proxyPathFor(file), joinListFor(file), cameraRawFor(file), cameraFileFor(file), cameraMaskFor(file), `${cameraMaskFor(file)}.part`, formerMaskFor(file), `${formerMaskFor(file)}.part`, cameraInfoFor(file), clicksFileFor(file), keysFileFor(file), trackFileFor(file, 'pc'), trackFileFor(file, 'mic'), projectFileFor(file), keptFileFor(file), thumbFileFor(file), ...segmentsOf(file)]) {
+  const halves = [proxyPathFor(file), trackFileFor(file, 'pc'), trackFileFor(file, 'mic')].map(unfinishedFor)
+  for (const p of [file, proxyPathFor(file), ...halves, joinListFor(file), cameraRawFor(file), cameraFileFor(file), cameraMaskFor(file), `${cameraMaskFor(file)}.part`, formerMaskFor(file), `${formerMaskFor(file)}.part`, cameraInfoFor(file), cameraStartFor(file), clicksFileFor(file), keysFileFor(file), trackFileFor(file, 'pc'), trackFileFor(file, 'mic'), projectFileFor(file), keptFileFor(file), thumbFileFor(file), ...segmentsOf(file), finishedFor(file)]) {
     retryBusy(() => rmSync(p, { force: true }), tries)
   }
   retryBusy(() => rmSync(mediaDirFor(file), { recursive: true, force: true }), tries)
@@ -182,19 +186,39 @@ export function segmentsOf(file: string): string[] {
   return found.sort((a, b) => a.n - b.n).map((f) => f.path)
 }
 
-/** Turns recordings interrupted by a crash or power cut back into normal MP4s (every piece of a paused one is joined). */
+/**
+ * The finished recording plays, so its pieces can go. First that is written down: if the computer goes off half way, or one of them is still held by a virus scanner,
+ * what is left of them would look like a recording that has to be put together again, and that (with a part missing) would take the place of the complete one.
+ */
+export function dropPieces(file: string): void {
+  try {
+    writeSafely(finishedFor(file), '')
+  } catch {
+    // (no room for it: then it is seen from how long they are, see below)
+  }
+  const left = [...segmentsOf(file), joinListFor(file)].filter((p) => !gone(p))
+  if (!left.length) gone(finishedFor(file))
+}
+
+/** Turns recordings interrupted by a crash or power cut back into normal MP4s (every piece of a paused one is joined). `length`: of a video that plays, or 0. */
 export async function recoverInterrupted(
   remux: (input: string, output: string) => Promise<boolean>,
-  joinPieces: (inputs: string[], output: string) => Promise<boolean>
+  joinPieces: (inputs: string[], output: string) => Promise<boolean>,
+  length: (file: string) => Promise<number>
 ): Promise<void> {
   const dir = pendingDir()
   const stems = new Set<string>()
   for (const name of readdirSync(dir)) {
-    const m = /^(.*)\.recording\d*\.mp4$/i.exec(name)
+    const m = /^(.*)\.(?:recording\d*\.mp4|finished)$/i.exec(name)
     if (m) stems.add(m[1])
   }
   const recover = async (stem: string): Promise<void> => {
     const final = join(dir, `${stem}.mp4`)
+    const there = existsSync(final) ? await length(final) : 0
+    if (existsSync(finishedFor(final))) {
+      if (there > 0) return dropPieces(final)
+      gone(finishedFor(final))
+    }
     const pieces = segmentsOf(final).filter((p) => statSync(p).size > 0)
     const part = joiningFor(final)
     let done = false
@@ -203,18 +227,24 @@ export async function recoverInterrupted(
     // which may be half a file: it is made again.)
     if (pieces.length) {
       whole = pieces.length > 1 ? await joinPieces(pieces, part) : await remux(pieces[0], part)
-      const made = whole || (pieces.length > 1 && !existsSync(final) && (await remux(pieces[0], part)))
+      const made = whole || (pieces.length > 1 && !there && (await remux(pieces[0], part)))
       // (the app can be closed at any moment: half a file must never pass for the recording)
       if (made && existsSync(part)) {
-        retryBusy(() => rmSync(final, { force: true }))
-        renameSync(part, final)
+        // What is there already plays, and there is more of it than in what is left of the pieces: that one is the recording.
+        if (there > 0 && there > (await length(part)) + 1) {
+          setAside(pieces)
+          whole = true
+        } else {
+          retryBusy(() => rmSync(final, { force: true }))
+          renameSync(part, final)
+        }
         done = true
       }
     }
-    for (const p of [part, joinListFor(part)]) rmSync(p, { force: true })
+    for (const p of [part, joinListFor(part)]) gone(p)
     // Keep the pieces while there is nothing to show for them; and those that are not in the finished file are set aside.
     if (done && !whole) setAside(pieces.slice(1))
-    if (done || !pieces.length) for (const p of [...segmentsOf(final), joinListFor(final)]) rmSync(p, { force: true })
+    if (done || !pieces.length) dropPieces(final)
   }
   for (const stem of stems) {
     try {
@@ -224,6 +254,15 @@ export async function recoverInterrupted(
     }
   }
 }
+
+/** Recordings of which the camera was never put together with the screen, because the app was closed or the computer went off. (Asked before a new one can be started.) */
+export const cameraLeft = (): string[] => {
+  const dir = pendingDir()
+  return readdirSync(dir).filter((n) => /\.camera\.webm$/i.test(n)).map((n) => join(dir, n.replace(/\.camera\.webm$/i, '.mp4')))
+}
+
+/** Was a recording cut off, so that it has to be put together again? */
+export const cutOff = (): boolean => readdirSync(pendingDir()).some((n) => /\.recording\d*\.mp4$/i.test(n)) || cameraLeft().some((f) => existsSync(f))
 
 export function moveFile(src: string, dest: string): void {
   try {
@@ -235,4 +274,5 @@ export function moveFile(src: string, dest: string): void {
   }
 }
 
+export { retryBusy } from './files.ts'
 export { sanitizeFileName, uniquePath } from './filenames.ts'

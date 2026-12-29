@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { fileTrouble, gone, retryBusy, unfinishedFor, writeSafely } from './files.ts'
 import { dirname, join } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, nativeImage } from 'electron'
 import { copyPicture } from './copy-picture.ts'
@@ -168,25 +169,26 @@ export class ShotReview {
       })
       if (res.canceled || !res.filePath) return { ok: false }
       target = new RegExp(`\\.${info.ext}$`, 'i').test(res.filePath) ? res.filePath : `${res.filePath}.${info.ext}`
-      mkdirSync(dirname(target), { recursive: true })
-    } else {
-      mkdirSync(dir, { recursive: true })
-      target = uniquePath(dir, fileName)
-    }
+    } else target = uniquePath(dir, fileName)
 
+    // (a picture that is there already and may be replaced stays until the new one is complete)
+    const part = unfinishedFor(target)
     try {
+      mkdirSync(dirname(target), { recursive: true })
       const png = this.bytes(en, req.png)
-      if (format === 'png') writeFileSync(target, png)
+      if (format === 'png') writeSafely(target, png)
       else {
         const src = join(shotTmpDir(), `convert-${en.name}`)
         writeFileSync(src, png)
-        const res = await runFfmpeg(buildImageConvertArgs(src, target, format), 60000)
+        const res = await runFfmpeg(buildImageConvertArgs(src, part, format), 60000)
         rmSync(src, { force: true })
         if (!res.ok) throw new Error(res.stderr.trim().split(/\r?\n/).pop() || 'Could not convert the image.')
+        if (!existsSync(part) || !statSync(part).size) throw new Error('The picture could not be written.')
+        retryBusy(() => renameSync(part, target), 12, 60)
       }
     } catch (err) {
-      rmSync(target, { force: true })
-      return { ok: false, error: (err as Error).message }
+      gone(part)
+      return { ok: false, error: fileTrouble((err as Error).message, target) }
     }
     this.close(en)
     this.deps.onSaved(target)

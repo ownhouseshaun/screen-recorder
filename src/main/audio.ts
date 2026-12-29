@@ -29,6 +29,11 @@ export interface AudioStartResult {
 type Loader = (win: BrowserWindow) => void
 
 let pipeSeq = 0
+const FRAME_BYTES = 8 // stereo float32
+const BYTES_A_SECOND = 48000 * FRAME_BYTES
+/** How often it is looked at whether sound still comes (it comes ten times a second), and after how many times without any there is silence instead. */
+const LOOK_MS = 250
+const QUIET_LOOKS = 6
 
 /** A local named pipe (Windows) or Unix socket (macOS) that FFmpeg reads raw PCM from. */
 export class PcmPipe {
@@ -37,6 +42,11 @@ export class PcmPipe {
   private visits = 0
   /** Called each time FFmpeg connects: that moment is when the recording's clock starts for this sound. */
   onConnect: (() => void) | null = null
+  /** Since FFmpeg connected: how much sound there should be, and how much it got. (Not by the clock of the computer: that can be put right in between.) */
+  private since = 0
+  private fed = 0
+  /** How many looks in a row (see `keepUp`) nothing had come. */
+  private quiet = 0
 
   private constructor(
     readonly path: string,
@@ -49,7 +59,11 @@ export class PcmPipe {
     let pipe: PcmPipe | null = null
     const server = createServer((socket) => {
       // Only audio captured after FFmpeg connects is sent, so it lines up with the first video frame.
-      if (pipe) pipe.visits++
+      if (pipe) {
+        pipe.visits++
+        pipe.since = performance.now()
+        pipe.fed = pipe.quiet = 0
+      }
       pipe?.sinks.add(socket)
       pipe?.onConnect?.()
       socket.on('error', () => socket.destroy())
@@ -90,7 +104,33 @@ export class PcmPipe {
   }
 
   write(chunk: Buffer): void {
+    this.quiet = 0
+    // (it comes late, and there was silence for it already: it would push everything after it back)
+    if (this.filled && this.ahead() > chunk.length / BYTES_A_SECOND + 0.2) return
+    this.send(chunk)
+  }
+
+  private filled = false
+  /** How much more sound FFmpeg has than the time that went by, in seconds. */
+  private ahead(): number {
+    return this.fed / BYTES_A_SECOND - (performance.now() - this.since) / 1000
+  }
+
+  private send(chunk: Buffer): void {
+    this.fed += chunk.length
     for (const sink of this.sinks) if (!sink.destroyed && sink.writable) sink.write(chunk)
+  }
+
+  /**
+   * Looked at a few times a second while a recording runs. When no sound comes any more at all (not even silence: what takes it in has stopped) FFmpeg would wait for
+   * it, and with it the picture, and it could not even be stopped. So it gets silence then, as much as is missing.
+   */
+  keepUp(): void {
+    if (!this.sinks.size || ++this.quiet < QUIET_LOOKS) return
+    const missing = Math.floor(-this.ahead() * 48000)
+    if (missing <= 0) return
+    this.filled = true
+    this.send(Buffer.alloc(Math.min(missing, 480_000) * FRAME_BYTES))
   }
 
   async close(): Promise<void> {
@@ -100,8 +140,6 @@ export class PcmPipe {
     if (process.platform !== 'win32') rmSync(this.path, { force: true })
   }
 }
-
-const FRAME_BYTES = 8 // stereo float32
 
 /** Peak of frame-aligned f32le audio. */
 function peakOf(frames: Buffer): number {
@@ -143,6 +181,11 @@ export class AudioCapture extends EventEmitter {
   private systemLevel: number | null = null
   private levelTimer: NodeJS.Timeout | null = null
   private camFile: WriteStream | null = null
+  /** What is being recorded now, to begin again with when the hidden window breaks down. */
+  private taking: AudioConfig | null = null
+  private watch: NodeJS.Timeout | null = null
+  /** Whoever waits for an answer of the hidden window. */
+  private readonly asked = new Set<(why: Error) => void>()
 
   constructor(
     private readonly preload: string,
@@ -178,11 +221,35 @@ export class AudioCapture extends EventEmitter {
     const win = this.win
     this.ready = new Promise((resolve) => win.webContents.once('did-finish-load', () => resolve()))
     win.on('closed', () => {
+      if (this.win !== win) return
       this.win = null
       this.ready = null
     })
+    win.webContents.on('render-process-gone', () => void this.brokeDown(win))
     this.load(win)
     return this.ready
+  }
+
+  /** The hidden window broke down (no memory left, a driver). A recording goes on: with silence for a moment, and then with the sound again, from a new one. */
+  private async brokeDown(win: BrowserWindow): Promise<void> {
+    if (this.win !== win) return
+    this.win = null
+    this.ready = null
+    for (const tell of [...this.asked]) tell(new Error('it stopped working'))
+    if (!win.isDestroyed()) win.destroy()
+    if (this.camFile) this.emit('trouble', { source: 'camera', state: 'gone', device: '' } satisfies SoundTrouble)
+    const cfg = this.taking
+    if (!cfg) return
+    const sources = [cfg.system ? ('system' as const) : null, cfg.mic ? ('mic' as const) : null].filter((s) => s !== null)
+    for (const source of sources) this.emit('trouble', { source, state: 'gone', device: '' } satisfies SoundTrouble)
+    for (let n = 0; n < 5 && this.taking === cfg; n++) {
+      await new Promise((r) => setTimeout(r, 300 + n * 2000))
+      const res = await this.request<{ started: string[] }>('audio:start', cfg).catch(() => null)
+      if (this.taking !== cfg) return void this.request('audio:stop').catch(() => undefined)
+      if (!res?.started.length) continue
+      for (const source of sources) if (res.started.includes(source)) this.emit('trouble', { source, state: 'back', device: '' } satisfies SoundTrouble)
+      return
+    }
   }
 
   private request<T>(channel: string, payload?: unknown, timeoutMs = 15000): Promise<T> {
@@ -191,12 +258,20 @@ export class AudioCapture extends EventEmitter {
         new Promise<T>((resolve, reject) => {
           const id = ++this.seq
           const reply = `${channel}:reply:${id}`
-          const timer = setTimeout(() => {
-            ipcMain.removeAllListeners(reply)
-            reject(new Error(`${channel} timed out`))
-          }, timeoutMs)
-          ipcMain.once(reply, (_e: IpcMainEvent, result: T) => {
+          const over = (): void => {
             clearTimeout(timer)
+            ipcMain.removeAllListeners(reply)
+            this.asked.delete(fail)
+          }
+          const fail = (why: Error): void => {
+            over()
+            reject(why)
+          }
+          const timer = setTimeout(() => fail(new Error(`${channel} timed out`)), timeoutMs)
+          this.asked.add(fail)
+          ipcMain.on(reply, (e: IpcMainEvent, result: T) => {
+            if (e.sender !== this.win?.webContents) return
+            over()
             resolve(result)
           })
           this.win!.webContents.send(channel, id, payload)
@@ -288,6 +363,8 @@ export class AudioCapture extends EventEmitter {
         const made = [this.pipes.system, this.pipes.mic].filter((p) => p !== null)
         if (!(await PcmPipe.lock(made))) this.emit('unlocked')
         for (const p of made) p.onConnect = () => this.noteConnect()
+        this.taking = rendererCfg
+        this.watch = setInterval(() => made.forEach((p) => p.keepUp()), LOOK_MS)
       }
       this.rendererRunning = true
       const res = await this.request<{ started: string[]; errors: string[] }>('audio:start', rendererCfg)
@@ -373,6 +450,9 @@ export class AudioCapture extends EventEmitter {
   }
 
   async stop(): Promise<void> {
+    this.taking = null
+    if (this.watch) clearInterval(this.watch)
+    this.watch = null
     if (this.rendererRunning) {
       this.rendererRunning = false
       await this.request('audio:stop').catch(() => undefined)

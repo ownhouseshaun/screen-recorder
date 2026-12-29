@@ -614,7 +614,7 @@ function renderStatus(s: RecordingStatus): void {
   }[s.state]
   if (s.interrupted) el.chip.textContent = 'Waiting…'
   el.recordLabel.textContent =
-    s.state === 'saving' ? 'Finishing recording…' : s.state === 'selecting' ? 'Choose what to record' : 'Start recording'
+    s.state === 'saving' ? (s.finishing ? `Finishing ${s.finishing}` : 'Finishing recording…') : s.state === 'selecting' ? 'Choose what to record' : 'Start recording'
 
   el.recView.classList.toggle('paused', paused)
   el.pauseBtn.disabled = Boolean(s.resuming)

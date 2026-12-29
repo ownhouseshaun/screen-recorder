@@ -176,7 +176,6 @@ export class Transcriber {
     if (this.busy) throw new Error('Already working on a transcript.')
     const bin = whisperPath()
     if (!existsSync(bin)) throw new Error('This copy of Screen Snap doesn’t include the speech engine.')
-    this.busy = true
     this.stopped = false
     // The speech program doesn't understand folders with é, ñ or 日 in their name, and many people have those in their own name. So it is started in the folder of the
     // model, and everything it gets is in there too, under names without any of that.
@@ -184,6 +183,7 @@ export class Transcriber {
     for (const old of readdirSync(modelDir())) if (old.startsWith('work-')) rmSync(join(modelDir(), old), { recursive: true, force: true })
     const work = mkdtempSync(join(modelDir(), 'work-'))
     const near = (file: string): string => relative(modelDir(), file)
+    this.busy = true
     try {
       await this.ensureModel(progress)
       progress({ phase: 'audio', percent: 0 })

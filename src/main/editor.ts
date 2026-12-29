@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
+import { fileTrouble, gone, patience, retryBusy, unfinishedFor, writeSafely } from './files.ts'
 import { basename, dirname, extname, join, sep } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import { buildCopyArgs, buildProxyArgs, TRACK_NAMES } from './args.ts'
@@ -18,6 +19,7 @@ import { probeMedia } from './verify.ts'
 import { AS_IT_IS, cleanBackground, OWN_PICTURE, type CameraBackground } from '../shared/cutout.ts'
 import { keepPictureWith, ownPicturePath } from './backgrounds.ts'
 import { ownWindow } from './own-windows.ts'
+import { awakeFor } from './awake.ts'
 import { composeArgs } from './compose.ts'
 import { MaskMaker } from './cutout.ts'
 import { cleanId, formerCleanId, isPlain, totalDuration, type CleanSound, type Click, type Project } from '../shared/project.ts'
@@ -137,7 +139,7 @@ export class EditorController {
     ipcMain.handle('editor:add-media', (e, paths: string[], kind: 'clip' | 'music' | 'any') => (this.owns(e.sender) ? this.addMedia(paths, kind) : []))
     ipcMain.handle('editor:save-asset', (e, spec: AssetSave) => (this.owns(e.sender) ? this.saveAsset(spec) : { error: 'Not available.' }))
     ipcMain.handle('editor:transcribe-status', (e) => (this.owns(e.sender) ? this.transcriber.status() : null))
-    ipcMain.handle('editor:transcribe', (e, spec: { media: string; language: string }) => (this.owns(e.sender) ? this.transcribe(spec) : { ok: false, error: 'Not available.' }))
+    ipcMain.handle('editor:transcribe', (e, spec: { media: string; language: string }) => (this.owns(e.sender) ? awakeFor('transcript', () => this.transcribe(spec)) : { ok: false, error: 'Not available.' }))
     ipcMain.handle('editor:transcribe-cancel', (e) => {
       if (this.owns(e.sender)) this.transcriber.cancel()
     })
@@ -193,7 +195,7 @@ export class EditorController {
     ipcMain.handle('editor:font-data', (e, file: string) => (this.owns(e.sender) ? this.fontData(file) : new Uint8Array()))
     ipcMain.handle('editor:load', (e) => (this.owns(e.sender) ? this.source() : { error: 'Not available.' }))
     ipcMain.handle('editor:silent-words', (e, req: { media: string; how: CleanSound; words: Array<[number, number]> }) => (this.owns(e.sender) ? this.silentWords(req) : []))
-    ipcMain.handle('editor:clean-sound', (e, req: { media: string; how: CleanSound; auto?: boolean; words?: Array<[number, number]> }) => (this.owns(e.sender) ? this.cleanSound(req) : { ok: false, error: 'Not available.' }))
+    ipcMain.handle('editor:clean-sound', (e, req: { media: string; how: CleanSound; auto?: boolean; words?: Array<[number, number]> }) => (this.owns(e.sender) ? awakeFor('noise', () => this.cleanSound(req)) : { ok: false, error: 'Not available.' }))
     ipcMain.handle('editor:clean-cancel', (e) => {
       if (this.owns(e.sender)) this.cleaner.cancel()
     })
@@ -256,7 +258,7 @@ export class EditorController {
 
   /** Why the editor can't be closed right now, or null. */
   working(): string | null {
-    if (this.exportProc) return 'A video is being saved. Restart when it is done.'
+    if (this.exportProc || this.saving) return 'A video is being saved. Restart when it is done.'
     if (this.transcriber.running) return 'A transcript is being made. Restart when it is done.'
     if (this.cleaner.busy) return 'The noise is being taken out of a sound. Restart when that is done.'
     return null
@@ -311,7 +313,7 @@ export class EditorController {
       }
     })
     this.win.on('close', (e) => {
-      if (this.exportProc) e.preventDefault()
+      if (this.exportProc || this.saving) e.preventDefault()
     })
     // If any part of the window ends up below the usable screen (under the taskbar), the page is told how much, so the
     // save row and the timeline stay on screen whatever the monitor, its scaling or where the window was dragged.
@@ -445,11 +447,12 @@ export class EditorController {
       const kinds = (['pc', 'mic'] as const).map((kind) => ({ kind, out: trackFileFor(file, kind), stream: names.indexOf(TRACK_NAMES[kind]) }))
       const todo = kinds.filter((k) => !existsSync(k.out))
       if (todo.length) {
-        const r = await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-i', file, ...todo.flatMap((k) => ['-map', `0:a:${k.stream}`, '-vn', '-c:a', 'copy', k.out])], 10 * 60 * 1000)
+        const r = await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-i', file, ...todo.flatMap((k) => ['-map', `0:a:${k.stream}`, '-vn', '-c:a', 'copy', unfinishedFor(k.out)])], patience(statSync(file).size))
         if (!r.ok) {
-          for (const k of todo) rmSync(k.out, { force: true })
+          for (const k of todo) gone(unfinishedFor(k.out))
           return { pc: false, mic: false }
         }
+        for (const k of todo) retryBusy(() => renameSync(unfinishedFor(k.out), k.out), 12, 100)
       }
       const lengths = await Promise.all(kinds.map((k) => this.durationOf(k.out)))
       kinds.forEach(({ kind, out }, i) => {
@@ -506,11 +509,13 @@ export class EditorController {
     if (!file) return ''
     const proxy = proxyPathFor(file)
     if (!existsSync(proxy)) {
-      const res = await runFfmpeg(buildProxyArgs(file, proxy), 60 * 60 * 1000)
+      const part = unfinishedFor(proxy)
+      const res = await runFfmpeg(buildProxyArgs(file, part), 6 * 60 * 60 * 1000)
       if (!res.ok) {
-        rmSync(proxy, { force: true })
+        gone(part)
         return ''
       }
+      retryBusy(() => renameSync(part, proxy), 12, 100)
     }
     return mediaUrl(basename(proxy))
   }
@@ -522,8 +527,11 @@ export class EditorController {
     if (this.saving && this.saving !== file) return { ok: false, error: 'The video you made before this one is still being saved. Try again when that is done.' }
     if (this.exportProc || this.saving) return { ok: false }
     this.saving = file
+    this.cancelled = false
     try {
-      return await this.saveVideo(req, file, win)
+      return await awakeFor('save', () => this.saveVideo(req, file, win))
+    } catch (err) {
+      return { ok: false, error: fileTrouble((err as Error).message, join(this.deps.settings().outputDir, 'x')) }
     } finally {
       this.saving = null
     }
@@ -559,21 +567,28 @@ export class EditorController {
     const container = format === 'mkv' ? 'mkv' : format === 'mov' ? 'mov' : 'mp4'
     const keepsFile = format === 'mp4' || format === 'mkv' || format === 'mov'
     let scratch: string | null = null
+    // Made next to it under another name: a video that is there already (the person said that it may be replaced) stays until the new one is complete.
+    const part = unfinishedFor(target)
     try {
       const upright = cleanPath(req.upright)
       if (!upright && keepsFile && isPlain(project, meta.duration) && !convert) {
         // Untouched recording: no re-encode, zero quality loss -- moved as-is (MP4) or re-wrapped (MKV/MOV).
         // A recording with separate sound tracks is re-wrapped (no re-encode) so the saved file has just the mix, one track.
-        if (format === 'mp4' && !this.multiTrack) copyFileSync(file, target)
-        else await this.run(buildCopyArgs(file, target, container), meta.duration)
+        // (not all at once: a big one takes a while, and the app has to go on, with a recording perhaps)
+        if (format === 'mp4' && !this.multiTrack) await copyFile(file, part)
+        else await this.run(buildCopyArgs(file, part, container), meta.duration)
       } else {
         scratch = mkdtempSync(join(app.getPath('userData'), 'export-'))
-        const built = await this.buildExport(project, req.pictures ?? [], scratch, file, meta, target, format, convert, false, upright)
+        const built = await this.buildExport(project, req.pictures ?? [], scratch, file, meta, part, format, convert, false, upright)
         await this.run(built.args, built.seconds)
       }
+      if (this.cancelled) throw new Error('cancelled')
+      // (it is only said to be saved when it is really there)
+      if (!existsSync(part) || statSync(part).size < 100) throw new Error('The video could not be written.')
+      retryBusy(() => renameSync(part, target), 12, 100)
     } catch (err) {
-      rmSync(target, { force: true })
-      return this.cancelled ? { ok: false } : { ok: false, error: (err as Error).message }
+      gone(part)
+      return this.cancelled ? { ok: false } : { ok: false, error: fileTrouble((err as Error).message, target) }
     } finally {
       if (scratch) rmSync(scratch, { recursive: true, force: true })
     }
@@ -601,6 +616,7 @@ export class EditorController {
     if (!file || !this.win || this.exportProc) return { ok: false }
     const project = req.project
     if (!project || !Array.isArray(project.clips) || !project.clips.length) return { ok: false, error: 'There is nothing to preview.' }
+    this.cancelled = false
     const meta = await probeMedia(file)
     if (!meta) return { ok: false, error: 'Could not read the recording.' }
     rmSync(this.previewDir(), { recursive: true, force: true })
@@ -626,7 +642,7 @@ export class EditorController {
   /** Done with this recording: the saved videos stay, the recording and its editing files are removed. */
   private async finish(): Promise<boolean> {
     const file = this.file
-    if (!file || this.exportProc) return false
+    if (!file || this.exportProc || this.saving === file) return false
     await this.stopPreviewJobs()
     const keepIt = this.deps.settings().keepProjects && this.keep(file)
     await this.letGoOfFiles()
@@ -659,7 +675,6 @@ export class EditorController {
     // the camera with another background; when that can't be made there is no video, rather than one that shows the room
     const look = cleanBackground(project.cameraBackground)
     if (look.kind !== 'none' && media.camera && project.clips.some((c) => c.media === 'camera')) {
-      this.cancelled = false
       this.stage('Finding you in the picture of the camera, for the background…')
       const seen = await this.cameraWith(look, (args, seconds) => {
         this.stage('Putting the background behind you…')
@@ -828,7 +843,7 @@ export class EditorController {
   }
 
   /** Asks where to put a transcript (text or subtitles) and writes it there. */
-  private async saveText(spec: { name: string; ext: 'txt' | 'srt' | 'vtt'; content: string }): Promise<{ path?: string }> {
+  private async saveText(spec: { name: string; ext: 'txt' | 'srt' | 'vtt'; content: string }): Promise<{ path?: string; error?: string }> {
     const win = this.win
     if (!win || !['txt', 'srt', 'vtt'].includes(spec.ext) || typeof spec.content !== 'string') return {}
     const label = spec.ext === 'txt' ? 'Text' : spec.ext === 'srt' ? 'Subtitles (SubRip)' : 'Subtitles (WebVTT)'
@@ -839,9 +854,13 @@ export class EditorController {
     })
     if (res.canceled || !res.filePath) return {}
     const target = new RegExp(`\\.${spec.ext}$`, 'i').test(res.filePath) ? res.filePath : `${res.filePath}.${spec.ext}`
-    mkdirSync(dirname(target), { recursive: true })
-    writeFileSync(target, spec.content, 'utf8')
-    return { path: target }
+    try {
+      mkdirSync(dirname(target), { recursive: true })
+      writeSafely(target, spec.content)
+      return { path: target }
+    } catch (err) {
+      return { error: fileTrouble((err as Error).message, target) }
+    }
   }
 
   /** Writes a guide where the person wants it. The PDF is printed by the app itself, from the web page. */
@@ -878,7 +897,7 @@ export class EditorController {
         })
       }
       mkdirSync(dirname(target), { recursive: true })
-      writeFileSync(target, data)
+      writeSafely(target, data)
       this.savedPaths.add(target)
       return { path: target }
     } catch (e) {
@@ -897,7 +916,16 @@ export class EditorController {
    * Writes the edit and the files it uses next to the recording (files added from elsewhere are copied in, so they can't go missing). `of` says which recording:
    * when the editor has just gone on to a new one, the last changes to the one before still come in.
    */
-  private async saveProject(req: { project: Project; fileName: string; of?: string }): Promise<boolean> {
+  private saveProject(req: { project: Project; fileName: string; of?: string }): Promise<boolean> {
+    // One after the other: copying a big file that was added takes longer than it takes to change something else.
+    const mine = this.writing.catch(() => false).then(() => this.writeProject(req))
+    this.writing = mine
+    return mine
+  }
+
+  private writing: Promise<unknown> = Promise.resolve()
+
+  private async writeProject(req: { project: Project; fileName: string; of?: string }): Promise<boolean> {
     const before = !!req.of && (!this.file || req.of !== basename(this.file))
     const file = before ? resolvePending(req.of!) : this.file
     if (!file || !existsSync(file) || !req.project || !Array.isArray(req.project.clips)) return false
@@ -910,23 +938,27 @@ export class EditorController {
         const copy = join(dir, `${id}${extname(a.path)}`)
         if (!existsSync(copy)) {
           try {
-            await copyFile(a.path, copy)
+            // (it only gets its name when all of it is there: half a video must never be taken for the whole one)
+            await copyFile(a.path, unfinishedFor(copy))
+            retryBusy(() => renameSync(unfinishedFor(copy), copy), 12, 100)
           } catch {
+            gone(unfinishedFor(copy))
             continue
           }
+        }
+        // (thrown away in the meantime)
+        if (!existsSync(file)) {
+          gone(copy)
+          return false
         }
         a.path = copy
       }
       media.push({ info: a.info, file: basename(a.path) })
     }
-    const target = projectFileFor(file)
-    const tmp = `${target}.tmp`
     try {
-      writeFileSync(tmp, JSON.stringify({ version: 1, project: req.project, fileName: req.fileName, media }))
-      renameSync(tmp, target)
+      writeSafely(projectFileFor(file), JSON.stringify({ version: 1, project: req.project, fileName: req.fileName, media }))
       return true
     } catch {
-      rmSync(tmp, { force: true })
       return false
     }
   }
@@ -1061,20 +1093,32 @@ export class EditorController {
     // (the picture of the camera, with the background that was chosen for it, or not at all)
     if (spec.what === 'video') src = await this.seenPathOf(spec.media)
     if (!src) return { error: NO_BACKGROUND }
-    mkdirSync(dirname(target), { recursive: true })
+    const part = unfinishedFor(target)
+    try {
+      mkdirSync(dirname(target), { recursive: true })
+    } catch (err) {
+      return { error: fileTrouble((err as Error).message, target) }
+    }
     const cut = whole ? [] : ['-ss', String(spec.from), '-t', String(Math.max(0.1, spec.to - spec.from))]
     const args =
       spec.what === 'video'
-        ? ['-hide_banner', '-loglevel', 'error', '-y', ...cut, '-i', src, '-map', '0:v:0', '-an', ...(whole ? ['-c:v', 'copy'] : ['-c:v', 'libx264', '-preset', 'medium', '-crf', '14', '-pix_fmt', 'yuv420p']), '-movflags', '+faststart', target]
+        ? ['-hide_banner', '-loglevel', 'error', '-y', ...cut, '-i', src, '-map', '0:v:0', '-an', ...(whole ? ['-c:v', 'copy'] : ['-c:v', 'libx264', '-preset', 'medium', '-crf', '14', '-pix_fmt', 'yuv420p']), '-movflags', '+faststart', part]
         : [
             '-hide_banner', '-loglevel', 'error', '-y', ...cut, '-i', src, '-vn', '-map', '0:a:0',
             ...(extOf(target) === 'wav' ? ['-c:a', 'pcm_s16le'] : extOf(target) === 'm4a' ? ['-c:a', 'aac', '-b:a', '256k'] : ['-c:a', 'libmp3lame', '-b:a', '320k']),
-            target
+            part
           ]
-    const r = await runFfmpeg(args, 30 * 60 * 1000)
-    if (!r.ok || !existsSync(target)) {
-      rmSync(target, { force: true })
-      return { error: spec.what === 'audio' && /Stream map|does not contain any stream/i.test(r.stderr) ? 'That piece has no sound to save.' : 'Could not save that piece.' }
+    const r = await runFfmpeg(args, 3 * 60 * 60 * 1000)
+    if (!r.ok || !existsSync(part)) {
+      gone(part)
+      const said = fileTrouble(r.stderr, target)
+      return { error: spec.what === 'audio' && /Stream map|does not contain any stream/i.test(r.stderr) ? 'That piece has no sound to save.' : said === r.stderr ? 'Could not save that piece.' : said }
+    }
+    try {
+      retryBusy(() => renameSync(part, target), 12, 100)
+    } catch (err) {
+      gone(part)
+      return { error: fileTrouble((err as Error).message, target) }
     }
     return { path: target }
   }
@@ -1237,7 +1281,8 @@ export class EditorController {
   private async run(args: string[], seconds: number): Promise<void> {
     const total = Math.max(0.1, seconds)
     const of = this.saving ?? this.file
-    this.cancelled = false
+    // (Stop was pressed while everything was being got ready)
+    if (this.cancelled) throw new Error('cancelled')
 
     await new Promise<void>((resolve, reject) => {
       const proc = spawn(ffmpegPath(), args, { windowsHide: true })
@@ -1260,7 +1305,7 @@ export class EditorController {
 
   private async discard(): Promise<boolean> {
     const file = this.file
-    if (!file || !this.win) return false
+    if (!file || !this.win || this.saving === file) return false
     const res = await dialog.showMessageBox(this.win, {
       type: 'warning',
       buttons: ['Discard', 'Cancel'],

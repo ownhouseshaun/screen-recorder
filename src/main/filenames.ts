@@ -6,7 +6,9 @@ const escapeRe = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** A safe file name (no path characters) with the given extension. Any extension the user typed is dropped first. */
 export function sanitizeFileName(name: string, fallback: string, ext = 'mp4'): string {
   const cleaned = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').replace(new RegExp(`\\.${escapeRe(ext)}$`, 'i'), '').trim().replace(/[. ]+$/, '')
-  return `${cleaned || fallback}.${ext}`
+  // (a file called "nul" or "con" is no file for Windows: what is written to it is gone)
+  const safe = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(cleaned) ? `_${cleaned}` : cleaned
+  return `${safe.slice(0, 150).trim() || fallback}.${ext}`
 }
 
 /** `name.ext` in `dir`, or `name (2).ext`, `name (3).ext`… if that already exists. */

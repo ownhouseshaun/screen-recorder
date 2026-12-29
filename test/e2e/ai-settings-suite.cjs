@@ -12,6 +12,7 @@ const KEY = 'e2e-secret-key-7731'
  */
 async function fakeService(answer) {
   const seen = []
+  let elsewhere = ''
   const server = http.createServer((req, res) => {
     let data = ''
     req.on('data', (c) => (data += c))
@@ -20,6 +21,10 @@ async function fakeService(answer) {
       const send = (status, body) => {
         res.writeHead(status, { 'content-type': 'application/json' })
         res.end(JSON.stringify(body))
+      }
+      if (elsewhere) {
+        res.writeHead(307, { location: elsewhere + req.url.slice(3) })
+        return void res.end()
       }
       if (req.url === '/v1/models') return send(200, { data: [{ id: 'text-only' }, { id: 'sees-pictures' }] })
       if (req.url !== '/v1/chat/completions') return send(404, {})
@@ -37,7 +42,7 @@ async function fakeService(answer) {
     })
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
-  return { seen, url: `http://127.0.0.1:${server.address().port}/v1`, close: () => { server.close(); server.closeAllConnections() } }
+  return { seen, url: `http://127.0.0.1:${server.address().port}/v1`, sendsOnTo: (url) => { elsewhere = url }, close: () => { server.close(); server.closeAllConnections() } }
 }
 
 /** Every small file the app keeps, searched for the key as typed. */
@@ -147,6 +152,12 @@ async function aiSettingsSuite({ main, check, shot, sleep, userData }) {
     await main.click('#ai-on')
     await type('#ai-url', one.url)
     check('AI settings: back at the first address its key is there again', await main.isVisible('#ai-key-remove'))
+    // the service sends the app on to another address: the key, and what was asked, don't go there
+    const had = two.seen.length
+    one.sendsOnTo(two.url)
+    const on = await main.evaluate(async () => [await window.api.aiTest(), await window.api.aiModels()])
+    one.sendsOnTo('')
+    check('AI settings: a service that sends the app on to another address doesn’t get it to take the key there', two.seen.length === had && /key does not go there/.test(JSON.stringify(on)), `${two.seen.length - had} questions went on; ${JSON.stringify(on).slice(0, 260)}`)
     await main.click('#ai-key-remove')
     await sleep(400)
     check('AI settings: the key can be removed', !(await status()).keySaved && !/custom/.test(fs.readFileSync(path.join(userData, 'ai-keys.json'), 'utf8')))

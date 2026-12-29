@@ -5,12 +5,13 @@ import {
   app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell,
   systemPreferences, Tray, type Display
 } from 'electron'
-import { buildConcatArgs, buildRemuxArgs, buildTryArgs, concatList, effectiveEncoder, type AudioInput, type RecordArgsInput } from './args.ts'
+import { buildConcatArgs, buildJoinReencodeArgs, buildRemuxArgs, buildTryArgs, concatList, effectiveEncoder, type AudioInput, type RecordArgsInput } from './args.ts'
 import { cipher, registerAiIpc, stopAi } from './ai/index.ts'
 import { registerSharing, Sharing } from './share/index.ts'
 import { registerBackgrounds } from './backgrounds.ts'
 import { registerPerson } from './person.ts'
 import { AudioCapture, type AudioConfig } from './audio.ts'
+import { stayAwake } from './awake.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
 import { HowTo } from './howto.ts'
 import { guardSession, guardWindows } from './guard.ts'
@@ -29,16 +30,18 @@ import { Updater } from './updater.ts'
 import { avfoundationScreens, chooseEncoder, detectFeatures, needsBasicTuning, runFfmpeg, runFfmpegBinary } from './ffmpeg.ts'
 import { macDisplayOrder } from './mac-helper.ts'
 import { handleMediaProtocol, registerMediaScheme, setAddedMediaResolver } from './media-protocol.ts'
-import { cameraFileFor, cameraInfoFor, cameraRawFor, clicksFileFor, damagedOf, joinListFor, keysFileFor, listKept, listPending, pendingDir, projectSize, readKept, recoverInterrupted, removeWhenFree, resolvePending, segmentsOf, setAside, thumbFileFor } from './pending.ts'
-import { alignCamera, convertCamera, writeCameraInfo } from './camera.ts'
+import { cameraFileFor, cameraInfoFor, cameraLeft, cameraRawFor, cameraStartFor, clicksFileFor, cutOff, damagedOf, joinListFor, keysFileFor, listKept, listPending, pendingDir, projectSize, readKept, recoverInterrupted, removeWhenFree, resolvePending, segmentsOf, setAside, thumbFileFor } from './pending.ts'
+import { alignCamera, convertCamera, readCameraStart, writeCameraInfo, type CameraStart } from './camera.ts'
+import { clearLeftovers, goOnWhenSomethingFails, keepLog, step } from './tidy.ts'
+import { fileTrouble, gone, patience, writeSafely } from './files.ts'
 import { Recorder, type Alongside, type RecordedInfo } from './recorder.ts'
 import { GETTING_LOW, inWords, roomLeft, TOO_LITTLE } from './room.ts'
-import { checkStructure } from './verify.ts'
+import { checkStructure, probeMedia } from './verify.ts'
 import { getSettings, updateSettings } from './settings.ts'
 import type { OverlayResult, SoundTrouble } from '../shared/api.ts'
 import type { CaptureMode, Capabilities, DisplayInfo, ProjectEntry, Rect, Settings } from '../shared/types.ts'
 import { acceleratorLabel } from '../shared/hotkeys.ts'
-import { AS_IT_IS } from '../shared/cutout.ts'
+import { AS_IT_IS, cleanBackground } from '../shared/cutout.ts'
 import { updateButton } from '../shared/updates.ts'
 import { keepOut, ownWindow } from './own-windows.ts'
 import { awayPlacement, BAR_HEIGHT, BAR_WIDTH, barPlacement, onAScreen, overlaps } from './placement.ts'
@@ -57,6 +60,7 @@ interface Target {
   window?: string
 }
 
+goOnWhenSomethingFails()
 registerMediaScheme()
 
 const recorder = new Recorder()
@@ -74,6 +78,8 @@ interface CameraSession {
   clockAtLaunch: boolean
   /** Stopping the camera and turning what it recorded into a normal video (started the moment the screen recording is stopped). */
   stopping: Promise<boolean> | null
+  /** When the screen began (wall clock, ms). */
+  screenStart: number
   rawPath: string
   videoPath: string
 }
@@ -247,7 +253,6 @@ function listProjects(): ProjectEntry[] {
   const out: ProjectEntry[] = []
   for (const f of listKept()) {
     const info = readKept(f)
-    if (!info) continue
     let thumb = ''
     try {
       thumb = `data:image/jpeg;base64,${readFileSync(thumbFileFor(f)).toString('base64')}`
@@ -271,7 +276,7 @@ function openProject(id: string): { ok: boolean; reason?: string } {
 async function deleteProject(id: string): Promise<boolean> {
   const file = resolvePending(id)
   if (!file || editor.currentFile === file) return false
-  const name = readKept(file)?.name ?? id
+  const { name } = readKept(file)
   const res = await dialog.showMessageBox(mainWindow ?? undefined!, {
     type: 'warning',
     buttons: ['Delete project', 'Keep it'],
@@ -414,7 +419,7 @@ function updateTray(): void {
       { label: recording ? 'Stop recording' : 'Start recording', click: () => void toggleRecording() },
       { label: 'Take a screenshot', click: () => void toggleScreenshot() },
       { label: 'Show window', click: showMainWindow },
-      { label: 'Open recordings folder', click: () => void openOutputDir() },
+      { label: 'Open recordings folder', click: () => void openDir(getSettings().outputDir) },
       { type: 'separator' },
       { label: 'Quit', click: () => app.quit() }
     ])
@@ -1009,7 +1014,7 @@ async function startRecording(): Promise<void> {
   startAborted = false
   recorder.update({ error: undefined, warning: undefined })
   stoppedFor = undefined
-  soundNote = ''
+  soundNote = cameraNote = ''
   recorder.update({ soundTrouble: undefined })
   const room = await roomLeft(pendingDir())
   if (room < TOO_LITTLE) throw new Error(`There is not enough room on your disk to record (${inWords(room)} left). Delete something, or saved projects you no longer need, and try again.`)
@@ -1136,7 +1141,7 @@ async function startRecording(): Promise<void> {
     const startCamera = (): Promise<void> =>
       audio.startCamera(cameraRawFor(finalPath)).then(
         (startedAt) => {
-          cameraSession = { startedAt, clockAtLaunch, stopping: null, rawPath: cameraRawFor(finalPath), videoPath: cameraFileFor(finalPath) }
+          cameraSession = { startedAt, clockAtLaunch, stopping: null, screenStart: 0, rawPath: cameraRawFor(finalPath), videoPath: cameraFileFor(finalPath) }
           recorder.alongside = cameraAlongside(clockAtLaunch)
           recorder.update({ camera: true })
           showSelfView(display, s.cameraDevice)
@@ -1160,6 +1165,7 @@ async function startRecording(): Promise<void> {
       await recorder.start(attempts, finalPath, newLogPath(stamp))
       if (cameraReady) await startCamera()
     }
+    noteCameraStart(finalPath)
   } catch (err) {
     clicks.stop()
     clickArea = null
@@ -1169,6 +1175,8 @@ async function startRecording(): Promise<void> {
     throw err
   }
   recorder.update({ audio: audioLabel, warning, countdown: undefined })
+  // Stop was pressed while it was starting. Nobody knows whether that was a "no" or a very short recording: so there is one, to keep or to throw away.
+  if (startAborted) await recorder.stop()
 }
 
 /** Why the app stopped the recording by itself. */
@@ -1198,7 +1206,8 @@ const cameraAlongside = (clockAtLaunch: boolean): Alongside => ({
         return audio.pauseCamera()
       })
     } else await launched.then(() => audio.resumeCamera(), () => undefined)
-  }
+  },
+  finish: (file, ok) => finishCameraFor(file, ok)
 })
 
 /** Notices the clicks while recording; `clickArea` = the part of the desktop being recorded (null = clicks aren't wanted). */
@@ -1237,10 +1246,10 @@ function keepClicks(file: string, info: RecordedInfo): void {
   try {
     const spots = videoClicks(clicks.spots(), info.stretches, area).map((k) => ({ ...k, zoom: true as const }))
     const list = [...videoClicks(raw, info.stretches, area), ...spots].sort((a, b) => a.t - b.t)
-    if (list.length) writeFileSync(clicksFileFor(file), JSON.stringify(list))
+    if (list.length) writeSafely(clicksFileFor(file), JSON.stringify(list))
     const s = getSettings()
     const keys = videoKeys(clicks.keys(), info.stretches, [s.hotkeyRecord, s.hotkeyShot, s.hotkeyPause])
-    if (keys.length) writeFileSync(keysFileFor(file), JSON.stringify(keys))
+    if (keys.length) writeSafely(keysFileFor(file), JSON.stringify(keys))
   } catch {
     // no zooms then
   }
@@ -1253,7 +1262,10 @@ async function toggleRecording(): Promise<void> {
     startAborted = true // also covers the moment before the countdown window exists
     return cancelCountdown?.()
   }
-  if (state === 'selecting') return cancelSelection?.()
+  if (state === 'selecting') {
+    startAborted = true // (also when the choice has been made, and the sound and the camera are being opened)
+    return cancelSelection?.()
+  }
   if (state !== 'idle') return
   try {
     await startRecording()
@@ -1308,10 +1320,16 @@ async function toggleScreenshot(): Promise<void> {
   await snapper.run()
 }
 
-async function openOutputDir(): Promise<void> {
-  const dir = getSettings().outputDir
-  mkdirSync(dir, { recursive: true })
-  await openPath(dir)
+/** Opens a folder of the person's; when it can't be (it is on a drive that isn't connected), that is said. */
+async function openDir(dir: string): Promise<void> {
+  let trouble = ''
+  try {
+    mkdirSync(dir, { recursive: true })
+    trouble = await openPath(dir)
+  } catch (err) {
+    trouble = (err as Error).message
+  }
+  if (trouble) recorder.update({ error: fileTrouble(trouble, join(dir, 'x')).replace(/ Choose “Save as”.*$/, ' You can choose another folder in Settings.') })
 }
 
 function registerIpc(): void {
@@ -1356,11 +1374,7 @@ function registerIpc(): void {
     const res = await dialog.showOpenDialog(mainWindow!, { defaultPath: getSettings().shotDir, properties: ['openDirectory', 'createDirectory'] })
     return res.canceled ? null : res.filePaths[0]
   })
-  ipcMain.handle('shell:openShotDir', async () => {
-    const dir = getSettings().shotDir
-    mkdirSync(dir, { recursive: true })
-    await openPath(dir)
-  })
+  ipcMain.handle('shell:openShotDir', () => openDir(getSettings().shotDir))
   ipcMain.handle('update:status', () => updater.getStatus())
   ipcMain.handle('update:check', () => updater.check())
   ipcMain.handle('update:download', () => updater.download())
@@ -1393,7 +1407,7 @@ function registerIpc(): void {
     const res = await audio.start(await audioConfig(getSettings()), false)
     return res.errors
   })
-  ipcMain.handle('shell:openDir', () => openOutputDir())
+  ipcMain.handle('shell:openDir', () => openDir(getSettings().outputDir))
   ipcMain.handle('shell:openLogs', () => openPath(logsDir()))
   ipcMain.handle('shell:showLast', () => {
     const f = recorder.getStatus().lastFile
@@ -1415,6 +1429,7 @@ function registerIpc(): void {
 
 recorder.on('status', (status) => {
   keepOut('recording', status.state !== 'idle')
+  stayAwake('recording', status.state === 'recording' || status.state === 'countdown' ? 'screen' : status.state === 'saving' || status.interrupted ? 'computer' : null)
   if (status.state === 'idle') tellOfUpdate()
   if (status.state === 'recording' || status.state === 'paused') clicks.pause(status.state === 'paused')
   if (status.state === 'recording') void watchRoom()
@@ -1432,41 +1447,109 @@ recorder.on('status', (status) => {
 /** Stops the camera, and while the screen recording is still being finished, turns its picture into a normal video. */
 async function stopCameraAndConvert(cam: CameraSession): Promise<boolean> {
   await audio.stopCamera()
-  return convertCamera(cam.rawPath, cam.videoPath, getSettings().fps, (t) => recorder.addNote(t))
+  return convertCamera(cam.rawPath, cam.videoPath, getSettings().fps, (t) => recorder.addNote(t), sayHowFar(recorder.getStatus().elapsed))
 }
 
-/** Once the screen recording is saved: works out how the camera lines up with it and keeps a note of that next to it. */
+/** Says how far the camera is, when it takes longer than a moment. */
+function sayHowFar(length: number): (seconds: number) => void {
+  const began = Date.now()
+  let last = -1
+  return (seconds) => {
+    const percent = Math.min(99, Math.floor((seconds / Math.max(1, length)) * 100))
+    if (percent <= last || Date.now() - began < 1500) return
+    last = percent
+    recorder.update({ finishing: `your camera ${percent}%` })
+  }
+}
+
+/** Writes down when the camera and the screen began, so that they can still be put together when the computer goes off during the recording. */
+function noteCameraStart(file: string): void {
+  const cam = cameraSession
+  if (!cam) return
+  cam.screenStart = cam.clockAtLaunch ? audio.connectAfter(recorder.firstSpawnAt) || recorder.firstSpawnAt : recorder.firstFrameAt
+  try {
+    writeSafely(cameraStartFor(file), JSON.stringify({ cameraStart: cam.startedAt, screenStart: cam.screenStart, background: backgroundNow() } satisfies CameraStart))
+  } catch {
+    // (then it goes by the voice)
+  }
+}
+
+const backgroundNow = (): Settings['cameraBackground'] => (getSettings().offerBackground ? getSettings().cameraBackground : AS_IT_IS)
+const NO_CAMERA = 'The camera picture could not be put together, so the video has the screen only.'
+
+/** Puts the camera's own recording aside, for by hand: whatever goes wrong with it, only the person throws it away. */
+function cameraAside(raw: string, video: string): string {
+  gone(video)
+  setAside([raw])
+  const kept = `${raw}.damaged`
+  return existsSync(kept) ? `${NO_CAMERA} What the camera recorded has been kept: ${kept}` : NO_CAMERA
+}
+
+/** Once the screen recording is made: works out how the camera lines up with it and keeps a note of that next to it. */
 async function finishCameraFor(file: string, ok: boolean): Promise<void> {
   const cam = cameraSession
   cameraSession = null
   if (!cam) return
+  const start = readCameraStart(cameraStartFor(file)) ?? { cameraStart: cam.startedAt, screenStart: cam.screenStart || recorder.firstFrameAt, background: backgroundNow() }
   const converted = await (cam.stopping ?? stopCameraAndConvert(cam))
   recorder.update({ camera: false })
-  if (!ok || !converted) {
-    rmSync(cam.rawPath, { force: true })
-    rmSync(cam.videoPath, { force: true })
-    if (ok) recorder.update({ warning: 'The camera picture could not be saved, so the video has the screen only.' })
+  if (!ok) {
+    cameraAside(cam.rawPath, cam.videoPath)
+    gone(cameraStartFor(file))
     return
   }
-  const screenStart = cam.clockAtLaunch ? audio.connectAfter(recorder.firstSpawnAt) || recorder.firstSpawnAt : recorder.firstFrameAt
-  const result = await alignCamera({
-    raw: cam.rawPath, video: cam.videoPath, screen: file, cameraStart: cam.startedAt, screenStart, note: (t) => recorder.addNote(t)
-  })
-  rmSync(cam.rawPath, { force: true })
-  if (result) writeCameraInfo(cameraInfoFor(file), result, getSettings().offerBackground ? getSettings().cameraBackground : AS_IT_IS)
-  else {
-    rmSync(cam.videoPath, { force: true })
-    recorder.update({ warning: 'The camera picture could not be saved, so the video has the screen only.' })
+  if (!(await lineUpCamera(file, converted, start))) recorder.update({ warning: cameraAside(cam.rawPath, cam.videoPath) })
+  recorder.update({ finishing: undefined })
+}
+
+/** The camera's video is there: finds out how it fits the recording, and only then lets go of what the camera itself recorded. */
+async function lineUpCamera(file: string, converted: boolean, start: CameraStart): Promise<boolean> {
+  const raw = cameraRawFor(file)
+  const result = converted ? await alignCamera({ raw, video: cameraFileFor(file), screen: file, cameraStart: start.cameraStart, screenStart: start.screenStart, note: (t) => recorder.addNote(t) }) : null
+  if (!result) return false
+  writeCameraInfo(cameraInfoFor(file), result, cleanBackground(start.background))
+  gone(raw)
+  gone(cameraStartFor(file))
+  return true
+}
+
+/** The app was closed, or the computer went off, before the camera of a recording was put together with it: that is done now. */
+async function recoverCameras(files: string[]): Promise<void> {
+  for (const file of files) {
+    // (without the recording it belongs to there is nothing to put it with)
+    if (!existsSync(file) || !existsSync(cameraRawFor(file)) || existsSync(cameraInfoFor(file))) continue
+    try {
+      const raw = cameraRawFor(file)
+      if (statSync(raw).size < 1024) {
+        gone(raw)
+        continue
+      }
+      const converted = await convertCamera(raw, cameraFileFor(file), getSettings().fps)
+      const start = readCameraStart(cameraStartFor(file)) ?? { cameraStart: 0, screenStart: 0, background: AS_IT_IS }
+      if (!(await lineUpCamera(file, converted, start))) cameraAside(raw, cameraFileFor(file))
+    } catch (err) {
+      keepLog('camera', err) // (a file that is still in use: at the next start then)
+    }
   }
 }
 
-recorder.on('recorded', async (file: string, info: RecordedInfo) => {
+recorder.on('recorded', (file: string, info: RecordedInfo) => {
+  try {
+    afterRecording(file, info)
+  } catch (err) {
+    keepLog('after a recording', err)
+    recorder.update({ pending: newestPending(), error: 'The recording was saved, but Screen Snap could not open it. Click “Review & save”.' })
+    showMainWindow()
+  }
+})
+
+function afterRecording(file: string, info: RecordedInfo): void {
   keepClicks(file, info)
   recorder.alongside = null
+  cameraSession = null
   void audio.stop()
   closeBar()
   restorePanel()
-  await finishCameraFor(file, info.ok)
   // Never open the review window on a recording that doesn't play — say what went wrong instead.
   if (info.unfinished) {
     recorder.update({ pending: newestPending(), error: `The recording could not be finished: ${info.reason ?? ''}\nNothing is lost: it is still there. Make some room on your disk if it is full, then close Screen Snap and open it again, and it is put together.\nFull details: ${info.log}` })
@@ -1484,20 +1567,29 @@ recorder.on('recorded', async (file: string, info: RecordedInfo) => {
     showMainWindow()
     return
   }
-  const say = [stoppedFor, info.note, soundNote].filter(Boolean).join('\n')
+  const say = [stoppedFor, info.note, soundNote, cameraNote, recorder.getStatus().warning?.startsWith(NO_CAMERA) ? recorder.getStatus().warning : ''].filter(Boolean).join('\n')
   recorder.update({ pending: basename(file), ...(say ? { warning: say } : {}) })
   // Always open the editor for the new recording — the person just stopped recording and expects
   // to review it. If the editor was open with an older project, switch it to the new recording.
   editor.open(file)
-})
+}
 
 /** What to say when the recording is done, about sound that was missing for a while. */
 let soundNote = ''
+/** And about the camera. */
+let cameraNote = ''
+const CAMERA_GONE = 'Your camera is gone: it was unplugged, or another program took it. The recording of your screen goes on without it.'
 audio.on('unlocked', () => recorder.addNote('sound: Windows didn’t let us close it to other people on this computer'))
 audio.on('trouble', (t: SoundTrouble) => {
   const { state, elapsed } = recorder.getStatus()
   if (state !== 'recording' && state !== 'paused') return
   const at = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, '0')}`
+  if (t.source === 'camera') {
+    recorder.addNote(`camera gone at ${at}`)
+    cameraNote = `Your camera was gone at ${at}, so the rest of this video has no picture of you.`
+    recorder.update({ warning: CAMERA_GONE, soundTrouble: 'no camera' })
+    return
+  }
   const mic = t.source === 'mic'
   const said = {
     gone: mic ? 'Your microphone is gone: it was unplugged, or its battery is empty. The recording goes on without your voice until it is back.' : 'The sound of the computer can’t be recorded right now. The recording goes on without it until it is back.',
@@ -1507,7 +1599,7 @@ audio.on('trouble', (t: SoundTrouble) => {
   recorder.addNote(`sound at ${at}: ${t.source} ${t.state} ${t.device}`)
   if (t.state === 'gone') soundNote = `${mic ? 'Your microphone was' : 'The sound of the computer was'} gone at ${at}, so a part of this video has no ${mic ? 'voice' : 'computer sound'}.`
   if (t.state === 'instead') soundNote = `Your microphone was gone at ${at}. From there the video has the sound of “${t.device || 'another microphone'}”.`
-  recorder.update({ warning: said || undefined, soundTrouble: { gone: mic ? 'no mic' : 'no sound', instead: 'other mic', back: undefined }[t.state] })
+  recorder.update({ warning: said || (cameraNote ? CAMERA_GONE : undefined), soundTrouble: { gone: mic ? 'no mic' : 'no sound', instead: 'other mic', back: cameraNote ? 'no camera' : undefined }[t.state] })
 })
 
 audio.on('levels', (levels) => mainWindow?.webContents.send('audio:levels', levels))
@@ -1527,15 +1619,28 @@ app.on('before-quit', (e) => {
 
 app.on('will-quit', () => globalShortcut.unregisterAll())
 
+// A window that breaks down (no memory left, a driver) would stay there empty. It is loaded again: the editor has everything that was changed until a second before.
+// (The hidden one with the sound sees to itself, see audio.ts.)
+const broke: number[] = []
+app.on('render-process-gone', (_e, page, why) => {
+  if (why.reason === 'clean-exit' || page.isDestroyed()) return
+  const url = page.getURL()
+  keepLog('window', `${url.split('/').pop()?.split('?')[0]}: ${why.reason} (${why.exitCode})`)
+  while (broke.length && broke[0] < Date.now() - 60_000) broke.shift()
+  if (url.includes('audio.html') || broke.push(Date.now()) > 4) return
+  setTimeout(() => !page.isDestroyed() && page.reload(), 300)
+})
+
 void app.whenReady().then(async () => {
   if (!isFirst) return
   if (process.platform === 'win32') app.setAppUserModelId('com.shaunownhouse.screensnap')
-  migrateFromOldName()
-  guardSession()
-  clearShotTmp()
-  handleMediaProtocol()
+  guardSession() // (without this nothing may be shown at all)
+  step('settings of the old name', migrateFromOldName)
+  step('old pictures', clearShotTmp)
+  step('leftovers', clearLeftovers)
+  step('videos', handleMediaProtocol)
   registerIpc()
-  applyHotkeys()
+  step('shortcuts', applyHotkeys)
   const notifyDisplays = (): void => {
     invalidateDxgiOutputs()
     mainWindow?.webContents.send('caps:changed')
@@ -1545,10 +1650,17 @@ void app.whenReady().then(async () => {
   screen.on('display-metrics-changed', notifyDisplays)
 
   // The window comes first. Looking through the recordings can take a while when there are many, and with nothing on screen people click again.
-  const waiting = listPending()
+  let waiting: string[] = []
+  let cameras: string[] = []
+  const AGAIN = 'Your last recording was cut off. Nothing is lost: it is being put together again, and appears here in a moment.'
+  step('recordings', () => {
+    waiting = listPending()
+    cameras = cameraLeft()
+    if (cutOff()) recorder.update({ warning: AGAIN })
+  })
   createMainWindow()
-  createTray()
-  updater.start()
+  step('tray', createTray)
+  step('updates', () => updater.start())
   // (the internet takes a moment to be back)
   powerMonitor.on('resume', () => setTimeout(() => updater.checkIfStale(), 10_000))
   void detectFeatures()
@@ -1557,14 +1669,21 @@ void app.whenReady().then(async () => {
   const reopenPath = reopen && resolvePending(reopen)
   if (reopenPath) editor.open(reopenPath)
 
+  const size = (files: string[]): number => files.reduce((n, f) => n + statSync(f).size, 0)
   await recoverInterrupted(
-    async (i, o) => (await runFfmpeg(buildRemuxArgs(i, o), 10 * 60 * 1000)).ok,
+    async (i, o) => (await runFfmpeg(buildRemuxArgs(i, o), patience(size([i])))).ok,
     async (inputs, o) => {
       const list = joinListFor(o)
       writeFileSync(list, concatList(inputs))
-      return (await runFfmpeg(buildConcatArgs(list, o), 10 * 60 * 1000)).ok && (await checkStructure(o)).ok
-    }
-  )
+      if ((await runFfmpeg(buildConcatArgs(list, o), patience(size(inputs)))).ok && (await checkStructure(o)).ok) return true
+      // (as when a recording is stopped: when they don't fit together as they are, they are made anew)
+      const sound = (await probeMedia(inputs[0]))?.hasAudio ?? false
+      return (await runFfmpeg(buildJoinReencodeArgs(inputs, o, sound, 'maximum'), 6 * 60 * 60 * 1000)).ok && (await checkStructure(o)).ok
+    },
+    async (f) => (await checkStructure(f)).meta?.duration ?? 0
+  ).catch((err) => keepLog('recordings that were cut off', err))
+  await recoverCameras(cameras).catch((err) => keepLog('cameras', err))
+  if (recorder.getStatus().warning === AGAIN) recorder.update({ warning: undefined })
   // Recordings that can't be opened would only get in the way, so they are set aside: only when FFmpeg really looked and found no video, and
   // never deleted. (Only what was there when the app started: a recording made since then may still be being written.)
   for (const f of waiting) {

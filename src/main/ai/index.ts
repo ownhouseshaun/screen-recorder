@@ -34,6 +34,18 @@ export const cipher: Cipher = {
   decrypt: (b) => (testLock() ? Buffer.from(b).reverse().toString('utf8') : safeStorage.decryptString(b))
 }
 
+/**
+ * A question to the service that was chosen, and to nobody else: when that sends the app on to another address, it stops there. (Electron would take the
+ * account key along to that other address, and the question with its pictures too.)
+ */
+const straight = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+  try {
+    return await net.fetch(input as string, { ...init, redirect: 'error', credentials: 'omit' } as never)
+  } catch (e) {
+    throw /redirect/i.test(String((e as Error)?.message)) ? new Error('it sends the app on to another address, and your key does not go there') : e
+  }
+}) as typeof fetch
+
 let keys: KeyStore | null = null
 const store = (): KeyStore => (keys ??= new KeyStore(join(app.getPath('userData'), 'ai-keys.json'), cipher))
 
@@ -71,7 +83,7 @@ function connection(s: Settings): { b: Backend } | { problem: string } {
   return {
     b: {
       provider: s.aiProvider, tier: s.aiTier, model: '', base: base.base, key,
-      fetch: ((input: string | URL | Request, init?: RequestInit) => net.fetch(input as string, init as never)) as typeof fetch,
+      fetch: straight,
       anthropicBase: (!app.isPackaged && process.env.SCREEN_SNAP_AI_ANTHROPIC_URL) || undefined
     }
   }

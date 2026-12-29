@@ -270,7 +270,7 @@ export interface EditorApi extends OwnPicturesApi, PersonApi {
   onAiChanged(cb: () => void): () => void
   onTranscribeProgress(cb: (p: { phase: 'model' | 'audio' | 'speech'; percent: number }) => void): () => void
   /** Saves a transcript as text or subtitles, asking where. */
-  saveText(spec: { name: string; ext: 'txt' | 'srt' | 'vtt'; content: string }): Promise<{ path?: string }>
+  saveText(spec: { name: string; ext: 'txt' | 'srt' | 'vtt'; content: string }): Promise<{ path?: string; error?: string }>
   /** A picture of one moment of a video (`time` seconds into the file; the recording's crop is applied), registered like an added picture. */
   grabFrame(spec: { media: string; time: number; crop: Rect | null }): Promise<MediaInfo | { error: string }>
   /** The real location of a dropped file. */
@@ -363,9 +363,9 @@ export interface AudioBridgeApi {
   trouble(t: SoundTrouble): void
 }
 
-/** A microphone, or the sound of the computer, that went away while it was recorded. */
+/** A microphone, the sound of the computer, or the camera, that went away while it was recorded. */
 export interface SoundTrouble {
-  source: 'system' | 'mic'
+  source: 'system' | 'mic' | 'camera'
   /** gone: silence for now; instead: it goes on with another device; back: it is all right again. */
   state: 'gone' | 'instead' | 'back'
   device: string

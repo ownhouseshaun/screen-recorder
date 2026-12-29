@@ -423,7 +423,8 @@ export class Actions {
     if (!lines.length) return this.onNote('There is nothing to save yet: transcribe a sound first.')
     const content = ext === 'srt' ? toSrt(lines) : ext === 'vtt' ? toVtt(lines) : toText(lines)
     const r = await api.saveText({ name: 'Transcript', ext, content })
-    if (r.path) this.onNote(`Saved ${r.path.split(/[\\/]/).pop()}`)
+    if (r.error) this.onNote(r.error)
+    else if (r.path) this.onNote(`Saved ${r.path.split(/[\\/]/).pop()}`)
   }
 
   /** How long the next freeze frame holds, in seconds (set in the piece's settings, used by every freeze button). */

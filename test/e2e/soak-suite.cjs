@@ -6,8 +6,9 @@ const path = require('node:path')
 
 async function soakSuite({ app, main, userData, isWin, check, log, sleep, setSettings, waitForWindow, ff, info, FFMPEG }) {
   const minutes = Number(process.env.E2E_SOAK) || 40
-  log(`--- soak: one recording of ${minutes} minutes ---`)
-  await setSettings(main, { mode: 'fullscreen', autoZoom: true, clickRings: true, clickNames: true, countdown: 0, micEnabled: true, systemAudio: isWin, camera: false, keepProjects: false, quality: 'maximum', fps: 60 })
+  const camera = (process.env.E2E_ONLY || '').includes('withcamera')
+  log(`--- soak: one recording of ${minutes} minutes${camera ? ', with the camera' : ''} ---`)
+  await setSettings(main, { mode: 'fullscreen', autoZoom: true, clickRings: true, clickNames: true, countdown: 0, micEnabled: true, systemAudio: isWin, camera, keepProjects: false, quality: 'maximum', fps: 60 })
   // something that moves all the time, on the whole screen
   await app.evaluate(async ({ BrowserWindow, screen }) => {
     const w = new BrowserWindow({ ...screen.getPrimaryDisplay().bounds, frame: false, skipTaskbar: true, webPreferences: { backgroundThrottling: false } })
@@ -43,8 +44,11 @@ async function soakSuite({ app, main, userData, isWin, check, log, sleep, setSet
   const end = await status()
   const last = await memory()
   const pressed = Date.now()
+  const said = new Set()
+  const listen = setInterval(() => void status().then((s) => s.finishing && said.add(s.finishing), () => undefined), 500)
   await main.evaluate(() => window.api.toggleRecording())
-  const ed = await waitForWindow(app, 'editor.html', 600000).catch(() => null)
+  const ed = await waitForWindow(app, 'editor.html', camera ? 1800000 : 600000).catch(() => null)
+  clearInterval(listen)
   const took = (Date.now() - pressed) / 1000
   const pend = path.join(userData, 'pending')
   const file = path.join(pend, fs.readdirSync(pend).filter((f) => /^Recording .*\.mp4$/.test(f) && !/^Recording 2020/.test(f) && !/\.(camera|proxy|recording\d*)\.mp4$/.test(f)).sort().pop() ?? 'none')
@@ -52,7 +56,15 @@ async function soakSuite({ app, main, userData, isWin, check, log, sleep, setSet
   const seconds = m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : 0
   check('Soak: it was still recording at the end', end.state === 'recording' && !end.interrupted, JSON.stringify({ state: end.state, warning: end.warning, error: end.error }))
   check('Soak: the video is as long as what was recorded', Math.abs(seconds - end.elapsed) < 2.5 && seconds > minutes * 60 - 5, `${seconds.toFixed(1)} s; the timer said ${end.elapsed.toFixed(1)}`)
-  check('Soak: the editor is there soon after Stop', !!ed && took < 90, `${took.toFixed(1)} s`)
+  // (the picture of the camera is made into a normal video first; how far that is can be seen)
+  check('Soak: the editor is there soon after Stop', !!ed && took < (camera ? minutes * 20 : 90), `${took.toFixed(1)} s${camera ? `; it said: ${[...said].slice(0, 3).join(', ')} … ${[...said].pop()} (${said.size} times)` : ''}`)
+  if (camera) {
+    const cam = file.replace(/\.mp4$/, '.camera.mp4')
+    const c = /Duration: (\d+):(\d+):(\d+\.\d+)/.exec(fs.existsSync(cam) ? info(cam) : '')
+    const long = c ? +c[1] * 3600 + +c[2] * 60 + +c[3] : 0
+    check('Soak: the camera is just as long, and it is known how the two fit together', Math.abs(long - seconds) < 3 && fs.existsSync(file.replace(/\.mp4$/, '.camera.json')), `${long.toFixed(1)} s`)
+    check('Soak: while the camera is finished it says how far it is', took < 5 || (said.size > 2 && [...said].every((t) => /^your camera \d+%$/.test(t))), [...said].slice(0, 4).join(', '))
+  }
   check('Soak: the app doesn’t need more and more memory', last < first + 250, `${first} → ${last} MB`)
   // the last pictures and the last sound are at the same moment
   const lengths = ['v:0', 'a:0'].map((k) => { const r = ff(['-hide_banner', '-nostats', '-i', file, '-map', `0:${k}`, '-c', 'copy', '-f', 'null', '-progress', 'pipe:1', '-']); const all = [...`${r.stdout}`.matchAll(/out_time_us=(\d+)/g)]; return all.length ? +all.pop()[1] / 1e6 : 0 })
