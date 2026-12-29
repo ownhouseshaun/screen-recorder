@@ -57,15 +57,20 @@ jobs:
           resources/whisper/win/whisper-cli.exe -h 2>&1 | head -3
 
       - run: npm run build
+      # Two of them: the one as people get it, which nothing can look into, and one for the tests, which have to (scripts/after-pack.cjs).
       - name: Package for Microsoft Store
         shell: bash
         run: |
-          npx electron-builder --win appx --publish never -c.extraMetadata.version=1.9.0 \
-            -c.appx.identityName=Placeholder.ScreenSnap -c.appx.publisher=CN=ScreenSnapTest -c.appx.publisherDisplayName=Placeholder "-c.appx.displayName=Screen Snap"
-          ls -la dist
+          for out in dist-real dist; do
+            SNAP_TESTABLE=$([ $out = dist ] && echo 1) npx electron-builder --win appx --publish never -c.extraMetadata.version=1.9.0 -c.directories.output=$out \
+              -c.appx.identityName=Placeholder.ScreenSnap -c.appx.publisher=CN=ScreenSnapTest -c.appx.publisherDisplayName=Placeholder "-c.appx.displayName=Screen Snap"
+          done
+          ls -la dist-real dist
       - name: Declare microphone and camera, sign it for this computer
         shell: pwsh
-        run: ./scripts/store-package.ps1 -Try
+        run: |
+          ./scripts/store-package.ps1 -Dir dist-real -Try
+          ./scripts/store-package.ps1 -Try
       # Windows' own media stack (used by Media Player and Photos) must be present to test playback.
       - name: Make sure Windows Media Foundation is installed
         shell: pwsh
@@ -81,6 +86,8 @@ jobs:
       - name: From the version with an installer to this one
         if: contains(github.event.head_commit.message, '[switch]')
         shell: bash
+        env:
+          SNAP_TESTABLE: '1'
         run: |
           npx electron-builder --win appx --publish never -c.extraMetadata.version=2.0.0 -c.directories.output=dist-newer \
             -c.appx.identityName=Placeholder.ScreenSnap -c.appx.publisher=CN=ScreenSnapTest -c.appx.publisherDisplayName=Placeholder "-c.appx.displayName=Screen Snap"
@@ -93,6 +100,12 @@ jobs:
             npx electron-builder --win nsis --publish never -c.extraMetadata.version=1.9.0 -c.directories.output=dist-old -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
           fi
           node test/e2e/store-switch.cjs "$(ls dist-old/Screen-Snap-Setup-*.exe)" "$(ls dist/*.appx)" "$(ls dist-newer/*.appx)"
+      - name: The package as people get it
+        if: ${{ !contains(github.event.head_commit.message, '[switch]') }}
+        shell: bash
+        env:
+          STORE_AS_PEOPLE_GET_IT: '1'
+        run: node test/e2e/store.cjs "$(ls dist-real/*.appx)"
       - name: The app in its Store package
         if: ${{ !contains(github.event.head_commit.message, '[switch]') }}
         shell: bash
@@ -112,7 +125,7 @@ jobs:
       - name: Microsoft's own test (Windows App Certification Kit)
         if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[first]') && !contains(github.event.head_commit.message, '[switch]') }}
         shell: pwsh
-        run: ./scripts/store-certify.ps1 -Package (Get-ChildItem dist -Filter *.appx | Select-Object -First 1).FullName
+        run: ./scripts/store-certify.ps1 -Package (Get-ChildItem dist-real -Filter *.appx | Select-Object -First 1).FullName
       - uses: actions/upload-artifact@v7
         if: always()
         continue-on-error: true

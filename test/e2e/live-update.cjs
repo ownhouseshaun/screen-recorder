@@ -2,6 +2,7 @@
 // Does an installed app of the version before really find, download and install what is live now? With the real update feed, and without anybody clicking "Check now".
 //   node test/e2e/live-update.cjs <Setup.exe of the version before> <the version that is live>
 const { _electron: electron } = require('playwright-core')
+const { launch: launchApp } = require('./let-in.cjs')
 const { spawnSync } = require('node:child_process')
 const path = require('node:path')
 const [setup, wanted] = [path.resolve(process.argv[2]), process.argv[3]]
@@ -17,7 +18,7 @@ const check = (what, ok, more = '') => { log(ok ? 'PASS' : 'FAIL', what, more &&
   spawnSync(setup, ['/S', '/currentuser', `/D=${DIR}`], { windowsHide: true, timeout: 300000 })
   const before = await until(version, 60000)
   log('installed', before)
-  const app = await electron.launch({ executablePath: EXE, timeout: 120000 })
+  const app = await launchApp(electron, { executablePath: EXE, timeout: 120000 })
   const main = await until(() => app.windows().find((p) => p.url().includes('index.html')), 60000)
   await until(() => main.evaluate(() => !!window.api), 30000)
   let last = ''

@@ -3,6 +3,7 @@
 // able to rely on it. If it can't be done nothing is saved, and no still picture shows the room.
 //   node test/e2e/background.cjs [<Screen Snap.exe>]
 const { _electron: electron } = require('playwright-core')
+const { launch: launchApp } = require('./let-in.cjs')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -44,7 +45,7 @@ async function main() {
   ff(['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=0xe07818:s=2600x1500', '-frames:v', '1', own])
   const net = path.join(dir, 'net.json')
   const flags = [`--user-data-dir=${path.join(dir, 'data')}`, `--log-net-log=${net}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${mjpeg}`, '--enable-unsafe-swiftshader']
-  const app = await electron.launch({ ...(target ? { executablePath: target, args: flags } : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...flags] }), timeout: 120000, env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: 'http://127.0.0.1:1/' } })
+  const app = await launchApp(electron, { ...(target ? { executablePath: target, args: flags } : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...flags] }), timeout: 120000, env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: 'http://127.0.0.1:1/' } })
   const page = (name, ms = 60000) => until(() => app.windows().find((w) => !w.isClosed() && w.url().includes(name)), ms, 100)
   const shown = async (w, name) => w.screenshot({ path: path.join(RESULTS, `${name}.png`) }).catch(() => undefined)
   const out = path.join(dir, 'videos')
@@ -276,7 +277,7 @@ function atWork() {
 /** A computer whose graphics card can't draw it live: that is said, and the finished video has it all the same. */
 async function withoutGraphics() {
   const flags = [`--user-data-dir=${path.join(dir, 'data2')}`, '--disable-gpu', '--disable-software-rasterizer', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${path.join(dir, 'camera.mjpeg')}`]
-  const app = await electron.launch({ ...(target ? { executablePath: target, args: flags } : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...flags] }), timeout: 120000, env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: 'http://127.0.0.1:1/' } })
+  const app = await launchApp(electron, { ...(target ? { executablePath: target, args: flags } : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...flags] }), timeout: 120000, env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: 'http://127.0.0.1:1/' } })
   const page = (name, ms = 60000) => until(() => app.windows().find((w) => !w.isClosed() && w.url().includes(name)), ms, 100)
   const out = path.join(dir, 'videos2')
   try {

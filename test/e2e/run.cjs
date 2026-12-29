@@ -4,6 +4,7 @@
 //   node test/e2e/run.cjs                            (runs from source with the local Electron)
 // Exits non-zero if anything fails. Results, logs and screenshots land in test-results/e2e/.
 const { _electron: electron } = require('playwright-core')
+const { launch: launchApp } = require('./let-in.cjs')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -627,7 +628,7 @@ async function save(app, editor, name) {
   }
   // (COMPlus_…: the helper is a .NET program, which clears away what it no longer uses once there is a certain amount of it: 64 KB here. On these
   // test computers it would be hundreds of MB, and a mistake that only shows after that would never be seen.)
-  const app = await electron.launch({ ...launch, timeout: 120000, env: { ...process.env, ...oddTemp, ELECTRON_ENABLE_LOGGING: '1', ...(isWin ? { COMPlus_GCgen0size: '10000', SCREEN_SNAP_UPDATE_FEED: feedUrl, SCREEN_SNAP_UPDATE_STALE_MS: '4000', SCREEN_SNAP_UPDATE_EVERY_MS: '3600000' } : {}), ...speechEnv } })
+  const app = await launchApp(electron, { ...launch, timeout: 120000, env: { ...process.env, ...oddTemp, ELECTRON_ENABLE_LOGGING: '1', ...(isWin ? { COMPlus_GCgen0size: '10000', SCREEN_SNAP_UPDATE_FEED: feedUrl, SCREEN_SNAP_UPDATE_STALE_MS: '4000', SCREEN_SNAP_UPDATE_EVERY_MS: '3600000' } : {}), ...speechEnv } })
   const errors = []
   app.process().stderr.on('data', (d) => {
     const s = String(d)

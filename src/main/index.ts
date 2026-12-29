@@ -14,7 +14,7 @@ import { AudioCapture, type AudioConfig } from './audio.ts'
 import { stayAwake } from './awake.ts'
 import { dxgiOutputs, invalidateDxgiOutputs, matchOutput, rankOutputs } from './displays.ts'
 import { HowTo } from './howto.ts'
-import { guardSession, guardWindows } from './guard.ts'
+import { guardSession, guardWindows, noDebugger } from './guard.ts'
 import { openPath, showInFolder } from './store-files.ts'
 import { EditorController } from './editor.ts'
 import { videoClicks, videoKeys } from './click-times.ts'
@@ -60,6 +60,7 @@ interface Target {
   window?: string
 }
 
+noDebugger()
 goOnWhenSomethingFails()
 registerMediaScheme()
 

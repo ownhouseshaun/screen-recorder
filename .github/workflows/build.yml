@@ -138,6 +138,10 @@ jobs:
           if [ -z "$WIN_CSC_LINK" ]; then unset WIN_CSC_LINK WIN_CSC_KEY_PASSWORD; fi
           npx electron-builder "${args[@]}"
 
+      - name: Nothing can look into what people get
+        shell: bash
+        run: node scripts/check-locked.cjs "dist/win-unpacked/Screen Snap.exe"
+
       # Windows' own media stack (used by Media Player and Photos) must be present to test playback.
       - name: Make sure Windows Media Foundation is installed
         shell: pwsh

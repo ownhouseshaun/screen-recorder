@@ -4,10 +4,12 @@
 // use the app's name, and another person on the same computer who wants to listen to the sound.
 //   node test/e2e/security.cjs [<Screen Snap.exe>]
 const { _electron: electron } = require('playwright-core')
+const { launch: launchApp, letIn } = require('./let-in.cjs')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { spawnSync } = require('node:child_process')
+const net = require('node:net')
+const { spawn, spawnSync } = require('node:child_process')
 const ROOT = path.resolve(__dirname, '../..')
 const target = process.argv[2] && path.resolve(process.argv[2])
 const isWin = process.platform === 'win32'
@@ -31,10 +33,34 @@ function listenIn() {
   return said
 }
 
+const answers = (port) => new Promise((ok) => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); ok(true) }); s.once('error', () => ok(false)); setTimeout(() => { s.destroy(); ok(false) }, 2000) })
+/** Another program starts the app and asks to be let in, in both ways there are. Which of them answers? */
+async function letsIn(name) {
+  const data = path.join(dir, name)
+  const [node, page] = [9331, 9332]
+  const p = spawn(target, [...(isWin ? [] : ['--no-sandbox']), `--inspect=${node}`, `--remote-debugging-port=${page}`, `--user-data-dir=${data}`], { stdio: 'ignore', windowsHide: true })
+  // (this folder is made when it starts up, just before its window comes)
+  const up = await until(() => fs.existsSync(path.join(data, 'pending')), 60000)
+  await sleep(4000)
+  const got = { up: !!up && p.exitCode === null, node: await answers(node), page: await answers(page) }
+  if (isWin) spawnSync('taskkill', ['/F', '/T', '/PID', String(p.pid)], { windowsHide: true })
+  else p.kill('SIGKILL')
+  await sleep(1500)
+  return got
+}
+
 async function main() {
-  const net = path.join(dir, 'net.json')
-  const flags = [`--user-data-dir=${path.join(dir, 'data')}`, `--log-net-log=${net}`, '--net-log-capture-mode=IncludeSensitive', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
-  const app = await electron.launch({ ...(target ? { executablePath: target, args: flags } : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...flags] }), timeout: 120000, env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: 'http://127.0.0.1:1/' } })
+  if (target) {
+    // the program as people get it, before the tests open the lock in their copy
+    const before = await letsIn('locked')
+    check('Safe: another program that starts the app can’t look into it, nor press its buttons', before.up && !before.node && !before.page, JSON.stringify(before))
+    const opened = await letIn(target)
+    const after = await letsIn('open')
+    check('Safe: (with the lock open, for the tests, both ways are there: so the check before this one means something)', opened && after.up && after.node && after.page, JSON.stringify({ opened, ...after }))
+  }
+  const netLog = path.join(dir, 'net.json')
+  const flags = [`--user-data-dir=${path.join(dir, 'data')}`, `--log-net-log=${netLog}`, '--net-log-capture-mode=IncludeSensitive', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
+  const app = await launchApp(electron, { ...(target ? { executablePath: target, args: flags } : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...flags] }), timeout: 120000, env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: 'http://127.0.0.1:1/' } })
   const page = (name, ms = 60000) => until(() => app.windows().find((w) => !w.isClosed() && w.url().includes(name)), ms, 100)
   try {
     const panel = await page('index.html')
@@ -106,7 +132,7 @@ async function main() {
     await app.close().catch(() => undefined)
   }
   await sleep(800)
-  const text = fs.readFileSync(net, 'utf8')
+  const text = fs.readFileSync(netLog, 'utf8')
   const asked = [...new Set([...text.matchAll(/"(?:url|original_url)":"([^"]+)"/g)].map((m) => m[1]))].filter((u) => /^(https?|wss?):/.test(u) && !/^http:\/\/127\.0\.0\.1[:/]/.test(u))
   check('Safe: (what is asked of the internet was written down)', text.length > 1000 && /127\.0\.0\.1|"events"/.test(text), `${text.length} letters`)
   check('Safe: while it is used it asks the internet for nothing (the look for an update went to this computer)', !asked.length, asked.join(' '))

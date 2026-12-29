@@ -3,6 +3,7 @@
 // that aren't there, and every time it is looked at what is left.
 //   node test/e2e/cut-off.cjs [<Screen Snap.exe>]        CUT_ONLY=kill,quit,sound,pieces,broken,awake,saving runs just those parts
 const { _electron: electron } = require('playwright-core')
+const { launch: launchApp } = require('./let-in.cjs')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -35,7 +36,7 @@ class Place {
   async open() {
     const flags = [`--user-data-dir=${this.data}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
     log(`opening ${path.basename(this.dir)}`)
-    this.app = await electron.launch({ ...(target ? { executablePath: target, args: flags } : { executablePath: path.join(ROOT, 'node_modules/electron/dist', isWin ? 'electron.exe' : 'electron'), args: ['--no-sandbox', ROOT, ...flags] }), timeout: 60000 })
+    this.app = await launchApp(electron, { ...(target ? { executablePath: target, args: flags } : { executablePath: path.join(ROOT, 'node_modules/electron/dist', isWin ? 'electron.exe' : 'electron'), args: ['--no-sandbox', ROOT, ...flags] }), timeout: 60000 })
     // (what is started here on Windows is a shell, and the app is started by that)
     this.pid = await this.app.evaluate(() => process.pid)
     this.panel = await this.page('index.html')

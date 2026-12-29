@@ -3,6 +3,7 @@
 // has been over it. They install the Store version, use both for a bit, take the old one off, and get an update from the Store. Nothing may get lost on the way.
 //   node test/e2e/store-switch.cjs <Screen-Snap-Setup.exe> <package.appx> <newer package.appx>
 const { _electron: electron } = require('playwright-core')
+const { launch: launchApp } = require('./let-in.cjs')
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
@@ -28,7 +29,7 @@ const closeAll = async () => { ps("Get-Process 'Screen Snap' -ErrorAction Silent
 const seen = () => /\|Screen Snap\|\d{3,}x\d{3,}\|seen\}/.test(spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'screen-now.ps1')], { encoding: 'utf8', windowsHide: true, timeout: 60000 }).stdout)
 
 const launch = async (exe) => {
-  const app = await electron.launch({ executablePath: exe, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], timeout: 120000, env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: 'http://127.0.0.1:1' } })
+  const app = await launchApp(electron, { executablePath: exe, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], timeout: 120000, env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: 'http://127.0.0.1:1' } })
   const panel = await page(app, 'index.html')
   await panel.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 60000 })
   return { app, panel }

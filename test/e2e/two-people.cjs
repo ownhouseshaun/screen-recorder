@@ -4,6 +4,7 @@
 // and opens the app too. (Windows only; it makes that second person, and removes them again.)
 //   node test/e2e/two-people.cjs <Screen Snap.exe>
 const { _electron: electron, chromium } = require('playwright-core')
+const { launch: launchApp, letIn } = require('./let-in.cjs')
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
@@ -21,7 +22,7 @@ const ps = (code, ms = 120000) => spawnSync('powershell.exe', ['-NoProfile', '-N
 
 async function main() {
   // ---- the first person ----
-  const app = await electron.launch({ executablePath: target, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], timeout: 120000 })
+  const app = await launchApp(electron, { executablePath: target, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], timeout: 120000 })
   const page = (name, ms = 90000) => until(() => app.windows().find((w) => !w.isClosed() && w.url().includes(name)), ms, 100)
   let mine
   let folders
@@ -57,6 +58,7 @@ async function main() {
     const quote = (l) => l.map((f) => `'${f.replace(/'/g, "''")}'`).join(',')
     const program = path.join(process.env.PUBLIC, 'snap-two-app')
     fs.cpSync(path.dirname(target), program, { recursive: true })
+    await letIn(path.join(program, path.basename(target)))
     fs.rmSync(out, { force: true })
     fs.writeFileSync(script, '\uFEFF' + [
       "$r = @(\"who $env:USERNAME\")",
@@ -65,7 +67,7 @@ async function main() {
       // (and may the second one at least use the computer: a file of their own)
       "$own = Join-Path $env:APPDATA 'own.txt'; 'x' | Out-File $own; if (Test-Path $own) { $r += 'own fine' }",
       `$r | Out-File -Encoding utf8 '${out}'`,
-      `$p = Start-Process '${path.join(program, path.basename(target))}' -PassThru -ArgumentList '--remote-debugging-port=${PORT}'`,
+      `$p = Start-Process '${path.join(program, path.basename(target))}' -PassThru -ArgumentList '--inspect=0','--remote-debugging-port=${PORT}'`,
       `for ($i = 0; $i -lt 90 -and -not (Test-Path '${out}.stop'); $i++) { Start-Sleep 1 }`,
       "Get-Process -Name 'Screen Snap' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ge 0 } | ForEach-Object { try { $_.Kill() } catch { } }"
     ].join('\r\n'))

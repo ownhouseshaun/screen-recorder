@@ -5,6 +5,7 @@
 // proves: no terminal is ever seen, no PowerShell is ever started, the app opens on the first click whatever state it is in, and
 // "Restart to update" always ends with the new version on screen. --report only reports (to try it on an older version).
 const { _electron: electron } = require('playwright-core')
+const { launch: launchApp } = require('./let-in.cjs')
 const fs = require('node:fs')
 const http = require('node:http')
 const path = require('node:path')
@@ -116,7 +117,7 @@ const install = async () => {
   await until(() => freshVersion() === OLD, 60000)
   return r.status
 }
-const launch = () => electron.launch({ executablePath: EXE, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], env: env(), timeout: 120000 })
+const launch = () => launchApp(electron, { executablePath: EXE, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], env: env(), timeout: 120000 })
 const page = (app, name) => until(() => app.windows().find((p) => p.url().includes(name)), 60000)
 /** Opens the app and waits until the newer version has been downloaded. */
 async function launchReady() {

@@ -1,3 +1,4 @@
+import { url as debugger_ } from 'node:inspector'
 import { app, session } from 'electron'
 
 /** All that the app's own pages need. Whatever else a page could ask for (where the person is, USB devices, notifications…) is refused. */
@@ -16,6 +17,16 @@ export function guardWindows(): void {
       if (!same(e.url, page.getURL())) e.preventDefault()
     })
   })
+}
+
+/**
+ * The browser part of the app can be told to let a debugger in from outside (--remote-debugging-port). Any program on the computer could start Screen Snap that way, and
+ * then see what is on its pages and press its buttons: record the screen, for one. In what people install that is not listened to. (Only when Node's own debugger is
+ * open: that one is locked in the program itself, see scripts/after-pack.cjs, so then it is a test.) To be called before the app is ready.
+ */
+export function noDebugger(): void {
+  if (!app.isPackaged || debugger_()) return
+  for (const s of ['remote-debugging-port', 'remote-debugging-pipe', 'remote-debugging-address', 'remote-debugging-targets']) app.commandLine.removeSwitch(s)
 }
 
 /** Before the first window is made. */

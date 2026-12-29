@@ -7,6 +7,7 @@
 // 4. runs the installed app and waits for the update to download, 5. clicks "Restart to update", 6. waits for the installer
 // to replace the program, 7. runs the new version and checks it is the new version, still has the old settings, and is up to date.
 const { _electron: electron } = require('playwright-core')
+const { launch: launchApp } = require('./let-in.cjs')
 const fs = require('node:fs')
 const http = require('node:http')
 const path = require('node:path')
@@ -139,7 +140,7 @@ async function waitFor(fn, ms, every = 1000) {
     check(`The older build (${OLD}) installed`, !!(await waitFor(() => fs.existsSync(EXE), 180000)) && exeVersion().startsWith(OLD), `${exeVersion()} at ${EXE}`)
 
     // 4) run it; it must find the update on its own feed and download it in the background
-    const launch = () => electron.launch({ executablePath: EXE, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    const launch = () => launchApp(electron, { executablePath: EXE, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
       env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: feedUrl }, timeout: 120000 })
     const panel = async (a) => {
       const w = await waitFor(() => a.windows().find((p) => p.url().includes('index.html')), 60000, 200)

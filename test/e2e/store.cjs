@@ -3,6 +3,7 @@
 // apart for Store apps, the helper, the speech engine, the lock for keys, updates, and what is left when it is taken off again.
 //   node test/e2e/store.cjs <file.appx>        (made and signed by scripts/store-package.ps1 -Try)
 const { _electron: electron } = require('playwright-core')
+const { launch: launchApp } = require('./let-in.cjs')
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
@@ -39,7 +40,22 @@ async function main() {
   ps("Get-Process 'Screen Snap' -ErrorAction SilentlyContinue | Stop-Process -Force")
   await sleep(1500)
 
-  const app = await electron.launch({ executablePath: exe, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], timeout: 120000, env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1' } })
+  // The package as people get it: only from the outside, as nothing can look into it. That is what is tried.
+  if (process.env.STORE_AS_PEOPLE_GET_IT) {
+    const answers = (port) => new Promise((ok) => { const s = require('node:net').connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); ok(true) }); s.once('error', () => ok(false)); setTimeout(() => { s.destroy(); ok(false) }, 2000) })
+    spawn(exe, ['--inspect=9331', '--remote-debugging-port=9332'], { detached: true, stdio: 'ignore' }).on('error', (e) => log(e.message)).unref()
+    const came = await until(() => /\|Screen Snap\|\d{3,}x\d{3,}\|seen\}/.test(now(1, false)), 60000)
+    await sleep(3000)
+    const got = { window: !!came, node: await answers(9331), page: await answers(9332) }
+    check('Store: another program that starts the app can’t look into it, nor press its buttons', got.window && !got.node && !got.page, JSON.stringify(got))
+    ps("Get-Process 'Screen Snap' -ErrorAction SilentlyContinue | Stop-Process -Force")
+    await sleep(1500)
+    ps(`Remove-AppxPackage -Package '${about.PackageFullName}'`)
+    check('Store: and it can be taken off again', !ps(`Get-AppxPackage -Name '${about.Name}'`).out)
+    return
+  }
+
+  const app = await launchApp(electron, { executablePath: exe, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], timeout: 120000, env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1' } })
   try {
     const panel = await page(app, 'index.html')
     await panel.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 60000 })

@@ -3,6 +3,7 @@
 // isn't painted yet, something hides it, its page crashes, its screen is gone. Somebody once had to look for the app to stop a recording.
 //   node test/e2e/bar.cjs [<Screen Snap.exe>]
 const { _electron: electron } = require('playwright-core')
+const { launch: launchApp } = require('./let-in.cjs')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -21,7 +22,7 @@ async function main() {
   const film = path.join(dir, 'camera.mjpeg')
   spawnSync(require('../../scripts/ffmpeg.cjs'), ['-v', 'error', '-y', '-i', path.join(ROOT, 'test', 'fixtures', 'person.mp4'), '-vf', 'scale=1280:720', '-pix_fmt', 'yuvj420p', '-f', 'mjpeg', '-q:v', '4', film])
   const flags = [`--user-data-dir=${path.join(dir, 'data')}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${film}`, '--enable-unsafe-swiftshader']
-  const app = await electron.launch({ ...(target ? { executablePath: target, args: flags } : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...flags] }), timeout: 120000, env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: 'http://127.0.0.1:1/' } })
+  const app = await launchApp(electron, { ...(target ? { executablePath: target, args: flags } : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...flags] }), timeout: 120000, env: { ...process.env, SCREEN_SNAP_UPDATE_FEED: 'http://127.0.0.1:1/' } })
   const page = (name, ms = 60000) => until(() => app.windows().find((w) => !w.isClosed() && w.url().includes(name)), ms)
   const status = () => panel.evaluate(() => window.api.getStatus())
   /** The bar as Windows has it: there, visible, on a screen. */

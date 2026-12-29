@@ -2,6 +2,7 @@
 // Somebody has the app open, and a new version comes out. Nobody clicks "Check now": the app has to notice, and has to say so where it is seen. But never in somebody's recording.
 //   node test/e2e/update-notice.cjs [<Screen Snap.exe>]
 const { _electron: electron } = require('playwright-core')
+const { launch: launchApp } = require('./let-in.cjs')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const http = require('node:http')
@@ -39,7 +40,7 @@ const until = async (fn, ms, every = 100) => { const t = Date.now(); for (;;) { 
   const args = [`--user-data-dir=${path.join(dir, 'data')}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
   const env = { ...process.env, SCREEN_SNAP_UPDATE_FEED: `http://127.0.0.1:${feed.address().port}`, SCREEN_SNAP_UPDATE_EVERY_MS: '2000', ...(process.platform === 'linux' ? { APPIMAGE: path.join(dir, 'Screen Snap.AppImage') } : {}) }
   version = target ? '0.0.1' : require(path.join(ROOT, 'package.json')).version
-  const app = await electron.launch({ ...(target ? { executablePath: target, args } : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...args] }), env, timeout: 120000 })
+  const app = await launchApp(electron, { ...(target ? { executablePath: target, args } : { executablePath: path.join(ROOT, 'node_modules/electron/dist/electron'), args: ['--no-sandbox', ROOT, ...args] }), env, timeout: 120000 })
   try {
     version = await app.evaluate(({ app: a }) => a.getVersion())
     await app.evaluate(({ Notification }) => {
