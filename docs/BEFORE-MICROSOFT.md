@@ -21,6 +21,6 @@ What the owner asked for, and what was found on the way. The steps themselves ar
 - [ ] For the Mac version: its ready-made FFmpeg 9 lacks `libdav1d` (AV1 videos), so `test/ffmpeg.test.ts` stops the Mac build; and there is no person finder for it yet.
 - [x] A new version announces itself in the open app within seconds: a Windows notice and a green "Update now" at the top (live since 1.1.293). `live-update-check.yml` tries the real update after something went live.
 - [x] The camera's background (blur, or a picture instead) is out of the app for now (since 1.1.293): not good and not fast enough on an ordinary laptop. What there is and what is missing: `docs/CAMERA-BACKGROUND.md`.
-- [ ] The second review (29 December 2026; tested on Windows, not live yet): nothing recorded gets lost or goes on unseen when the app is killed, closed or loses its sound (`test/e2e/cut-off.cjs`, lanes "cut …"); the screen stays on
+- [x] The second review (29 December 2026; live since 1.1.304): nothing recorded gets lost or goes on unseen when the app is killed, closed or loses its sound (`test/e2e/cut-off.cjs`, lanes "cut …"); the screen stays on
   while it records; two people on one computer can't get at each other's things (`test/e2e/two-people.cjs`); an account key never goes on to another address; 40 minutes with the camera (`[windows] [soak]`).
 - [ ] Two-factor sign-in for the owner's GitHub account: who gets into that account could send an "update" to everybody.
