@@ -17,7 +17,7 @@ const log = (...a) => console.log(`[${new Date().toISOString().slice(11, 19)}]`,
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); log(ok ? 'PASS' : 'FAIL', name, detail ? `— ${detail}` : ''); return ok }
 const until = async (fn, ms, every = 250) => { const t0 = Date.now(); for (;;) { const v = await Promise.resolve().then(fn).catch(() => null); if (v) return v; if (Date.now() - t0 > ms) return null; await sleep(every) } }
 const all = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(path.join(d, e.name)) : [path.join(d, e.name)])) : [])
-const ps = (code, ms = 120000) => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', code], { encoding: 'utf8', windowsHide: true, timeout: ms })
+const ps = (code, ms = 120000) => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', code], { windowsHide: true, timeout: ms, stdio: 'ignore' }) // (nothing to read from it: whatever it starts would hold on to that, and this would wait for it)
 
 async function main() {
   // ---- the first person ----
@@ -70,9 +70,10 @@ async function main() {
       "Get-Process -Name 'Screen Snap' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ge 0 } | ForEach-Object { try { $_.Kill() } catch { } }"
     ].join('\r\n'))
     fs.rmSync(`${out}.stop`, { force: true })
-    const made = ps(`$pw = ConvertTo-SecureString 'Snap-Test-9!x' -AsPlainText -Force; New-LocalUser -Name ${NAME} -Password $pw | Out-Null; Add-LocalGroupMember -SID S-1-5-32-545 -Member ${NAME} -ErrorAction SilentlyContinue; $c = New-Object PSCredential '${NAME}', $pw; Start-Process powershell.exe -Credential $c -LoadUserProfile -WorkingDirectory $env:PUBLIC -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','${script}'`)
+    fs.rmSync(`${out}.why`, { force: true })
+    ps(`try { $pw = ConvertTo-SecureString 'Snap-Test-9!x' -AsPlainText -Force; New-LocalUser -Name ${NAME} -Password $pw | Out-Null; Add-LocalGroupMember -SID S-1-5-32-545 -Member ${NAME} -ErrorAction SilentlyContinue; $c = New-Object PSCredential '${NAME}', $pw; Start-Process powershell.exe -Credential $c -LoadUserProfile -WorkingDirectory $env:PUBLIC -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','${script}' -ErrorAction Stop } catch { "$_" | Out-File -Encoding utf8 '${out}.why' }`)
     const said = await until(() => { const t = fs.existsSync(out) && fs.readFileSync(out, 'utf8').replace(/^\uFEFF/, '').trim(); return t && t.split(/\r?\n/) }, 60000)
-    check('Two people: (the second person is signed in, and can use the computer)', said?.[0] === `who ${NAME}` && said.includes('own fine'), said ? said[0] : `nothing came back: ${(made.stderr || '').slice(0, 400)}`)
+    check('Two people: (the second person is signed in, and can use the computer)', said?.[0] === `who ${NAME}` && said.includes('own fine'), said ? said[0] : `nothing came back: ${fs.existsSync(`${out}.why`) ? fs.readFileSync(`${out}.why`, 'utf8').slice(0, 400) : ''}`)
     const got = (said ?? ['?']).filter((l) => /^(SAW|READ|\?)/.test(l))
     check('Two people: the second one can’t look into a single folder of the first, nor open one of the files', !got.length && said?.filter((l) => l.startsWith('refused')).length === mine.length + 6, got.join(' | ').slice(0, 500) || `${said?.filter((l) => l.startsWith('refused')).length} times refused`)
 
@@ -95,7 +96,7 @@ async function main() {
     await Promise.race([app.evaluate(({ app: a }) => a.exit(0)).catch(() => undefined), sleep(5000)])
     await sleep(3000)
     ps(`Get-CimInstance Win32_Process -Filter "Name='Screen Snap.exe'" | Where-Object { $_.CommandLine -like '*snap-two-app*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Remove-LocalUser ${NAME} -ErrorAction SilentlyContinue`)
-    for (const f of [out, `${out}.stop`, script, path.join(process.env.PUBLIC, 'snap-two-app')]) try { fs.rmSync(f, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) } catch { /* (a computer that is thrown away afterwards) */ }
+    for (const f of [out, `${out}.stop`, `${out}.why`, script, path.join(process.env.PUBLIC, 'snap-two-app')]) try { fs.rmSync(f, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) } catch { /* (a computer that is thrown away afterwards) */ }
   }
 }
 
