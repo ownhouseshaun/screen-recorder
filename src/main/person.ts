@@ -14,8 +14,11 @@ export function personPath(): string {
   return app.isPackaged ? join(process.resourcesPath, 'person', name) : join(app.getAppPath(), 'vendor', 'person', name)
 }
 
-/** How many processors it gets: half of them for a finished video; seen live no more than two, because then a recording may be running. */
-const threads = (live: boolean): number => Math.max(1, Math.min(live ? 2 : 6, Math.floor(availableParallelism() / (live ? 4 : 2))))
+/**
+ * How many processors it gets. For a finished video as good as all of them: it goes last (see `rank`), so whatever else is done on the computer doesn't notice, and with half of
+ * them a long video took half as long again. Seen live no more than two, because then a recording may be running.
+ */
+const threads = (live: boolean, all = availableParallelism()): number => (live ? Math.max(1, Math.min(2, Math.floor(all / 4))) : Math.max(1, Math.min(8, all <= 4 ? all : Math.round(all * 0.75))))
 
 const RANKS = { usual: constants.priority.PRIORITY_NORMAL, behind: constants.priority.PRIORITY_BELOW_NORMAL, last: constants.priority.PRIORITY_LOW }
 
