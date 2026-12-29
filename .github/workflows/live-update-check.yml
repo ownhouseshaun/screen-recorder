@@ -1,0 +1,43 @@
+name: Live update check
+# After something went live: does an app of the version before find it, download it and install it, with the real update feed? (test/e2e/live-update.cjs)
+# BEFORE is the commit and the number of the version people had until then. Publishes nothing.
+on:
+  push:
+    branches: [editor-v3]
+    paths: ['.github/workflows/live-update-check.yml']
+permissions:
+  contents: read
+env:
+  BEFORE: 2e09fba87ef0626168f967bd0a3aa507198b0920
+  BEFORE_VERSION: 1.1.282
+  FEED: https://github.com/ownhouseshaun/screen-recorder/releases/download/updates
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: now
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BEFORE }}
+          path: before
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: The version before, looking for updates where the real one looks
+        working-directory: before
+        run: |
+          npm ci
+          npm run build
+          npx electron-builder --win nsis --publish never "-c.extraMetadata.version=$BEFORE_VERSION" -c.publish.provider=generic "-c.publish.url=$FEED"
+      - name: Does it get what is live?
+        working-directory: before
+        run: |
+          v=$(curl -sSfL $FEED/latest.yml | sed -n 's/^version: *//p' | tr -d '\r')
+          cp ../now/test/e2e/live-update.cjs test/e2e/
+          node test/e2e/live-update.cjs "dist/Screen-Snap-Setup-$BEFORE_VERSION.exe" "$v"
