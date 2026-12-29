@@ -8,8 +8,8 @@ on:
 permissions:
   contents: read
 env:
-  BEFORE: 2e09fba87ef0626168f967bd0a3aa507198b0920
-  BEFORE_VERSION: 1.1.282
+  BEFORE: bc42eee514dcf4c139ac762c6d02bbb270987103
+  BEFORE_VERSION: 1.1.287
   FEED: https://github.com/ownhouseshaun/screen-recorder/releases/download/updates
 jobs:
   check:

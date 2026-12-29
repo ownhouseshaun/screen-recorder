@@ -19,4 +19,5 @@ What the owner asked for, and what was found on the way. The steps themselves ar
   newest graphics drivers, and whoever has an older one would record with the processor. It can't use the internet. `test/ffmpeg.test.ts` holds every setting for a graphics card against it.
 - [x] The bar with Stop is there during every recording, whatever happens to it (`test/e2e/bar.cjs`, lane "bar"), and other programs can record the app's own windows (live since 1.1.282).
 - [ ] For the Mac version: its ready-made FFmpeg 9 lacks `libdav1d` (AV1 videos), so `test/ffmpeg.test.ts` stops the Mac build; and there is no person finder for it yet.
-- [x] The camera's background (blur, or a picture instead) is out of the app for now: not good and not fast enough on an ordinary laptop. What there is and what is missing: `docs/CAMERA-BACKGROUND.md`.
+- [x] A new version announces itself in the open app within seconds: a Windows notice and a green "Update now" at the top (live since 1.1.293). `live-update-check.yml` tries the real update after something went live.
+- [x] The camera's background (blur, or a picture instead) is out of the app for now (since 1.1.293): not good and not fast enough on an ordinary laptop. What there is and what is missing: `docs/CAMERA-BACKGROUND.md`.
