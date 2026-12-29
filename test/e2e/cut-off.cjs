@@ -14,7 +14,8 @@ const FF = target ? path.join(path.dirname(target), 'resources', 'ffmpeg', isWin
 const only = (process.env.CUT_ONLY || '').split(',').filter(Boolean)
 const results = []
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const log = (...a) => console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a)
+let last = ''
+const log = (...a) => { last = a.join(' ').slice(0, 200); console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a) }
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); log(ok ? 'PASS' : 'FAIL', name, detail ? `— ${detail}` : ''); return ok }
 const until = async (fn, ms, every = 150) => { const t0 = Date.now(); for (;;) { const v = await Promise.resolve().then(fn).catch(() => null); if (v) return v; if (Date.now() - t0 > ms) return null; await sleep(every) } }
 const seconds = (f) => { const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(spawnSync(FF, ['-hide_banner', '-i', f], { windowsHide: true }).stderr.toString()); return m ? m[1] * 3600 + m[2] * 60 + Number(m[3]) : 0 }
@@ -33,6 +34,7 @@ class Place {
   }
   async open() {
     const flags = [`--user-data-dir=${this.data}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
+    log(`opening ${path.basename(this.dir)}`)
     this.app = await electron.launch({ ...(target ? { executablePath: target, args: flags } : { executablePath: path.join(ROOT, 'node_modules/electron/dist', isWin ? 'electron.exe' : 'electron'), args: ['--no-sandbox', ROOT, ...flags] }), timeout: 60000 })
     this.pid = this.app.process().pid
     this.panel = await this.page('index.html')
@@ -62,7 +64,12 @@ class Place {
       : spawnSync('ps', ['-eo', 'pid,args'], { encoding: 'utf8' })
     return r.stdout.split(/\r?\n/).filter((l) => (l.includes(path.basename(this.dir)) && /ffmpeg/.test(l) && !/user-data-dir/.test(l)) || (isWin && /snap-helper\.exe"? mouse/.test(l)))
   }
-  async close() { await this.app?.evaluate(({ app }) => app.exit(0)).catch(() => undefined); await until(() => !alive(this.pid), 10000); this.app = null }
+  /** (An app that is on its way out doesn't always answer any more.) */
+  async close() {
+    await Promise.race([this.app?.evaluate(({ app }) => app.exit(0)).catch(() => undefined), sleep(5000)])
+    if (this.pid && !(await until(() => !alive(this.pid), 8000))) try { process.kill(this.pid, 'SIGKILL') } catch { /* it has ended */ }
+    this.app = null
+  }
   async clear() { await this.close(); await sleep(300); fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) }
 }
 
@@ -103,7 +110,7 @@ const parts = {
     const p = await new Place('quit').open()
     await p.set({ camera: true })
     const was = await p.record(6000)
-    await p.app.evaluate(({ app }) => app.quit()).catch(() => undefined)
+    await Promise.race([p.app.evaluate(({ app }) => app.quit()).catch(() => undefined), sleep(4000)])
     const over = await until(() => !alive(p.pid), 40000)
     const v = p.video()
     check('Cut off: closed while it records: it ends, and the recording is saved whole', over && v && seconds(v) > was - 0.5 && plays(v), `${v && seconds(v)} s of ${was.toFixed(1)}`)
@@ -327,7 +334,8 @@ async function main() {
   // (each in a folder and an app of its own; on a computer with room for it, some at the same time)
   for (const name of Object.keys(parts).filter((n) => !only.length || only.includes(n))) {
     log(`--- ${name} ---`)
-    await parts[name]().catch((e) => check(`Cut off: the part “${name}” went through`, false, String(e.stack ?? e).slice(0, 700)))
+    const late = sleep(240_000).then(() => { throw new Error(`it took more than four minutes; the last thing was: ${last}`) })
+    await Promise.race([parts[name](), late]).catch((e) => check(`Cut off: the part “${name}” went through`, false, String(e.stack ?? e).slice(0, 700)))
   }
 }
 

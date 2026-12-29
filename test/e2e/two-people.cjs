@@ -92,14 +92,15 @@ async function main() {
     await sleep(2500)
   } finally {
     fs.writeFileSync(`${out}.stop`, 'x')
-    await app.evaluate(({ app: a }) => a.exit(0)).catch(() => undefined)
+    await Promise.race([app.evaluate(({ app: a }) => a.exit(0)).catch(() => undefined), sleep(5000)])
     await sleep(3000)
     ps(`Get-CimInstance Win32_Process -Filter "Name='Screen Snap.exe'" | Where-Object { $_.CommandLine -like '*snap-two-app*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Remove-LocalUser ${NAME} -ErrorAction SilentlyContinue`)
     for (const f of [out, `${out}.stop`, script, path.join(process.env.PUBLIC, 'snap-two-app')]) try { fs.rmSync(f, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) } catch { /* (a computer that is thrown away afterwards) */ }
   }
 }
 
-main().catch((e) => check('Two people: the test went through', false, String(e.stack ?? e).slice(0, 900))).finally(() => {
+const late = sleep(420_000).then(() => { throw new Error('it took more than seven minutes') })
+Promise.race([main(), late]).catch((e) => check('Two people: the test went through', false, String(e.stack ?? e).slice(0, 900))).finally(() => {
   const bad = results.filter((r) => !r.ok)
   console.log(`${results.length - bad.length}/${results.length} checks about two people passed`)
   for (const b of bad) console.log(`  FAILED: ${b.name} — ${b.detail}`)
