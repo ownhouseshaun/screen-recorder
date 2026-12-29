@@ -16,12 +16,15 @@ jobs:
       matrix:
         # "published" tries the version people have now, to see that this check finds what is wrong with it (only when asked for)
         # and this version three times over, each on a computer of its own, because some faults only show now and then
-        which: ${{ fromJSON(contains(github.event.head_commit.message, '[often]') && contains(github.event.head_commit.message, '[compare]') && '["1","2","3","4","5","6","published"]' || (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compare]')) && '["1","2","3","published"]' || contains(github.event.head_commit.message, '[often]') && '["1","2","3","4","5","6"]' || '["1","2","3"]') }}
+        # [lock]: does it matter how the test gets into the app? (copy: test/e2e/let-in.cjs; open: packaged with the lock open)
+        which: ${{ fromJSON(contains(github.event.head_commit.message, '[lock]') && '["copy1","copy2","copy3","open1","open2","open3"]' || contains(github.event.head_commit.message, '[often]') && contains(github.event.head_commit.message, '[compare]') && '["1","2","3","4","5","6","published"]' || (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compare]')) && '["1","2","3","published"]' || contains(github.event.head_commit.message, '[often]') && '["1","2","3","4","5","6"]' || '["1","2","3"]') }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
       run:
         shell: bash
+    env:
+      SNAP_TESTABLE: ${{ startsWith(matrix.which, 'open') && '1' || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
