@@ -1,0 +1,27 @@
+name: How often may it ask
+# Measures how often one computer may ask GitHub for the file that names the newest version. Started only by changing this file.
+on:
+  push:
+    branches: [editor-v3]
+    paths: ['.github/workflows/asking-limit.yml']
+permissions: {}
+jobs:
+  ask:
+    strategy:
+      fail-fast: false
+      matrix:
+        every: [0, 10, 20, 30, 60]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - run: |
+          U=https://github.com/ownhouseshaun/screen-recorder/releases/download/updates/latest.yml
+          t0=$(date +%s); n=0; last=''
+          end=$([ ${{ matrix.every }} = 0 ] && echo 600 || echo 1080)
+          while [ $(( $(date +%s) - t0 )) -lt $end ]; do
+            code=$(curl -s -D head.txt -o body.txt -w '%{http_code}' "$U?noCache=$n"); n=$((n+1))
+            if [ "$code" != "$last" ]; then echo "after $(( $(date +%s) - t0 )) s, request $n: $code"; [ "$code" = 429 ] && grep -iE "retry-after|ratelimit|x-github|^server" head.txt; [ "$code" = 429 ] && head -c 300 body.txt; last=$code; fi
+            echo $code >> codes.txt
+            sleep $([ ${{ matrix.every }} = 0 ] && ([ "$code" = 429 ] && echo 15 || echo 0.3) || echo ${{ matrix.every }})
+          done
+          echo "every ${{ matrix.every }} s:"; sort codes.txt | uniq -c

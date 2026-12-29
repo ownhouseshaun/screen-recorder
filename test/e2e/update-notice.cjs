@@ -30,8 +30,9 @@ const until = async (fn, ms, every = 100) => { const t = Date.now(); for (;;) { 
     else res.writeHead(404).end()
   })
   await new Promise((r) => feed.listen(0, '127.0.0.1', r))
-  // (every installed app has this file; from source it is only there for this)
-  const own = !target && path.join(ROOT, 'dev-app-update.yml')
+  // (every installed app has this file; from source, and in a folder that was never made into an installer, it is only there for this)
+  const place = target ? path.join(path.dirname(target), 'resources', 'app-update.yml') : path.join(ROOT, 'dev-app-update.yml')
+  const own = !fs.existsSync(place) && place
   if (own) fs.writeFileSync(own, 'provider: generic\nurl: http://127.0.0.1\nupdaterCacheDirName: snap-notice-test\n')
   const args = [`--user-data-dir=${path.join(dir, 'data')}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
   const env = { ...process.env, SCREEN_SNAP_UPDATE_FEED: `http://127.0.0.1:${feed.address().port}`, SCREEN_SNAP_UPDATE_EVERY_MS: '2000', ...(process.platform === 'linux' ? { APPIMAGE: path.join(dir, 'Screen Snap.AppImage') } : {}) }
