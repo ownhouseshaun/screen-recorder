@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { friendlyUpdateError, LOOK_AGAIN, lookAgainIn, updateButton, updateLine, updateWaiting, type UpdateStatus } from '../src/shared/updates.ts'
+import { friendlyUpdateError, LOOK_AGAIN, lookAgainIn, updateButton, updateLine, updateWaiting, type UpdateStatus, GLANCE_EVERY, isNewer, versionIn } from '../src/shared/updates.ts'
 
 const s = (over: Partial<UpdateStatus>): UpdateStatus => ({ state: 'idle', current: '1.1.0', ...over })
 
@@ -48,4 +48,11 @@ test('without internet for a moment it looks again by itself, a few times; for a
   assert.ok(LOOK_AGAIN[0] <= 30_000)
   assert.equal(lookAgainIn({ ...failed, detail: friendlyUpdateError('HttpError: 404') }, 0), null)
   assert.equal(lookAgainIn({ state: 'none', current: '1.1.0' }, 0), null)
+})
+
+test('a new version is noticed within seconds, and only a new one', () => {
+  assert.ok(GLANCE_EVERY <= 15_000)
+  assert.equal(versionIn("version: 1.1.287\r\nfiles:\n  - url: Screen-Snap-Setup-1.1.287.exe\n"), '1.1.287')
+  for (const s of ['', '<html>Too many requests</html>', 'version: soon']) assert.equal(versionIn(s), '')
+  for (const [a, b, want] of [['1.1.288', '1.1.287', true], ['1.2.0', '1.1.300', true], ['1.1.287', '1.1.287', false], ['1.1.99', '1.1.287', false], ['2.0.0', '1.9.9', true]] as const) assert.equal(isNewer(a, b), want, `${a} and ${b}`)
 })

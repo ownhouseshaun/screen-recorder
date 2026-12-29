@@ -108,6 +108,29 @@ input:focus-visible {
   cursor: pointer;
 }
 
+/* there is a new version: the one green thing at the top, so that nobody has to look for it */
+.update-now {
+  padding: 3px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #052e16;
+  background: #22c55e;
+  border: 1px solid #22c55e;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.update-now:hover {
+  background: #4ade80;
+  border-color: #4ade80;
+}
+
+.update-now:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
 .how-to:hover {
   border-color: #485061;
 }

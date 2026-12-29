@@ -13,3 +13,4 @@ test-results/
 # the speech engine is built by the build workflow and shipped inside the app
 resources/whisper/*/*
 !resources/whisper/*/.gitkeep
+dev-app-update.yml

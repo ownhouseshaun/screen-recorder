@@ -1,18 +1,15 @@
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, shell } from 'electron'
+import { app, net, shell } from 'electron'
 import { autoUpdater, type ProgressInfo, type UpdateDownloadedEvent, type UpdateInfo } from 'electron-updater'
-import { friendlyUpdateError, lookAgainIn, type UpdateStatus } from '../shared/updates.ts'
+import { friendlyUpdateError, GLANCE_EVERY, GLANCE_REST, isNewer, LOOK_EVERY, lookAgainIn, STALE_AFTER, updateWaiting, versionIn, type UpdateStatus } from '../shared/updates.ts'
 import { startUpdate } from './helper.ts'
 
 const LOCAL_FEED = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/
 /** The tests can also read the "newer build" from one fixed GitHub release (to try GitHub's real download links). */
 const TEST_FEED = /^https:\/\/github\.com\/ownhouseshaun\/screen-recorder\/releases\/download\/update-test\/?$/
 const FIRST_CHECK_MS = 5_000
-const CHECK_EVERY_MS = 60 * 60 * 1000
-/** Coming back to the window looks again if the last look was longer ago than this. */
-const STALE_AFTER_MS = 15 * 60 * 1000
 
 interface Deps {
   /** Is "download and install updates automatically" switched on? */
@@ -21,6 +18,17 @@ interface Deps {
   busy: () => string | null
   /** Called just before the restart: put away what is open so that it can be opened again afterwards. */
   prepare: () => Promise<void>
+}
+
+/** The file that names the newest version (electron-updater's own names). */
+const FEED_FILE = process.platform === 'darwin' ? 'latest-mac.yml' : process.platform === 'linux' ? 'latest-linux.yml' : 'latest.yml'
+/** Where this copy gets its updates, as it was packaged. */
+function feedOf(): string {
+  try {
+    return /^url:\s*(https:\/\/\S+)\s*$/m.exec(readFileSync(join(process.resourcesPath, 'app-update.yml'), 'utf8'))?.[1] ?? ''
+  } catch {
+    return ''
+  }
 }
 
 /** Build-time facts stamped into the packaged package.json by CI. */
@@ -51,6 +59,12 @@ export class Updater extends EventEmitter {
   private again: NodeJS.Timeout | null = null
   private lastCheck = 0
   private readonly staleAfter: number
+  private readonly every: number
+  /** Where the newest version is named. */
+  private readonly feed: string
+  private glancing = false
+  /** Not before this moment again. */
+  private restUntil = 0
   /** The downloaded installer. */
   private installer = ''
   private restarting = false
@@ -65,7 +79,10 @@ export class Updater extends EventEmitter {
     // macOS only lets signed apps replace themselves; until the app is signed an update is announced and installed by hand.
     // tests can shorten "a while" (only together with their own feed)
     const staleTest = Number(process.env.SCREEN_SNAP_UPDATE_STALE_MS)
-    this.staleAfter = override && staleTest > 0 ? staleTest : STALE_AFTER_MS
+    this.staleAfter = override && staleTest > 0 ? staleTest : STALE_AFTER
+    const everyTest = Number(process.env.SCREEN_SNAP_UPDATE_EVERY_MS)
+    this.every = override && everyTest > 0 ? everyTest : GLANCE_EVERY
+    this.feed = override ?? feedOf()
     this.notifyOnly = process.platform === 'darwin' && !this.meta.signedBuild
     this.unsupported = override
       ? null
@@ -90,7 +107,10 @@ export class Updater extends EventEmitter {
     autoUpdater.autoInstallOnAppQuit = true
     autoUpdater.allowDowngrade = false
     autoUpdater.logger = null
-    autoUpdater.on('checking-for-update', () => this.set({ state: 'checking', detail: undefined }))
+    autoUpdater.on('checking-for-update', () => {
+      // (what is already known stays in sight while it looks again)
+      if (!updateWaiting(this.status)) this.set({ state: 'checking', detail: undefined })
+    })
     autoUpdater.on('update-available', (info: UpdateInfo) =>
       this.set({ state: 'available', latest: info.version, notifyOnly: this.notifyOnly, manualDownload: !this.deps.auto() && !this.notifyOnly })
     )
@@ -134,14 +154,37 @@ export class Updater extends EventEmitter {
     this.emit('status', this.status)
   }
 
-  /** Checks shortly after start-up, then every hour. */
+  /** Checks shortly after start-up; from then on a new version is noticed within seconds. */
   start(): void {
     if (this.unsupported) return
     this.lastCheck = Date.now() // the first look is booked below, so coming to the window during start-up doesn't add another
     this.timer = setTimeout(() => {
       void this.check()
-      this.timer = setInterval(() => void this.check(), CHECK_EVERY_MS)
+      this.timer = setInterval(() => void this.glance(), this.every)
     }, FIRST_CHECK_MS)
+  }
+
+  /** Quietly: is there something new? Then the real check begins. */
+  private async glance(): Promise<void> {
+    if (this.glancing || this.checking || this.status.state === 'downloading' || this.status.state === 'ready') return
+    if (Date.now() - this.lastCheck > LOOK_EVERY) return void this.check()
+    if (!this.feed || Date.now() < this.restUntil || !net.isOnline()) return
+    this.glancing = true
+    try {
+      const r = await net.fetch(`${this.feed.replace(/\/$/, '')}/${FEED_FILE}?noCache=${Date.now().toString(36)}`, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(15_000) })
+      const newest = r.ok ? versionIn(await r.text()) : ''
+      if (!newest) this.restUntil = Date.now() + GLANCE_REST
+      // (one that has been found already, and waits for a click, isn't looked for again)
+      else if (isNewer(newest, updateWaiting(this.status) ? (this.status.latest ?? '') : this.status.current)) {
+        await this.check()
+        // (it went wrong: it is tried again, but not at once)
+        if (this.getStatus().state === 'error') this.restUntil = Date.now() + GLANCE_REST
+      }
+    } catch {
+      this.restUntil = Date.now() + GLANCE_REST
+    } finally {
+      this.glancing = false
+    }
   }
 
   stop(): void {

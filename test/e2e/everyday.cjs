@@ -303,7 +303,10 @@ async function part(name, fn) {
     await install()
     const { main } = await launchReady()
     const t = Date.now()
-    await main.click('#update-action', { noWaitAfter: true }).catch(() => {})
+    // (the green button at the top; a version from before that has only the one in the settings)
+    const top = (await main.locator('#update-now').count()) > 0
+    if (top) check('Updating: a green “Update now” is at the top of the window by itself', (await main.isVisible('#update-now')) && /Update now/.test(await main.textContent('#update-now')))
+    await main.click(top ? '#update-now' : '#update-action', { noWaitAfter: true }).catch(() => {})
     await restarted(t, 'Restart to update')
     await kill()
   })

@@ -75,7 +75,7 @@ jobs:
       - name: Is it safe?
         if: matrix.parts == 'safe'
         shell: bash
-        run: node test/e2e/security.cjs "dist/win-unpacked/Screen Snap.exe"
+        run: node test/e2e/security.cjs "dist/win-unpacked/Screen Snap.exe" && node test/e2e/update-notice.cjs "dist/win-unpacked/Screen Snap.exe"
 
       - name: The bar with Stop, whatever happens to it
         if: matrix.parts == 'bar'

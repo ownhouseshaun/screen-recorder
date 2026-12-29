@@ -35,6 +35,11 @@ jobs:
           npm ci
           npm run build
           npx electron-builder --win nsis --publish never "-c.extraMetadata.version=$BEFORE_VERSION" -c.publish.provider=generic "-c.publish.url=$FEED"
+      # An open app asks for that one tiny file every few seconds. This is an hour of that in three minutes.
+      - name: May it ask that often?
+        run: |
+          for i in $(seq 240); do curl -sL -o /dev/null -w '%{http_code}\n' "$FEED/latest.yml?noCache=$i"; sleep 0.4; done | sort | uniq -c | tee asked.txt
+          test "$(wc -l < asked.txt)" = 1 && grep -q ' 200' asked.txt
       - name: Does it get what is live?
         working-directory: before
         run: |

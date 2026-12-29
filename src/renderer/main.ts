@@ -106,6 +106,7 @@ const el = {
   updateAction: $<HTMLButtonElement>('update-action'),
   updateLine: $('update-line'),
   updateCheck: $<HTMLButtonElement>('update-check'),
+  updateNow: $<HTMLButtonElement>('update-now'),
   updateHint: $('update-hint'),
   updateAuto: $<HTMLInputElement>('update-auto'),
   appVersion: $('app-version')
@@ -378,25 +379,35 @@ function renderUpdate(s: UpdateStatus): void {
   el.updateAction.textContent = button?.label ?? ''
   el.updateAction.dataset.action = button?.action ?? ''
   el.updateCheck.hidden = !!button
+  // the same at the top of the window, where it is seen without looking for it
+  el.updateNow.hidden = !button
+  el.updateNow.disabled = false
+  el.updateNow.textContent = 'Update now'
+  el.updateNow.title = button ? `Version ${s.latest} is here. ${button.action === 'restart' ? 'Screen Snap closes for a moment and opens again; your settings and recordings are kept.' : ''}`.trim() : ''
   // a green dot on the Settings header and on its Updates button while there is something to do, so it is seen without opening anything
   const waiting = updateWaiting(s)
   document.querySelector('button[data-target="g-updates"]')?.classList.toggle('has-update', waiting)
   document.getElementById('settings-toggle')?.classList.toggle('has-update', waiting)
 }
 
-async function runUpdateAction(): Promise<void> {
+/** False when it isn't possible now: then it says why, under the button in the settings. */
+async function runUpdateAction(): Promise<boolean> {
   const action = el.updateAction.dataset.action
   if (action === 'restart') {
     // answer the click at once: closing and saving what is open can take a moment
     el.updateAction.disabled = true
     el.updateAction.textContent = 'Restarting…'
+    el.updateNow.disabled = true
+    el.updateNow.textContent = 'Restarting…'
     const res = await api.installUpdate().catch(() => ({ ok: false, reason: 'Can’t restart right now. Close Screen Snap and open it again to update.' }))
-    if (res.ok) return
+    if (res.ok) return true
     if (update) renderUpdate(update)
     // right under the button, where the person is looking
     el.updateHint.textContent = res.reason ?? 'Can’t restart right now.'
     el.updateHint.classList.add('warn')
+    return false
   } else if (action === 'download' || action === 'open') await api.downloadUpdate()
+  return true
 }
 
 function renderHotkeys(): void {
@@ -712,6 +723,12 @@ function bind(): void {
   el.testAudio.addEventListener('click', () => void runAudioTest(!testing))
   el.updateCheck.addEventListener('click', async () => renderUpdate(await api.checkForUpdates()))
   el.updateAction.addEventListener('click', () => void runUpdateAction())
+  el.updateNow.addEventListener('click', async () => {
+    if (await runUpdateAction()) return
+    // it can't be done now: to where it says why
+    setSettingsOpen(true)
+    requestAnimationFrame(() => requestAnimationFrame(() => el.jump.querySelector<HTMLButtonElement>('[data-target="g-updates"]')?.click()))
+  })
   el.updateAuto.addEventListener('change', () => void save({ autoUpdate: el.updateAuto.checked }))
   el.keepProjects.addEventListener('change', () => void save({ keepProjects: el.keepProjects.checked }))
   el.videoFormat.addEventListener('change', () => void save({ videoFormat: el.videoFormat.value as Settings['videoFormat'] }))

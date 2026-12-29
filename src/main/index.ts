@@ -2,7 +2,7 @@ import './hide-consoles.ts' // first: nothing this app starts may ever show a te
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import {
-  app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, shell,
+  app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell,
   systemPreferences, Tray, type Display
 } from 'electron'
 import { buildConcatArgs, buildRemuxArgs, buildTryArgs, concatList, effectiveEncoder, type AudioInput, type RecordArgsInput } from './args.ts'
@@ -38,6 +38,7 @@ import { getSettings, updateSettings } from './settings.ts'
 import type { OverlayResult, SoundTrouble } from '../shared/api.ts'
 import type { CaptureMode, Capabilities, DisplayInfo, ProjectEntry, Rect, Settings } from '../shared/types.ts'
 import { acceleratorLabel } from '../shared/hotkeys.ts'
+import { updateButton } from '../shared/updates.ts'
 import { keepOut, ownWindow } from './own-windows.ts'
 import { awayPlacement, BAR_HEIGHT, BAR_WIDTH, barPlacement, onAScreen, overlaps } from './placement.ts'
 
@@ -199,26 +200,33 @@ const updater = new Updater({
     if (file) rememberOpen(basename(file))
   }
 })
-// Say so once per version, even when the app is in the background: a notice that opens Screen Snap, where the banner has the button.
+// Say so once per version, even when the app is in the background: a notice that opens Screen Snap, where a green button at the top does the rest.
 let noticeFor = ''
+/** (It is kept, or a click on it would come to nothing.) */
+let notice: Notification | null = null
 updater.on('status', (status) => {
   mainWindow?.webContents.send('update:status', status)
-  const found = status.state === 'ready' || (status.state === 'available' && (status.manualDownload || status.notifyOnly))
-  if (!found || !status.latest || noticeFor === status.latest || recorder.getStatus().state !== 'idle') return
+  tellOfUpdate()
+})
+
+function tellOfUpdate(): void {
+  const status = updater.getStatus()
+  // (not in somebody's recording; it is said as soon as that is over)
+  if (!updateButton(status) || !status.latest || noticeFor === status.latest || recorder.getStatus().state !== 'idle') return
   noticeFor = status.latest
   try {
     if (!Notification.isSupported()) return
-    const n = new Notification({
-      title: status.state === 'ready' ? `Screen Snap ${status.latest} is ready` : `Screen Snap ${status.latest} is available`,
-      body: status.state === 'ready' ? 'Open Screen Snap and click “Restart to update”. Your settings and recordings are kept.' : 'Open Screen Snap and click “Update now”.',
+    notice = new Notification({
+      title: 'A new version of Screen Snap is here',
+      body: `Click here, then on the green “Update now” at the top. Your settings and recordings are kept. (Version ${status.latest})`,
       silent: false
     })
-    n.on('click', () => showMainWindow())
-    n.show()
+    notice.on('click', () => showMainWindow())
+    notice.show()
   } catch {
-    // a notice is only a convenience; the banner in the app says the same
+    // a notice is only a convenience; the button in the app says the same
   }
-})
+}
 
 function newestPending(): string | null {
   const [first] = listPending()
@@ -1406,6 +1414,7 @@ function registerIpc(): void {
 
 recorder.on('status', (status) => {
   keepOut('recording', status.state !== 'idle')
+  if (status.state === 'idle') tellOfUpdate()
   if (status.state === 'recording' || status.state === 'paused') clicks.pause(status.state === 'paused')
   if (status.state === 'recording') void watchRoom()
   if (status.state === 'saving') {
@@ -1539,6 +1548,8 @@ void app.whenReady().then(async () => {
   createMainWindow()
   createTray()
   updater.start()
+  // (the internet takes a moment to be back)
+  powerMonitor.on('resume', () => setTimeout(() => updater.checkIfStale(), 10_000))
   void detectFeatures()
   void dxgiOutputs(helperPath())
   const reopen = takeReopen()

@@ -16,6 +16,27 @@ export interface UpdateStatus {
   manualDownload?: boolean
 }
 
+/**
+ * A new version is to show up by itself as soon as it is there, without anybody clicking "Check now". So while the app is open it glances this often (ms) at the one tiny file
+ * that names the newest version. Nothing of that is seen, also when it fails; only when there is something new does the real check begin.
+ */
+export const GLANCE_EVERY = 15 * 1000
+/** When a glance fails (no internet, or the server is busy) it leaves it alone for this long (ms). */
+export const GLANCE_REST = 3 * 60 * 1000
+/** And this often it does the whole check anyway (ms). */
+export const LOOK_EVERY = 60 * 60 * 1000
+
+/** The version that a feed file (latest.yml) names, or '' when it isn't one. */
+export const versionIn = (feed: string): string => /^version:\s*['"]?(\d+\.\d+\.\d+)['"]?\s*$/m.exec(feed)?.[1] ?? ''
+/** Is `a` newer than `b`? */
+export const isNewer = (a: string, b: string): boolean => {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number))
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0)
+  return false
+}
+/** Coming back to the window looks again if the last look was longer ago than this (ms). */
+export const STALE_AFTER = 60 * 1000
+
 /** The one-line status shown in Settings → Updates. */
 export function updateLine(s: UpdateStatus): string {
   switch (s.state) {

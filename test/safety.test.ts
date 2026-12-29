@@ -33,8 +33,8 @@ test('every page may load only what comes with the app', () => {
 })
 
 test('the switches for tests do nothing in an installed app', () => {
-  // (the two that are left there: an update can be fetched from this very computer, and how long it waits before it says that it is behind)
-  const left = new Set(['SCREEN_SNAP_UPDATE_FEED', 'SCREEN_SNAP_UPDATE_STALE_MS', 'SCREEN_SNAP_BEHIND_S', 'SCREEN_SNAP_DEAD_SCREEN'])
+  // (what is left there: an update can be fetched from this very computer, how often it looks for one then, and how long it waits before it says that it is behind)
+  const left = new Set(['SCREEN_SNAP_UPDATE_FEED', 'SCREEN_SNAP_UPDATE_STALE_MS', 'SCREEN_SNAP_UPDATE_EVERY_MS', 'SCREEN_SNAP_BEHIND_S', 'SCREEN_SNAP_DEAD_SCREEN'])
   const files = readdirSync(join(import.meta.dirname, '../src/main'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'))
   for (const f of files) {
     for (const line of read(`src/main/${f}`).split('\n')) {
