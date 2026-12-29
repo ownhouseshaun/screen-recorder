@@ -9,7 +9,7 @@ import { app } from 'electron'
  */
 export function keepLog(where: string, err: unknown): void {
   const text = err instanceof Error ? (err.stack ?? err.message) : String(err)
-  console.error(`[${where}]`, text)
+  if (!app.isPackaged) console.error(`[${where}]`, text)
   try {
     const dir = app.getPath('logs')
     mkdirSync(dir, { recursive: true })
@@ -26,7 +26,11 @@ export function keepLog(where: string, err: unknown): void {
 }
 
 export function goOnWhenSomethingFails(): void {
-  process.on('uncaughtException', (err) => keepLog('unexpected', err))
+  // (Started from another program that has ended since, there is nobody to write to. That is no trouble, and must not make more of itself.)
+  for (const out of [process.stdout, process.stderr]) out?.on?.('error', () => undefined)
+  process.on('uncaughtException', (err) => {
+    if ((err as NodeJS.ErrnoException)?.code !== 'EPIPE') keepLog('unexpected', err)
+  })
   process.on('unhandledRejection', (err) => keepLog('unexpected (promise)', err))
 }
 

@@ -125,7 +125,10 @@ const parts = {
   async sound() {
     const p = await new Place('sound').open()
     await p.set({ camera: true })
-    await p.record(5000)
+    await p.record(2500)
+    // first it only gets stuck for a while: then everything comes late, and all at once
+    await p.app.evaluate(({ BrowserWindow }) => void BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('audio.html')).webContents.executeJavaScript('{ const t = Date.now() + 3500; while (Date.now() < t); }'))
+    await sleep(6000)
     const seen = []
     const watch = setInterval(() => void p.status().then((s) => seen.push(`${s.soundTrouble ?? ''}|${s.warning ?? ''}`), () => undefined), 60)
     await p.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('audio.html')).webContents.forcefullyCrashRenderer())
@@ -141,9 +144,11 @@ const parts = {
     const v = p.video()
     check('Cut off: Stop works at once', ed && took < 15000, `${took} ms`)
     check('Cut off: the recording is as long as it lasted', v && Math.abs(seconds(v) - was) < 1.5 && plays(v), `${v && seconds(v)} s of ${was.toFixed(1)}`)
+    const long = ['v', 'a'].map((k) => { const all = [...spawnSync(FF, ['-v', 'error', '-i', v, '-map', `0:${k}:0`, '-c', 'copy', '-f', 'null', '-progress', 'pipe:1', '-'], { windowsHide: true }).stdout.toString().matchAll(/out_time_us=(\d+)/g)]; return Number(all.pop()?.[1]) / 1e6 })
+    check('Cut off: and the sound is not longer or shorter than the picture, so they stay together', Math.abs(long[0] - long[1]) < 0.25, `picture ${long[0]} s, sound ${long[1]} s`)
     const quiet = spawnSync(FF, ['-hide_banner', '-nostats', '-i', v, '-vn', '-af', 'silencedetect=n=-60dB:d=0.4', '-f', 'null', '-'], { windowsHide: true }).stderr.toString()
     const gaps = [...quiet.matchAll(/silence_duration: ([\d.]+)/g)].map((m) => Number(m[1]))
-    check('Cut off: the voice is back after a moment', gaps.reduce((a, b) => a + b, 0) < 3, `${gaps.join(', ')} s of silence`)
+    check('Cut off: the voice is back after a moment', gaps.reduce((a, b) => a + b, 0) < 6, `${gaps.join(', ')} s of silence`)
     const cam = v.replace(/\.mp4$/, '.camera.mp4')
     check('Cut off: what the camera had until then is kept', fs.existsSync(cam) && seconds(cam) > 1.5, `${fs.existsSync(cam) && seconds(cam)} s`)
     check('Cut off: and afterwards it is said what is missing', /Your camera was gone at 0:0\d/.test((await p.status()).warning ?? ''), (await p.status()).warning)

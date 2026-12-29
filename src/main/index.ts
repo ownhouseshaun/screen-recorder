@@ -1019,7 +1019,7 @@ async function startRecording(): Promise<void> {
   if (!['win32', 'darwin', 'linux'].includes(process.platform)) throw new Error('Recording is supported on Windows and macOS only.')
   const s = getSettings()
   startAborted = false
-  recorder.update({ error: undefined, warning: undefined })
+  recorder.update({ error: undefined, warning: undefined, finishing: undefined })
   stoppedFor = undefined
   soundNote = cameraNote = ''
   recorder.update({ soundTrouble: undefined })
@@ -1178,7 +1178,10 @@ async function startRecording(): Promise<void> {
     clickArea = null
     await audio.stop()
     if (cameraReady) await audio.stopCamera()
+    // (the screen was never recorded, so there is nothing its picture belongs to)
+    if (cameraSession) gone((cameraSession as CameraSession).rawPath)
     cameraSession = null
+    recorder.alongside = null
     throw err
   }
   recorder.update({ audio: audioLabel, warning, countdown: undefined })
@@ -1499,14 +1502,13 @@ async function finishCameraFor(file: string, ok: boolean): Promise<void> {
   if (!cam) return
   const start = readCameraStart(cameraStartFor(file)) ?? { cameraStart: cam.startedAt, screenStart: cam.screenStart || recorder.firstFrameAt, background: backgroundNow() }
   const converted = await (cam.stopping ?? stopCameraAndConvert(cam))
-  recorder.update({ camera: false })
+  recorder.update({ camera: false, finishing: undefined })
   if (!ok) {
     cameraAside(cam.rawPath, cam.videoPath)
     gone(cameraStartFor(file))
     return
   }
   if (!(await lineUpCamera(file, converted, start))) recorder.update({ warning: cameraAside(cam.rawPath, cam.videoPath) })
-  recorder.update({ finishing: undefined })
 }
 
 /** The camera's video is there: finds out how it fits the recording, and only then lets go of what the camera itself recorded. */

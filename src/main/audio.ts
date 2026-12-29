@@ -34,6 +34,7 @@ const BYTES_A_SECOND = 48000 * FRAME_BYTES
 /** How often it is looked at whether sound still comes (it comes ten times a second), and after how many times without any there is silence instead. */
 const LOOK_MS = 250
 const QUIET_LOOKS = 6
+const IN_TIME = 50
 
 /** A local named pipe (Windows) or Unix socket (macOS) that FFmpeg reads raw PCM from. */
 export class PcmPipe {
@@ -105,12 +106,20 @@ export class PcmPipe {
 
   write(chunk: Buffer): void {
     this.quiet = 0
-    // (it comes late, and there was silence for it already: it would push everything after it back)
-    if (this.filled && this.ahead() > chunk.length / BYTES_A_SECOND + 0.2) return
+    // After there was silence instead: what comes late has had its silence already, and would push everything after it back. When it comes in time again for a
+    // while (then FFmpeg is always a little short of the next bit), that is over.
+    if (this.inTime < IN_TIME) {
+      if (this.ahead() > 0.02) {
+        this.inTime = 0
+        return
+      }
+      this.inTime++
+    }
     this.send(chunk)
   }
 
-  private filled = false
+  /** How many bits of sound in a row came in time, since there was silence instead. */
+  private inTime = Infinity
   /** How much more sound FFmpeg has than the time that went by, in seconds. */
   private ahead(): number {
     return this.fed / BYTES_A_SECOND - (performance.now() - this.since) / 1000
@@ -129,7 +138,7 @@ export class PcmPipe {
     if (!this.sinks.size || ++this.quiet < QUIET_LOOKS) return
     const missing = Math.floor(-this.ahead() * 48000)
     if (missing <= 0) return
-    this.filled = true
+    this.inTime = 0
     this.send(Buffer.alloc(Math.min(missing, 480_000) * FRAME_BYTES))
   }
 
