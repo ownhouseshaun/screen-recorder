@@ -43,7 +43,7 @@ import type { CaptureMode, Capabilities, DisplayInfo, ProjectEntry, Rect, Settin
 import { acceleratorLabel } from '../shared/hotkeys.ts'
 import { AS_IT_IS, cleanBackground } from '../shared/cutout.ts'
 import { updateButton } from '../shared/updates.ts'
-import { keepOut, ownWindow } from './own-windows.ts'
+import { keepOut, ownWindow, tell } from './own-windows.ts'
 import { awayPlacement, BAR_HEIGHT, BAR_WIDTH, barPlacement, onAScreen, overlaps } from './placement.ts'
 
 const RESOURCES = join(__dirname, '../../resources')
@@ -126,7 +126,7 @@ const editor = new EditorController({
   onDiscarded: () => afterReview(),
   onClosed: () => maybeQuit(),
   saveBrand: (brand) => updateSettings({ brand }).brand,
-  onProjectsChanged: () => mainWindow?.webContents.send('projects:changed')
+  onProjectsChanged: () => tell(mainWindow, 'projects:changed')
 })
 setAddedMediaResolver((id) => editor.addedPath(id))
 
@@ -161,7 +161,7 @@ const howTo = new HowTo({
     if (recorder.getStatus().state !== 'idle') return 'Screen Snap is busy recording. Press this again when you have stopped.'
     const isNew = !mainWindow
     showMainWindow()
-    const send = (): void => mainWindow?.webContents.send('show-me', to)
+    const send = (): void => tell(mainWindow, 'show-me', to)
     if (isNew) mainWindow?.webContents.once('did-finish-load', () => setTimeout(send, 800))
     else send()
     return ''
@@ -212,7 +212,7 @@ let noticeFor = ''
 /** (It is kept, or a click on it would come to nothing.) */
 let notice: Notification | null = null
 updater.on('status', (status) => {
-  mainWindow?.webContents.send('update:status', status)
+  tell(mainWindow, 'update:status', status)
   tellOfUpdate()
 })
 
@@ -294,7 +294,7 @@ async function deleteProject(id: string): Promise<boolean> {
     recorder.update({ warning: `“${name}” can’t be deleted completely right now: another program has it open. Try again in a moment.` })
     return false
   } finally {
-    mainWindow?.webContents.send('projects:changed')
+    tell(mainWindow, 'projects:changed')
   }
   return true
 }
@@ -705,7 +705,7 @@ function makeBar(): void {
   bar.setAlwaysOnTop(true, 'screen-saver')
   if (IS_MAC) bar.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
   const win = bar
-  win.webContents.once('did-finish-load', () => !win.isDestroyed() && win.webContents.send('rec:status', recorder.getStatus()))
+  win.webContents.once('did-finish-load', () => tell(win, 'rec:status', recorder.getStatus()))
   win.once('ready-to-show', () => {
     win.showInactive()
     // With screens of different scaling Windows can put a new window on the wrong screen (the one the app is on):
@@ -1342,7 +1342,7 @@ async function openDir(dir: string): Promise<void> {
 function registerIpc(): void {
   howTo.register()
   const aiChanged = (): void => {
-    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('ai:changed')
+    for (const w of BrowserWindow.getAllWindows()) tell(w, 'ai:changed')
   }
   registerAiIpc(ipcMain, getSettings, aiChanged)
   registerBackgrounds(ipcMain, (page) => editor.folderOf(page))
@@ -1358,7 +1358,7 @@ function registerIpc(): void {
   ipcMain.handle('settings:get', () => getSettings())
   ipcMain.handle('settings:set', async (_e, patch: Partial<Settings>) => {
     if (IS_MAC && patch.micEnabled && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
-      if (await systemPreferences.askForMediaAccess('microphone')) mainWindow?.webContents.send('caps:changed')
+      if (await systemPreferences.askForMediaAccess('microphone')) tell(mainWindow, 'caps:changed')
     }
     const updated = updateSettings(patch)
     if (patch.aiEnabled === false) stopAi()
@@ -1366,7 +1366,7 @@ function registerIpc(): void {
     if (patch.autoUpdate === true) void updater.check()
     if ('hotkeyRecord' in patch || 'hotkeyShot' in patch || 'hotkeyPause' in patch) {
       applyHotkeys()
-      mainWindow?.webContents.send('caps:changed')
+      tell(mainWindow, 'caps:changed')
     }
     return updated
   })
@@ -1446,8 +1446,8 @@ recorder.on('status', (status) => {
     closeSelfView()
   }
   if (status.state === 'saving' && cameraSession && !cameraSession.stopping) cameraSession.stopping = stopCameraAndConvert(cameraSession)
-  mainWindow?.webContents.send('rec:status', status)
-  if (bar && !bar.isDestroyed()) bar.webContents.send('rec:status', status)
+  tell(mainWindow, 'rec:status', status)
+  tell(bar, 'rec:status', status)
   updateTray()
 })
 
@@ -1609,7 +1609,7 @@ audio.on('trouble', (t: SoundTrouble) => {
   recorder.update({ warning: said || (cameraNote ? CAMERA_GONE : undefined), soundTrouble: { gone: mic ? 'no mic' : 'no sound', instead: 'other mic', back: cameraNote ? 'no camera' : undefined }[t.state] })
 })
 
-audio.on('levels', (levels) => mainWindow?.webContents.send('audio:levels', levels))
+audio.on('levels', (levels) => tell(mainWindow, 'audio:levels', levels))
 
 app.on('second-instance', openedAgain)
 app.on('activate', showMainWindow)
@@ -1650,7 +1650,7 @@ void app.whenReady().then(async () => {
   step('shortcuts', applyHotkeys)
   const notifyDisplays = (): void => {
     invalidateDxgiOutputs()
-    mainWindow?.webContents.send('caps:changed')
+    tell(mainWindow, 'caps:changed')
   }
   screen.on('display-added', notifyDisplays)
   screen.on('display-removed', notifyDisplays)

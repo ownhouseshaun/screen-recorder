@@ -18,7 +18,7 @@ import { Transcriber } from './transcribe.ts'
 import { checkStructure, probeMedia } from './verify.ts'
 import { AS_IT_IS, cleanBackground, OWN_PICTURE, type CameraBackground } from '../shared/cutout.ts'
 import { keepPictureWith, ownPicturePath } from './backgrounds.ts'
-import { ownWindow } from './own-windows.ts'
+import { ownWindow, tell } from './own-windows.ts'
 import { awakeFor } from './awake.ts'
 import { composeArgs } from './compose.ts'
 import { MaskMaker } from './cutout.ts'
@@ -248,7 +248,7 @@ export class EditorController {
     if (win.isMinimized()) win.restore()
     win.show()
     win.focus()
-    win.webContents.send('show-me', to)
+    tell(win, 'show-me', to)
     return true
   }
 
@@ -268,7 +268,7 @@ export class EditorController {
   async putAway(): Promise<string | null> {
     if (!this.isOpen() || !this.file) return null
     const done = new Promise<void>((resolve) => (this.flushed = resolve))
-    this.win!.webContents.send('editor:flush')
+    tell(this.win, 'editor:flush')
     await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 4000))])
     return this.savedOnce && !isKept(this.file) ? null : this.file
   }
@@ -327,7 +327,7 @@ export class EditorController {
       const px = Math.max(0, Math.round((cb.y + cb.height - (wa.y + wa.height)) / zoom))
       if (px !== below) {
         below = px
-        w.webContents.send('editor:below-screen', px)
+        tell(w, 'editor:below-screen', px)
       }
     }
     const watchTimer = setInterval(watch, 700)
@@ -805,7 +805,7 @@ export class EditorController {
       const there = [want, ...(req.auto ? [{ ...want, others: false }] : [])].find((how) => cleanFileThere(dir, cleanId(req.media, how)))
       const words = (Array.isArray(req.words) ? req.words : []).filter((w) => Array.isArray(w) && w.every(Number.isFinite))
       const made = there ? { how: there, others: 0 } : await this.cleaner.run({ input, output: (how) => cleanFileIn(dir, cleanId(req.media, how)), how: want, auto: req.auto === true, words }, (percent) => {
-        if (this.file === file && this.win && !this.win.isDestroyed()) this.win.webContents.send('editor:clean-progress', percent)
+        if (this.file === file) tell(this.win, 'editor:clean-progress', percent)
       })
       // (the editor can have gone on to another recording in the meantime)
       if (this.file !== file) return { ok: false, error: 'Stopped.' }
@@ -837,7 +837,7 @@ export class EditorController {
     if (!path || !existsSync(path)) return { ok: false, error: 'That sound is no longer available.' }
     try {
       const r = await this.transcriber.run(path, String(spec.language || 'auto'), (p) => {
-        if (this.win && !this.win.isDestroyed()) this.win.webContents.send('editor:transcribe-progress', p)
+        tell(this.win, 'editor:transcribe-progress', p)
       })
       return { ok: true, language: r.language, segments: r.segments, by: r.by }
     } catch (err) {
@@ -1146,14 +1146,14 @@ export class EditorController {
       let settle: (ok: boolean) => void = () => undefined
       const done = new Promise<boolean>((resolve) => (settle = resolve))
       const job = (this.masking = { of: file, done, settle })
-      const tell = (part: number): void => {
-        if (this.win && !this.win.isDestroyed()) this.win.webContents.send('editor:masks', part)
+      const say = (part: number): void => {
+        tell(this.win, 'editor:masks', part)
       }
-      void this.masks.make(cameraFileFor(file), cameraMaskFor(file), tell).catch(() => false).then((ok) => {
+      void this.masks.make(cameraFileFor(file), cameraMaskFor(file), say).catch(() => false).then((ok) => {
         // (a job that was stopped has nothing to say about the one that came after it)
         if (this.masking !== job) return
         this.masking = null
-        tell(1)
+        say(1)
         settle(ok)
       })
     }
@@ -1278,7 +1278,7 @@ export class EditorController {
   /** Runs FFmpeg with progress reporting to the review window; rejects on failure or cancel. */
   /** What is being done now, for under the bar ('': the usual). */
   private stage(text: string): void {
-    if (this.win && !this.win.isDestroyed()) this.win.webContents.send('editor:stage', text)
+    tell(this.win, 'editor:stage', text)
   }
 
   private async run(args: string[], seconds: number): Promise<void> {
@@ -1294,7 +1294,7 @@ export class EditorController {
       let stderr = ''
       proc.stdout.setEncoding('utf8').on('data', (chunk: string) => {
         // (the page of another recording has nothing to do with it)
-        for (const p of parser.push(chunk)) if (this.file === of) this.win?.webContents.send('editor:progress', Math.min(1, p.outTimeUs / 1e6 / total))
+        for (const p of parser.push(chunk)) if (this.file === of) tell(this.win, 'editor:progress', Math.min(1, p.outTimeUs / 1e6 / total))
       })
       proc.stderr.setEncoding('utf8').on('data', (c: string) => (stderr = (stderr + c).slice(-2000)))
       proc.once('error', reject)

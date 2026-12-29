@@ -4,7 +4,7 @@
 
 async function howtoSuite({ app, main, editor, check, log, sleep, shot, waitForWindow, waitGone, isWin }) {
   log('--- the guide in the app ---')
-  const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && w.webContents.getURL().includes('howto.html')).length)
+  const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => { try { return !w.isDestroyed() && w.webContents.getURL().includes('howto.html') } catch { return true } }).length) // (its page can be gone already)
   await main.click('#how-to')
   const g = await waitForWindow(app, 'howto.html')
   const bad = []

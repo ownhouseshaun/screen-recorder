@@ -36,7 +36,8 @@ class Place {
     const flags = [`--user-data-dir=${this.data}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
     log(`opening ${path.basename(this.dir)}`)
     this.app = await electron.launch({ ...(target ? { executablePath: target, args: flags } : { executablePath: path.join(ROOT, 'node_modules/electron/dist', isWin ? 'electron.exe' : 'electron'), args: ['--no-sandbox', ROOT, ...flags] }), timeout: 60000 })
-    this.pid = this.app.process().pid
+    // (what is started here on Windows is a shell, and the app is started by that)
+    this.pid = await this.app.evaluate(() => process.pid)
     this.panel = await this.page('index.html')
     await this.panel.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 60000 })
     return this
@@ -85,7 +86,7 @@ const parts = {
     const left = p.busy()
     // (on the test computer with Linux nobody ends it: the app is made for Windows, where the system does that)
     if (isWin) check('Cut off: when the app is gone nothing goes on recording unseen', !left.length, left.join(' | ').slice(0, 300))
-    else for (const l of left) try { process.kill(Number(l.trim().split(' ')[0]), 'SIGKILL') } catch { /* it has ended */ }
+    for (const l of left) try { process.kill(Number(l.trim().split(' ')[0]), 'SIGKILL') } catch { /* it has ended */ }
     await sleep(500)
     check('Cut off: (there is only what was being written)', !p.video() && p.files().some((f) => /\.recording\.mp4$/.test(f)) && p.files().some((f) => /\.camera\.webm$/.test(f)), p.files().join(', '))
     await p.open()

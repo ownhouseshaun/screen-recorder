@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain, screen } from 'electron'
 import { pageOf, showsOf, type Keys, type ShowMe } from '../shared/howto.ts'
-import { ownWindow } from './own-windows.ts'
+import { ownWindow, tell } from './own-windows.ts'
 
 interface Deps {
   preload: string
@@ -39,7 +39,7 @@ export class HowTo {
       if (this.win.isMinimized()) this.win.restore()
       this.win.show()
       this.win.focus()
-      this.win.webContents.send('howto:page', page)
+      tell(this.win, 'howto:page', page)
       return
     }
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize
