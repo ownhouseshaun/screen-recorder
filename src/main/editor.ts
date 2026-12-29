@@ -409,6 +409,7 @@ export class EditorController {
         formats,
         format: formats.includes(wanted) ? wanted : 'mp4',
         brand: this.deps.settings().brand,
+        offerBackground: this.deps.settings().offerBackground,
         camera,
         tracks,
         trackFiles,

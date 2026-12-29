@@ -1,5 +1,6 @@
 import { BackgroundChoice } from './cutout/choice.ts'
 import { LiveCutout } from './cutout/live.ts'
+import { AS_IT_IS } from '../shared/cutout.ts'
 import { showMe } from './show-me.ts'
 import { IMAGE_FORMATS, VIDEO_FORMATS } from '../shared/formats.ts'
 import { acceleratorFromKey, acceleratorLabel } from '../shared/hotkeys.ts'
@@ -239,7 +240,9 @@ const camBackground = new BackgroundChoice(api, (v, url, done) => {
 $('cam-bg').append(camBackground.el)
 
 async function showBackground(): Promise<void> {
-  const v = settings.cameraBackground
+  const offered = settings.offerBackground
+  $('cam-bg').hidden = $('cam-bg-label').hidden = !offered
+  const v = offered ? settings.cameraBackground : AS_IT_IS
   const url = await camBackground.set(v)
   if (v.kind === 'none' && !cutout) return
   if (!cutout && previewStream && !noLive) {

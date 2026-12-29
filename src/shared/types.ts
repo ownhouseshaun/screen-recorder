@@ -57,7 +57,9 @@ export interface Settings {
   camera: boolean
   /** Which camera ('default' = the system's first). */
   cameraDevice: string
-  /** What comes behind the person in new recordings (the camera itself is recorded as it is). */
+  /** Whether another background behind the person can be chosen (see OFFERED in shared/cutout.ts). */
+  offerBackground: boolean
+  /** What comes behind the person in new recordings, when that is offered (the camera itself is recorded as it is). */
   cameraBackground: CameraBackground
   /** The person's own colours and fonts for the editor. */
   brand: Brand
@@ -212,6 +214,8 @@ export interface EditorSource {
   formats: VideoFormat[]
   format: VideoFormat
   brand: Brand
+  /** Whether another background behind the person can be chosen. */
+  offerBackground: boolean
   /** The face camera recorded with this screen recording, if there was one. */
   camera: { info: MediaInfo; offset: number; background: CameraBackground } | null
   /** Which sounds the recording holds (computer sound, microphone). */

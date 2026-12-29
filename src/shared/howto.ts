@@ -4,6 +4,8 @@
  * the names of buttons against the app, and every step against its picture.
  * {record}, {shot} and {pause} become the shortcuts as the person has set them.
  */
+import { OFFERED } from './cutout.ts'
+
 
 /** Where "Show me in the app" goes. `mark`: what is pointed out there (a CSS selector). */
 export interface ShowMe {
@@ -85,7 +87,7 @@ export const WANTS: Array<[string, string, string?]> = [
   ['Hide something private', 'hide'],
   ['Put captions on the video', 'captions'],
   ['Show my face', 'sound', 'camera'],
-  ['Hide the room behind me', 'sound', 'room'],
+  ...(OFFERED ? [['Hide the room behind me', 'sound', 'room'] as [string, string, string]] : []),
   ['Make it for TikTok or Reels', 'upright']
 ]
 
@@ -180,7 +182,7 @@ export const PAGES: Page[] = [
         ],
         show: { in: 'panel', tab: 'record', mark: '#pill-camera' }
       },
-      {
+      ...(OFFERED ? [{
         id: 'room', title: 'Hide the room behind you', won: 'Nobody sees your room, and you need no green screen.',
         steps: [
           { do: 'With the camera on, choose Picture', more: 'Or Blur: then your room is still there, but soft.', turn: 'Click Picture' },
@@ -189,9 +191,9 @@ export const PAGES: Page[] = [
         ],
         tip: 'It works best with light on your face, and when you don’t sit right against the wall. All of it happens on your own computer.',
         show: { in: 'panel', tab: 'record', mark: '#pill-camera' }
-      }
+      } satisfies Lesson] : [])
     ],
-    also: 'microphone mic volume headset webcam face audio level test loud soft background blur virtual room green screen'
+    also: 'microphone mic volume headset webcam face audio level test loud soft' + (OFFERED ? ' background blur virtual room green screen' : '')
   },
   {
     id: 'shots', group: 'Record', name: 'Screenshots', lead: 'For when a picture says enough.',

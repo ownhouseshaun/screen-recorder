@@ -38,6 +38,7 @@ import { getSettings, updateSettings } from './settings.ts'
 import type { OverlayResult, SoundTrouble } from '../shared/api.ts'
 import type { CaptureMode, Capabilities, DisplayInfo, ProjectEntry, Rect, Settings } from '../shared/types.ts'
 import { acceleratorLabel } from '../shared/hotkeys.ts'
+import { AS_IT_IS } from '../shared/cutout.ts'
 import { updateButton } from '../shared/updates.ts'
 import { keepOut, ownWindow } from './own-windows.ts'
 import { awayPlacement, BAR_HEIGHT, BAR_WIDTH, barPlacement, onAScreen, overlaps } from './placement.ts'
@@ -1452,7 +1453,7 @@ async function finishCameraFor(file: string, ok: boolean): Promise<void> {
     raw: cam.rawPath, video: cam.videoPath, screen: file, cameraStart: cam.startedAt, screenStart, note: (t) => recorder.addNote(t)
   })
   rmSync(cam.rawPath, { force: true })
-  if (result) writeCameraInfo(cameraInfoFor(file), result, getSettings().cameraBackground)
+  if (result) writeCameraInfo(cameraInfoFor(file), result, getSettings().offerBackground ? getSettings().cameraBackground : AS_IT_IS)
   else {
     rmSync(cam.videoPath, { force: true })
     recorder.update({ warning: 'The camera picture could not be saved, so the video has the screen only.' })

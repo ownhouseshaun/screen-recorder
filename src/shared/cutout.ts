@@ -2,6 +2,12 @@
  * Another background behind the person in front of the camera. A program of its own finds the person (see main/person.ts); here is what the app itself knows about it.
  */
 
+/**
+ * Whether it is offered. Not for now: hands and speed weren't good enough on an ordinary laptop (see docs/CAMERA-BACKGROUND.md). What was made with it goes on working: a
+ * recording or a project that has another background keeps it, so that nobody's room is suddenly seen.
+ */
+export const OFFERED: boolean = false
+
 /** How closely it looks: how wide the copy is on which the person is found. Their edges are then made as fine as the picture that was given. */
 export const LOOK = { good: 384, quick: 256 }
 

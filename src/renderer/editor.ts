@@ -506,6 +506,7 @@ async function init(): Promise<void> {
   }
   player.onNoBackground = () => panels.noBackground()
   showMasks = (part) => panels.masksReady(part)
+  panels.offerBackground = src.offerBackground || !!store.project.cameraBackground
   let shownLook = ''
   const followBackground = (): void => {
     const v = store.project.cameraBackground ?? AS_IT_IS

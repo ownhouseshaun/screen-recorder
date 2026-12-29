@@ -10,8 +10,8 @@ void navigator.mediaDevices
     v.srcObject = stream
     void v.play().catch(() => undefined)
     // with the background they chose; the recording comes first, so on a small computer this rests half of the time (and the program that finds them always lets a recording go first)
-    const { cameraBackground } = await window.api.getSettings()
-    if (cameraBackground.kind === 'none') return
+    const { cameraBackground, offerBackground } = await window.api.getSettings()
+    if (!offerBackground || cameraBackground.kind === 'none') return
     const url = await new BackgroundChoice(window.api, () => undefined, { none: '' }).set(cameraBackground)
     const cutout = new LiveCutout(window.api, v, { mirror: true, rest: navigator.hardwareConcurrency >= 8 ? 0.2 : 1, careful: true })
     v.after(cutout.canvas)

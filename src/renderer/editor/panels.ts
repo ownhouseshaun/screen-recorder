@@ -236,7 +236,7 @@ export class Panels {
               ? tip('It was recorded with the screen and has a row of its own in the timeline (Face cam). Click it on the video or in the timeline to move, trim, split, speed up, fade or delete it on its own.')
               : button('Put my face camera back', () => a.addCamera(), 'ghost wide', { id: 'show-camera' })
           )
-          if (onTimeline) kids.push(this.backgroundSection('media'))
+          if (onTimeline && this.offerBackground) kids.push(this.backgroundSection('media'))
         }
         if (added.length) {
           kids.push(
@@ -353,6 +353,9 @@ export class Panels {
     media: new BackgroundChoice(window.editor, (v, url, done) => this.actions.chooseBackground(v, url, done), { none: '' })
   }
   private readonly maskNotes = [h('p', { class: 'tip', id: 'bg-ready' }), h('p', { class: 'tip' })]
+
+  /** The choice is there when it is offered, and for a project that has another background already. */
+  offerBackground = false
 
   private backgroundSection(where: 'props' | 'media'): HTMLElement {
     const el = h('div', { class: 'psec', id: `background-${where}` }, h('h3', { text: 'Background behind you' }), this.backgrounds[where].el, this.maskNotes[where === 'props' ? 0 : 1])
@@ -736,7 +739,7 @@ export class Panels {
       h('h2', { class: 'props-title', text: c.card ? 'Title card' : c.frozen ? 'Freeze frame' : c.kind === 'image' ? 'Picture' : c.kind === 'recording' ? 'Screen recording' : c.media === 'camera' ? 'Face camera' : 'Video' }),
       h('p', { class: 'muted file-name', text: `${c.name}${track ? ` · ${track.name}` : ''}` })
     ]
-    if (c.media === 'camera') out.push(this.backgroundSection('props'))
+    if (c.media === 'camera' && this.offerBackground) out.push(this.backgroundSection('props'))
     if (c.card) out.push(...this.cardProps(c, c.card))
     if (c.kind === 'image') {
       out.push(section(c.frozen ? 'Hold for' : 'Shown for', number(clipLength(c), 0.5, c.frozen ? 30 : 600, 0.5, (v) => patch({ out: s.snap(v * c.speed) }), 'prop-length')))
