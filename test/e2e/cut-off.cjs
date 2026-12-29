@@ -126,7 +126,7 @@ const parts = {
     const p = await new Place('sound').open()
     await p.set({ camera: true })
     await p.record(2500)
-    // first it only gets stuck for a while: then everything comes late, and all at once
+    // first it only gets stuck for a while: then everything comes late, and all at once (that has to be in it, word for word)
     await p.app.evaluate(({ BrowserWindow }) => void BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('audio.html')).webContents.executeJavaScript('{ const t = Date.now() + 3500; while (Date.now() < t); }'))
     await sleep(6000)
     const seen = []
@@ -148,7 +148,7 @@ const parts = {
     check('Cut off: and the sound is not longer or shorter than the picture, so they stay together', Math.abs(long[0] - long[1]) < 0.25, `picture ${long[0]} s, sound ${long[1]} s`)
     const quiet = spawnSync(FF, ['-hide_banner', '-nostats', '-i', v, '-vn', '-af', 'silencedetect=n=-60dB:d=0.4', '-f', 'null', '-'], { windowsHide: true }).stderr.toString()
     const gaps = [...quiet.matchAll(/silence_duration: ([\d.]+)/g)].map((m) => Number(m[1]))
-    check('Cut off: the voice is back after a moment', gaps.reduce((a, b) => a + b, 0) < 6, `${gaps.join(', ')} s of silence`)
+    check('Cut off: the voice is back after a moment, and what only came late is all there', gaps.reduce((a, b) => a + b, 0) < 1.6, `${gaps.join(', ')} s of silence`)
     const cam = v.replace(/\.mp4$/, '.camera.mp4')
     check('Cut off: what the camera had until then is kept', fs.existsSync(cam) && seconds(cam) > 1.5, `${fs.existsSync(cam) && seconds(cam)} s`)
     check('Cut off: and afterwards it is said what is missing', /Your camera was gone at 0:0\d/.test((await p.status()).warning ?? ''), (await p.status()).warning)

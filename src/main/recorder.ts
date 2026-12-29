@@ -355,20 +355,20 @@ export class Recorder extends EventEmitter {
   }
 
   /** Pauses: the capture stops and the piece recorded so far is closed. Resume starts a new piece from here. */
-  pause(): Promise<void> {
+  pause(pressed = Date.now()): Promise<void> {
     if (this.lightening && this.transition) {
       this.starting?.kill('SIGKILL') // (not started yet: then it needn't any more)
-      return this.transition.then(() => this.pause())
+      // (that can take a while on a busy computer; what is on the screen in the meantime is not in the video)
+      return this.transition.then(() => this.pause(pressed))
     }
     if (this.transition) return this.transition
     const proc = this.proc
     if (this.status.state !== 'recording' || !proc || this.stopping) return Promise.resolve()
-    this.transition = this.doPause(proc).finally(() => (this.transition = null))
+    this.transition = this.doPause(proc, Math.max(pressed, this.startedAt + 250)).finally(() => (this.transition = null))
     return this.transition
   }
 
-  private async doPause(proc: ChildProcess): Promise<void> {
-    const pressed = Date.now()
+  private async doPause(proc: ChildProcess, pressed: number): Promise<void> {
     const seconds = (pressed - this.startedAt) / 1000
     this.pausing = true
     if (this.ticker) clearInterval(this.ticker)

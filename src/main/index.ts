@@ -1588,6 +1588,7 @@ let soundNote = ''
 /** And about the camera. */
 let cameraNote = ''
 const CAMERA_GONE = 'Your camera is gone: it was unplugged, or another program took it. The recording of your screen goes on without it.'
+audio.on('silent', (seconds: number) => recorder.addNote(`sound: none came for ${seconds.toFixed(1)}s, so there is silence instead`))
 audio.on('unlocked', () => recorder.addNote('sound: Windows didn’t let us close it to other people on this computer'))
 audio.on('trouble', (t: SoundTrouble) => {
   const { state, elapsed } = recorder.getStatus()

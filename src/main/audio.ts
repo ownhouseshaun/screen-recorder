@@ -31,9 +31,12 @@ type Loader = (win: BrowserWindow) => void
 let pipeSeq = 0
 const FRAME_BYTES = 8 // stereo float32
 const BYTES_A_SECOND = 48000 * FRAME_BYTES
-/** How often it is looked at whether sound still comes (it comes ten times a second), and after how many times without any there is silence instead. */
+/**
+ * How often it is looked at whether sound still comes (it comes ten times a second), and after how many times without any there is silence instead. On a busy computer
+ * it can come seconds late, and all of it: that has to be waited for, or somebody's words would be gone. When what takes it in is known to be gone, nothing will come.
+ */
 const LOOK_MS = 250
-const QUIET_LOOKS = 6
+const QUIET_LOOKS = { late: 32, gone: 2 }
 const IN_TIME = 50
 
 /** A local named pipe (Windows) or Unix socket (macOS) that FFmpeg reads raw PCM from. */
@@ -132,14 +135,15 @@ export class PcmPipe {
 
   /**
    * Looked at a few times a second while a recording runs. When no sound comes any more at all (not even silence: what takes it in has stopped) FFmpeg would wait for
-   * it, and with it the picture, and it could not even be stopped. So it gets silence then, as much as is missing.
+   * it, and with it the picture, and it could not even be stopped. So it gets silence then, as much as is missing. Says how much that was (seconds).
    */
-  keepUp(): void {
-    if (!this.sinks.size || ++this.quiet < QUIET_LOOKS) return
-    const missing = Math.floor(-this.ahead() * 48000)
-    if (missing <= 0) return
+  keepUp(gone: boolean): number {
+    if (!this.sinks.size || ++this.quiet < (gone ? QUIET_LOOKS.gone : QUIET_LOOKS.late)) return 0
+    const missing = Math.min(480_000, Math.floor(-this.ahead() * 48000))
+    if (missing <= 0) return 0
     this.inTime = 0
-    this.send(Buffer.alloc(Math.min(missing, 480_000) * FRAME_BYTES))
+    this.send(Buffer.alloc(missing * FRAME_BYTES))
+    return missing / 48000
   }
 
   async close(): Promise<void> {
@@ -193,6 +197,8 @@ export class AudioCapture extends EventEmitter {
   /** What is being recorded now, to begin again with when the hidden window breaks down. */
   private taking: AudioConfig | null = null
   private watch: NodeJS.Timeout | null = null
+  /** The hidden window broke down, and there isn't a new one yet that takes the sound in. */
+  private down = false
   /** Whoever waits for an answer of the hidden window. */
   private readonly asked = new Set<(why: Error) => void>()
 
@@ -242,6 +248,7 @@ export class AudioCapture extends EventEmitter {
   /** The hidden window broke down (no memory left, a driver). A recording goes on: with silence for a moment, and then with the sound again, from a new one. */
   private async brokeDown(win: BrowserWindow): Promise<void> {
     if (this.win !== win) return
+    this.down = true
     this.win = null
     this.ready = null
     for (const tell of [...this.asked]) tell(new Error('it stopped working'))
@@ -256,6 +263,7 @@ export class AudioCapture extends EventEmitter {
       const res = await this.request<{ started: string[] }>('audio:start', cfg).catch(() => null)
       if (this.taking !== cfg) return void this.request('audio:stop').catch(() => undefined)
       if (!res?.started.length) continue
+      this.down = false
       for (const source of sources) if (res.started.includes(source)) this.emit('trouble', { source, state: 'back', device: '' } satisfies SoundTrouble)
       return
     }
@@ -373,7 +381,11 @@ export class AudioCapture extends EventEmitter {
         if (!(await PcmPipe.lock(made))) this.emit('unlocked')
         for (const p of made) p.onConnect = () => this.noteConnect()
         this.taking = rendererCfg
-        this.watch = setInterval(() => made.forEach((p) => p.keepUp()), LOOK_MS)
+        this.down = false
+        this.watch = setInterval(() => {
+          const silent = Math.max(...made.map((p) => p.keepUp(this.down)))
+          if (silent > 0.5) this.emit('silent', silent)
+        }, LOOK_MS)
       }
       this.rendererRunning = true
       const res = await this.request<{ started: string[]; errors: string[] }>('audio:start', rendererCfg)
