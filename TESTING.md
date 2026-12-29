@@ -15,6 +15,7 @@ On real Windows computers, before anything goes near the live app (`.github/work
 - `test/e2e/two-people.cjs`: two people are signed in on one computer: the second one tries to open every file of the first, and opens the app too
 - `test/e2e/security.cjs`: a page that has been taken over, a false video, another program, another person who listens; and everything the app asks of the internet
 - What people install can't be looked into from outside (`scripts/after-pack.cjs`); a test opens that lock in its own copy first (`test/e2e/let-in.cjs`)
+- `test/e2e/as-people-get-it.cjs`: the very installer that people get, used from the outside only: opened, a recording with the keyboard, three updates while somebody keeps clicking the shortcut
 - `test/e2e/bar.cjs`, `update-notice.cjs`, `background.cjs`; and with `[windows] [soak]` a recording of 40 minutes, once more with the camera
 
 ## First launch

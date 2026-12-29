@@ -122,7 +122,7 @@ jobs:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: |
-          args=(--win --publish never "-c.extraMetadata.version=$APP_VERSION" "-c.extraMetadata.releasePage=$RELEASE_PAGE" -c.publish.provider=generic "-c.publish.url=$UPDATE_FEED_URL")
+          args=(--publish never "-c.extraMetadata.version=$APP_VERSION" "-c.extraMetadata.releasePage=$RELEASE_PAGE" -c.publish.provider=generic "-c.publish.url=$UPDATE_FEED_URL")
           if [ -n "$AZURE_CLIENT_SECRET" ]; then
             echo "Signing with Azure Trusted Signing"
             args+=(
@@ -136,7 +136,10 @@ jobs:
             echo "No signing secrets set: building unsigned (SmartScreen will warn)"
           fi
           if [ -z "$WIN_CSC_LINK" ]; then unset WIN_CSC_LINK WIN_CSC_KEY_PASSWORD; fi
-          npx electron-builder "${args[@]}"
+          npx electron-builder --win "${args[@]}"
+          # The tests that open the installed app have to look into it, and nothing can look into the real one (scripts/after-pack.cjs). So they get a twin: the same but for
+          # that lock, as "as-people-get-it" sees for itself. (It is not changed after it is installed: the virus scanner then holds on to it, and updates go another way.)
+          SNAP_TESTABLE=1 npx electron-builder --win nsis "${args[@]}" -c.directories.output=dist-twin
 
       - name: Nothing can look into what people get
         shell: bash
@@ -164,13 +167,22 @@ jobs:
       # feed, download it, restart into it, and check that the new version runs with the old settings.
       - name: Update test (install, update, relaunch)
         shell: bash
-        run: node test/e2e/update.cjs "dist/Screen-Snap-Setup-$APP_VERSION.exe"
+        env:
+          SNAP_TESTABLE: '1'
+        run: node test/e2e/update.cjs "dist-twin/Screen-Snap-Setup-$APP_VERSION.exe"
 
       # Opens, closes, reopens and updates the installed app the way a person does, while watching the screen: no terminal may be seen even
       # for an instant, one click must always open the app, and "Restart to update" must always end with the new version on screen.
       - name: Everyday test (no terminals, opens on the first click, restarts into the update)
         shell: bash
-        run: node test/e2e/everyday.cjs "dist/Screen-Snap-Setup-$APP_VERSION.exe" dist-update
+        run: node test/e2e/everyday.cjs "dist-twin/Screen-Snap-Setup-$APP_VERSION.exe" dist-update
+
+      # The very installer that is about to go out, from the outside only: installed, opened, a recording made, updated while somebody keeps clicking, and locked.
+      - name: The real installer, as people get it
+        shell: bash
+        run: |
+          npx electron-builder --win nsis --publish never -c.extraMetadata.version=2.0.0 -c.directories.output=dist-next -c.publish.provider=generic -c.publish.url=http://127.0.0.1:1
+          node test/e2e/as-people-get-it.cjs "dist/Screen-Snap-Setup-$APP_VERSION.exe" "dist-twin/Screen-Snap-Setup-$APP_VERSION.exe" dist-next
 
       # The same update test, but the newer build is hosted on GitHub itself (one fixed release, "update-test") and downloaded through
       # GitHub's real download links, redirects and partial downloads included — the way installed copies get their updates.
@@ -181,7 +193,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node test/e2e/update-github.cjs "dist/Screen-Snap-Setup-$APP_VERSION.exe"
+          SNAP_TESTABLE: '1'
+        run: node test/e2e/update-github.cjs "dist-twin/Screen-Snap-Setup-$APP_VERSION.exe"
 
       # Only reached when the end-to-end test above passed. Publishes the installers the test just ran.
       - name: Publish the Windows build to the Latest build release
