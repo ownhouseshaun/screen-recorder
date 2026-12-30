@@ -489,7 +489,8 @@ export const PAGES: Page[] = [
       {
         id: 'again', title: 'Open it again later', won: 'So you can always change something later.',
         steps: [
-          { do: 'Press Open next to it on the start screen', more: 'Under Saved projects.', turn: 'Press Open' },
+          { do: 'Click Saved projects on the start screen', turn: 'Click Saved projects' },
+          { do: 'Press Open next to your video', turn: 'Press Open' },
           { do: 'Done: every cut and comment is still there', more: 'And you can still change all of it.' }
         ],
         tip: 'Closed the editor without saving? Your recording is not gone: it stands at the top of the start screen, with “Review & save”.',

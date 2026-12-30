@@ -319,9 +319,9 @@ async function setSettings(main, over) {
   await sleep(200)
 }
 
-/** Settings can be in front of the start window (a button in another window opened it): Done, as a person would. */
+/** Settings or the saved projects can be in front of the start window (a button in another window opened it): Done, as a person would. */
 async function toStart(main) {
-  if (await main.isVisible('.drawer-done')) await main.click('#settings-toggle')
+  for (const done of ['#settings-toggle .drawer-done', '#projects-fold .drawer-done']) if (await main.isVisible(done)) await main.click(done)
 }
 
 /** Starts a recording, returns the review window once it has opened. */
@@ -730,7 +730,7 @@ async function save(app, editor, name) {
           room: b.clientHeight, more: b.scrollHeight > b.clientHeight + 6, fade: !document.getElementById('fade').classList.contains('hide'), app: Math.ceil(document.getElementById('app').getBoundingClientRect().height),
           win: window.innerHeight, avail: window.screen.availHeight, on: [...document.querySelectorAll('#jump button.on')].map((x) => x.dataset.target).join(),
           sections: [...document.querySelectorAll('#jump button')].map((x) => x.dataset.target).filter((id) => seen(document.getElementById(id))).join(),
-          behind: ['hero-record', 'hero-shot', 'tab-record', 'record'].filter((id) => seen(document.getElementById(id))).join(), done: seen(document.querySelector('.drawer-done')), top: b.scrollTop
+          behind: ['hero-record', 'hero-shot', 'tab-record', 'record'].filter((id) => seen(document.getElementById(id))).join(), done: seen(document.querySelector('#settings-toggle .drawer-done')), top: b.scrollTop
         }
       })
       const m = await look()
@@ -783,7 +783,7 @@ async function save(app, editor, name) {
       await shot(main, 'panel-settings-bottom')
       await main.click('#settings-toggle')
       await sleep(400)
-      check('Settings: Done brings the start window back', (await main.isVisible('#record')) && (await main.isVisible('#tab-shot')) && (await main.isHidden('#settings-wrap')) && (await main.isHidden('.drawer-done')))
+      check('Settings: Done brings the start window back', (await main.isVisible('#record')) && (await main.isVisible('#tab-shot')) && (await main.isHidden('#settings-wrap')) && (await main.isHidden('#settings-toggle .drawer-done')))
       // The window can take half a second to get bigger (seen on the owner's computer): what was asked for has to be on the screen before that, and nothing may jump meanwhile.
       await app.evaluate(({ BrowserWindow }) => {
         const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('index.html'))
@@ -801,7 +801,7 @@ async function save(app, editor, name) {
         const drawn = await frame()
         const widths = []
         for (let i = 0; i < 12; i++) { await frame(); widths.push(wide()) }
-        return { drawn, was, widths: [...new Set(widths)], high: document.getElementById('app').getBoundingClientRect().height > innerHeight + 20, done: document.querySelector('.drawer-done').getBoundingClientRect().height > 0 }
+        return { drawn, was, widths: [...new Set(widths)], high: document.getElementById('app').getBoundingClientRect().height > innerHeight + 20, done: document.querySelector('#settings-toggle .drawer-done').getBoundingClientRect().height > 0 }
       })
       await sleep(900)
       const grown = await app.evaluate(() => { global.growAsBefore(); return global.grown })
@@ -809,6 +809,33 @@ async function save(app, editor, name) {
       check('Settings: nothing jumps while the window is getting bigger', slow.widths.length === 1 && slow.widths[0] === slow.was, JSON.stringify(slow))
       check('Settings: and afterwards all of it is in the window', await main.evaluate(() => innerHeight >= Math.floor(document.getElementById('app').getBoundingClientRect().height) && getComputedStyle(document.documentElement).overflowY !== 'hidden'))
       check('Settings: opened again it shows the section seen last', (await look()).on === 'g-video')
+      // Saved projects on a laptop (1920x1080 at 150 %: 688 high), with something waiting for review: the window fits, and only the list scrolls
+      await main.click('#settings-toggle')
+      const laptop = await main.evaluate(async () => {
+        const $ = (id) => document.getElementById(id)
+        const was = { pending: $('pending').hidden, projects: $('projects').hidden, list: [...$('project-list').childNodes] }
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+        const size = () => ({ app: Math.ceil($('app').getBoundingClientRect().height), list: $('project-list').clientHeight, all: $('project-list').scrollHeight })
+        const rows = (n) => $('project-list').replaceChildren(...Array.from({ length: n }, () => Object.assign(document.createElement('div'), { style: 'height:56px;flex:none' })))
+        Object.defineProperty(window.screen, 'availHeight', { configurable: true, get: () => 688 })
+        $('pending').hidden = $('projects').hidden = false
+        rows(12)
+        $('projects-fold').click()
+        await wait(900)
+        const many = size()
+        rows(2)
+        await wait(500)
+        const few = size()
+        $('projects-fold').click()
+        delete window.screen.availHeight
+        $('project-list').replaceChildren(...was.list)
+        $('pending').hidden = was.pending, $('projects').hidden = was.projects
+        await wait(400)
+        return { many, few, most: Math.floor(688 * 0.86) }
+      })
+      check('Projects: on a laptop the list fits the window, and only the list scrolls', laptop.many.app <= laptop.most && laptop.many.list >= 340 && laptop.many.all > laptop.many.list, JSON.stringify(laptop))
+      check('Projects: with only a few of them the window is no higher than it needs to be', laptop.few.app < laptop.many.app - 200 && laptop.few.all <= laptop.few.list, JSON.stringify(laptop))
+      await main.click('#settings-toggle')
 
       // Shortcuts: safe defaults, and changeable
       log('--- shortcuts ---')
@@ -1351,9 +1378,10 @@ async function save(app, editor, name) {
       await main.waitForSelector('#project-list img.thumb', { timeout: 20000 }).catch(() => undefined)
       check('Projects: the list gets a small picture of the video a moment later', (await main.locator('#project-list img.thumb').count()) === 1)
       await shot(main, 'panel-projects')
-      check('Projects: the card shows how many there are, and its list can be folded away to save room', (await main.textContent('#projects-count')).trim() === '1' && (await main.getAttribute('#projects-fold', 'aria-expanded')) === 'true')
-      await main.click('#projects-fold')
-      check('Projects: clicking the title folds the list away', (await main.evaluate(() => document.getElementById('projects-body').hidden)) && (await main.getAttribute('#projects-fold', 'aria-expanded')) === 'false')
+      check('Projects: open, the list has the window to itself, with a button to go back', (await main.isVisible('#projects-fold .drawer-done')) && (await main.isHidden('#record')) && (await main.isHidden('#settings-toggle')) && (await main.textContent('#projects-count')).trim() === '1' && (await main.getAttribute('#projects-fold', 'aria-expanded')) === 'true')
+      await main.click('#projects-fold .drawer-done')
+      check('Projects: Done brings the start window back', (await main.isVisible('#record')) && (await main.isVisible('#settings-toggle')))
+      check('Projects: and folds the list away', (await main.evaluate(() => document.getElementById('projects-body').hidden)) && (await main.getAttribute('#projects-fold', 'aria-expanded')) === 'false')
       check('Projects: the panel is shorter with it folded', (await main.evaluate(() => document.getElementById('projects').getBoundingClientRect().height)) < 70)
       await main.click('#projects-fold')
       check('Projects: and clicking again opens it', await main.isVisible('#project-list .prow .open'))
@@ -1366,6 +1394,7 @@ async function save(app, editor, name) {
         look: window.__editor.store.project.clips[0].look ?? null,
         name: document.getElementById('name').value
       }))
+      check('Projects: opening one puts the list away, so the start window is there afterwards', (await main.getAttribute('#projects-fold', 'aria-expanded')) === 'false' && await main.evaluate(() => !document.getElementById('app').classList.contains('in-projects')))
       check('Projects: opening it again brings back the comment, the colour look and the file name', reopened.overlays.includes('Come back to this') && reopened.look?.saturation === 0 && reopened.name === 'My project', JSON.stringify(reopened))
       // change something and save again: the project is updated, no second one appears
       await again.fill('#name', 'My project v2')
@@ -1375,6 +1404,7 @@ async function save(app, editor, name) {
       const rows2 = await main.evaluate(() => [...document.querySelectorAll('#project-list .prow b')].map((b) => b.textContent))
       check('Projects: saving it again updates the same project (no copy)', rows2.length === 1 && rows2[0] === 'My project v2', rows2.join(' / '))
       // opening and closing without saving leaves it as it was
+      await main.click('#projects-fold')
       await main.click('#project-list .prow .open')
       const third = await waitForWindow(app, 'editor.html', 30000)
       await third.waitForFunction(() => !!window.__editor?.store?.project, null, { timeout: 20000 })
@@ -1386,6 +1416,7 @@ async function save(app, editor, name) {
       check('Projects: closing it without saving keeps it', (await main.evaluate(() => document.querySelectorAll('#project-list .prow').length)) === 1)
       // deleting asks first, then removes the recording and everything that goes with it
       await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false }) })
+      await main.click('#projects-fold')
       await main.click('#project-list .prow .del')
       await sleep(600)
       check('Projects: saying "keep it" to the delete question keeps the project', (await main.evaluate(() => document.querySelectorAll('#project-list .prow').length)) === 1)
@@ -1393,6 +1424,7 @@ async function save(app, editor, name) {
       await main.click('#project-list .prow .del')
       await main.waitForFunction(() => document.getElementById('projects').hidden, null, { timeout: 10000 }).catch(() => undefined)
       check('Projects: deleting it removes it from the list and every file from the disk', (await main.evaluate(() => document.getElementById('projects').hidden)) && pend().filter((f) => !/^Recording 2020/.test(f)).length === 0, pend().join(', '))
+      check('Projects: with the last one gone the start window is back', await main.isVisible('#record'))
       // with the switch off, saving clears the recording as before
       await setSettings(main, { keepProjects: false })
       const { editor: ed2 } = await record(app, main, 'projects-off', { seconds: 3 })
@@ -1910,12 +1942,21 @@ async function save(app, editor, name) {
       log('--- cancel during countdown ---')
       await setSettings(main, { countdown: 5, mode: 'fullscreen' })
       await main.click('#tab-record')
-      await main.click('#settings-toggle')
-      await main.waitForSelector('#settings-wrap:not([hidden])')
-      await main.evaluate(() => void window.api.toggleRecording()) // (as the shortcut does it)
+      for (const [what, open, body] of [['Projects', '#projects-fold', 'projects-body'], ['Settings', '#settings-toggle', 'settings-wrap']]) {
+        const had = await main.evaluate(() => { const p = document.getElementById('projects'), was = p.hidden; p.hidden = false; return was })
+        await main.click(open)
+        const opened = await main.isVisible(`#${body}`)
+        await main.evaluate(() => void window.api.toggleRecording()) // (as the shortcut does it)
+        const first = await waitForWindow(app, 'bar.html')
+        await first.waitForSelector('#cancel:not([hidden])', { timeout: 15000 })
+        check(`${what}: a recording that starts puts them away, so the start window is there afterwards`, opened && await main.evaluate((id) => document.getElementById(id).hidden && document.getElementById('record').getBoundingClientRect().height > 0, body))
+        await main.evaluate((was) => { document.getElementById('projects').hidden = was }, had)
+        if (what === 'Settings') break
+        await first.click('#cancel')
+        await waitGone(app, 'bar.html', 15000)
+        await sleep(400)
+      }
       const bar = await waitForWindow(app, 'bar.html')
-      await bar.waitForSelector('#cancel:not([hidden])', { timeout: 15000 })
-      check('Settings: a recording that starts puts them away, so the start window is there afterwards', await main.evaluate(() => document.getElementById('settings-wrap').hidden))
       await bar.click('#cancel')
       await waitGone(app, 'bar.html', 15000)
       const st = await main.evaluate(() => window.api.getStatus())

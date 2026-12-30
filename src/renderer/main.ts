@@ -175,17 +175,21 @@ async function save(patch: Partial<Settings>): Promise<void> {
   if (testing && AUDIO_KEYS.some((k) => k in patch)) void runAudioTest(true)
 }
 
-/** Settings has the window to itself while it is open (see .in-settings in styles.css). */
-function setSettingsOpen(open: boolean): void {
-  if (!open && listening) stopListening()
-  el.settingsWrap.hidden = !open
-  el.settingsToggle.setAttribute('aria-expanded', String(open))
-  el.app.classList.toggle('in-settings', open)
-  if (open) requestAnimationFrame(updateScrollState)
+/** Settings, or the saved projects, has the window to itself while it is open (.in-settings and .in-projects in styles.css); null: the start window. */
+function inFront(what: 'settings' | 'projects' | null): void {
+  if (what !== 'settings' && listening) stopListening()
+  el.settingsWrap.hidden = what !== 'settings'
+  el.settingsToggle.setAttribute('aria-expanded', String(what === 'settings'))
+  el.projectsBody.hidden = what !== 'projects'
+  el.projectsFold.setAttribute('aria-expanded', String(what === 'projects'))
+  el.projectsFold.title = what === 'projects' ? 'Back to the start window' : 'Open a video you saved, to change it'
+  el.app.classList.toggle('in-settings', what === 'settings')
+  el.app.classList.toggle('in-projects', what === 'projects')
+  if (what === 'settings') requestAnimationFrame(updateScrollState)
 }
 
-/** As high as Settings gets, on a screen with room enough. */
-const SETTINGS_ROOM = 520
+/** As high as Settings or the list of projects gets, on a screen with room enough. */
+const MOST_ROOM = 520
 
 /** Shows one section of Settings: everything from its heading to the next one. */
 function showSection(id: string): void {
@@ -207,7 +211,7 @@ function showSection(id: string): void {
 }
 
 const openSettings = (section: string): void => {
-  setSettingsOpen(true)
+  inFront('settings')
   showSection(section)
 }
 
@@ -613,7 +617,7 @@ function renderLevels(levels: AudioLevels): void {
 
 function renderStatus(s: RecordingStatus): void {
   // something begins (also by its shortcut): the start window is what is needed then, and afterwards
-  if (s.state !== 'idle' && status?.state !== s.state && !el.settingsWrap.hidden && (!status || status.state === 'idle')) setSettingsOpen(false)
+  if (s.state !== 'idle' && (!status || status.state === 'idle')) inFront(null)
   status = s
   void syncCameraPreview()
   const recording = s.state === 'recording' || s.state === 'paused'
@@ -716,7 +720,7 @@ function bind(): void {
       )
     })
   })
-  el.settingsToggle.addEventListener('click', () => setSettingsOpen(el.settingsWrap.hidden))
+  el.settingsToggle.addEventListener('click', () => inFront(el.settingsWrap.hidden ? 'settings' : null))
   el.tabRecord.addEventListener('click', () => setTab('record'))
   el.tabShot.addEventListener('click', () => setTab('shot'))
   el.pillSystem.addEventListener('click', () => void save({ systemAudio: !settings.systemAudio }))
@@ -778,7 +782,7 @@ function bind(): void {
   api.onShowMe((to) => {
     if (to.tab) setTab(to.tab)
     if (to.settings) openSettings(to.settings)
-    else setSettingsOpen(false)
+    else inFront(null)
     // (the window takes a moment to get its new size)
     setTimeout(() => void showMe(to.mark), 300)
   })
@@ -800,9 +804,12 @@ function bind(): void {
   let last = 0
   new ResizeObserver(() => {
     // Settings takes the room there is, but the window stays comfortably inside the screen. It is as high for a short section as for a long one: the window keeps still.
-    const room = Math.floor(window.screen.availHeight * 0.86) - (el.app.getBoundingClientRect().height - el.settingsBody.getBoundingClientRect().height)
-    const want = `${Math.max(120, Math.min(SETTINGS_ROOM, Math.floor(room)))}px`
-    if (el.settingsBody.style.height !== want) el.settingsBody.style.height = want
+    const list = el.app.classList.contains('in-projects') ? el.projectList : el.settingsBody
+    const room = Math.floor(window.screen.availHeight * 0.86) - (el.app.getBoundingClientRect().height - list.getBoundingClientRect().height)
+    const want = `${Math.max(120, Math.min(MOST_ROOM, Math.floor(room)))}px`
+    // (a few projects need less)
+    const side = list === el.projectList ? 'maxHeight' : 'height'
+    if (list.style[side] !== want) list.style[side] = want
     const h = Math.ceil(el.app.getBoundingClientRect().height)
     if (h === last) return
     const bigger = last > 0 && h > last
@@ -840,6 +847,7 @@ const fmtLength = (sec: number): string => `${Math.floor(sec / 60)}:${String(Mat
 async function loadProjects(): Promise<void> {
   const list = await api.listProjects()
   el.projects.hidden = list.length === 0
+  if (!list.length && el.app.classList.contains('in-projects')) inFront(null)
   el.projectList.replaceChildren(
     ...list.map((p) => {
       const row = document.createElement('div')
@@ -863,6 +871,7 @@ async function loadProjects(): Promise<void> {
       open.addEventListener('click', async () => {
         const r = await api.openProject(p.id)
         if (!r.ok) showHint(r.reason ?? 'Couldn’t open that project.')
+        else inFront(null) // (what is there when the editor closes again)
       })
       const del = document.createElement('button')
       del.type = 'button'
@@ -882,13 +891,6 @@ async function loadProjects(): Promise<void> {
   el.keepHint.textContent = list.length ? `${fmtSize(total)} of disk for ${list.length} project${list.length === 1 ? '' : 's'}` : 'Uses disk space: a recording can be large. Delete any time from the list.'
 }
 
-/** The list can be folded away (the choice is remembered): a long list would push the rest of the panel off a small screen. */
-function setProjectsOpen(open: boolean): void {
-  el.projectsFold.setAttribute('aria-expanded', String(open))
-  el.projectsBody.hidden = !open
-  prefSet('projectsOpen', open ? '1' : '0')
-}
-
 /** A short note in the panel's warning strip. */
 function showHint(text: string): void {
   el.warning.hidden = false
@@ -900,8 +902,8 @@ function showHint(text: string): void {
 
 async function init(): Promise<void> {
   bind()
-  setProjectsOpen(prefGet('projectsOpen') === '1')
-  el.projectsFold.addEventListener('click', () => setProjectsOpen(el.projectsBody.hidden))
+  inFront(null)
+  el.projectsFold.addEventListener('click', () => inFront(el.projectsBody.hidden ? 'projects' : null))
   tab = prefGet('tab') === 'shot' ? 'shot' : 'record'
   settings = await api.getSettings()
   setupAi({ get: () => settings, save })

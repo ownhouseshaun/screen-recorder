@@ -255,8 +255,7 @@ async function clicksSuite(c) {
 
   // opened again: as it was left, and nothing new put in
   await main.waitForSelector('#projects:not([hidden])', { timeout: 10000 })
-  const folded = (await main.getAttribute('#projects-fold', 'aria-expanded')) === 'false'
-  if (folded) await main.click('#projects-fold')
+  await main.click('#projects-fold')
   await main.click('#project-list .prow .open')
   const again = await c.waitForWindow(app, 'editor.html', 30000)
   await again.waitForFunction(() => window.__editor?.store?.project, null, { timeout: 30000 })
@@ -265,10 +264,9 @@ async function clicksSuite(c) {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('editor.html'))?.close())
   await sleep(1500)
   await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })
+  await main.click('#projects-fold')
   await main.click('#project-list .prow .del')
   await main.waitForFunction(() => document.getElementById('projects').hidden, null, { timeout: 10000 }).catch(() => undefined)
-  // (the app remembers whether the list is open: leave it for the next part as it was)
-  if (folded) await main.evaluate(() => document.getElementById('projects-fold').click())
   check('Clicks: deleting the recording deletes the clicks with it', !pend().some((f) => /clicks/.test(f)), pend().join(', '))
 
   // switched off in Settings: nobody looks at the mouse, and an untouched recording is saved exactly as it was recorded

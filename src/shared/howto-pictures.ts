@@ -21,8 +21,9 @@ export const SIZE = { width: 1360, height: 920 }
 
 export const PICTURES: Record<string, Picture[]> = {
   again: [
-    { file: 'again-1', see: [33.09, 15.76, 33.82, 63.7], at: [57, 29.53, 4.1, 3.35] },
-    { file: 'again-2', see: [1.18, 5.53, 97.65, 76.81] }
+    { file: 'again-1', see: [33.09, 22.72, 33.82, 49.78], at: [35.07, 32.22, 29.85, 2.05] },
+    { file: 'again-2', see: [33.09, 28.59, 33.82, 38.15], at: [57, 43.28, 4.1, 3.35] },
+    { file: 'again-3', see: [1.18, 5.53, 97.65, 76.81] }
   ],
   ai: [
     { file: 'ai-1', see: [1.18, 5.53, 78.52, 47.36], at: [1.18, 5.53, 4.85, 2.92] },
