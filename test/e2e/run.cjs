@@ -319,10 +319,16 @@ async function setSettings(main, over) {
   await sleep(200)
 }
 
+/** Settings can be in front of the start window (a button in another window opened it): Done, as a person would. */
+async function toStart(main) {
+  if (await main.isVisible('.drawer-done')) await main.click('#settings-toggle')
+}
+
 /** Starts a recording, returns the review window once it has opened. */
 async function record(app, main, label, { seconds, region, checkAffinity, pauses, during }) {
   log(`--- recording: ${label} ---`)
   await setSettings(main, { mode: region ? 'region' : 'fullscreen' })
+  await toStart(main)
   await main.click('#tab-record')
   await main.click('#record')
 
@@ -468,6 +474,7 @@ async function clickAway(page, sel) {
 async function snap(app, main, label, { region, delay = 0 } = {}) {
   log(`--- screenshot: ${label} ---`)
   await setSettings(main, { shotMode: region ? 'region' : 'fullscreen', shotDelay: delay })
+  await toStart(main)
   await main.click('#tab-shot')
   await main.click('#shoot')
   let expected = null
