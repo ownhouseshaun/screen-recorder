@@ -21,16 +21,17 @@ const once = (args, stdio) => new Promise((resolve) => {
   p.once('error', (e) => resolve({ how: `error ${e.code}`, said: '' }))
   p.once('close', (code, signal) => resolve({ how: `${code === null ? signal : code === 0 ? 'fine' : `0x${(code >>> 0).toString(16)}`}, ${n} bytes`, said, ok: code === 0 }))
 })
+fs.copyFileSync(path.join(__dirname, '../../resources/noise.rnnn'), path.join(dir, 'noise.rnnn'))
+/** The app's noise remover, as in src/main/clean-sound.ts. */
+const REMOVER = (layout = 'mono') => ['-af', `aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${layout},arnndn=m=noise.rnnn,atrim=start_sample=480,asetpts=N/SR/TB`]
+const noise = (before = [], layout) => [[...before, ...Q, '-i', m4a, '-map', '0:a:0', ...REMOVER(layout), '-ac', '1', '-ar', '16000', '-f', 's16le', '-']]
 const ways = {
-  'as the app does it': [[...Q, '-i', m4a, ...RAW, '-']],
-  'nothing for it to read': [[...Q, '-i', m4a, ...RAW, '-'], ['ignore', 'pipe', 'pipe']],
-  'into a file': [[...Q, '-i', m4a, ...RAW, path.join(dir, 'out.raw')]],
-  'into nothing': [[...Q, '-i', m4a, '-map', '0:a:0', '-f', 'null', '-']],
-  'from a wav': [[...Q, '-i', wav, ...RAW, '-']],
-  'without another rate': [[...Q, '-i', m4a, '-map', '0:a:0', '-f', 's16le', '-']],
-  'one thread': [[...Q, '-threads', '1', '-filter_threads', '1', '-i', m4a, ...RAW, '-']],
-  'only looking at it': [['-hide_banner', '-loglevel', 'error', '-version']],
-  'telling everything': [['-hide_banner', '-loglevel', 'debug', '-nostdin', '-y', '-i', m4a, ...RAW, '-']]
+  'reading a sound': [[...Q, '-i', m4a, ...RAW, '-']],
+  'the noise remover': noise(),
+  'the noise remover, two channels': noise([], 'stereo'),
+  'the noise remover, one thread': noise(['-filter_threads', '1']),
+  'the noise remover, no AVX': noise(['-cpuflags', 'sse4.2']),
+  'the noise remover, nothing special of the processor': noise(['-cpuflags', '0'])
 }
 ;(async () => {
   let bad = 0
