@@ -896,6 +896,28 @@ export function removeSpan(p: Project, a: number, b: number): Project {
   return { ...split, clips, sounds, overlays: cutOverlays(p.overlays, a, b) }
 }
 
+/**
+ * Plays the stretch [a, b) of the whole video `by` times as fast (0.5 = half as fast): every piece in it, and the sounds that belong to them. What comes after moves up (or
+ * back). Music plays on at its own speed and only ends earlier or later. Gives the new video, and how fast it really became: a piece can't go beyond MAX_SPEED.
+ */
+export function speedSpan(p: Project, a: number, b: number, by: number): { project: Project; by: number } {
+  const own = (s: Sound): boolean => s.origin !== 'music'
+  const song = p.sounds.filter((s) => !own(s))
+  const split = splitEverythingAt(splitEverythingAt({ ...p, sounds: p.sounds.filter(own) }, a, true), b, true)
+  const inside = (start: number, end: number): boolean => start >= a - EPS && end <= b + EPS
+  const speeds = [...split.clips.filter((c) => inside(c.start, clipEnd(c))), ...split.sounds.filter((s) => inside(s.start, soundEnd(s)))].map((x) => x.speed)
+  if (!speeds.length || b - a < MIN_CLIP) return { project: p, by: 1 }
+  const k = clamp(by, MIN_SPEED / Math.min(...speeds), MAX_SPEED / Math.max(...speeds))
+  if (Math.abs(k - 1) < 1e-3) return { project: p, by: 1 }
+  const less = (b - a) * (1 - 1 / k)
+  const at = (t: number): number => (t <= a ? t : t >= b ? t - less : a + (t - a) / k)
+  const clips = split.clips.map((c) => (!inside(c.start, clipEnd(c)) ? { ...c, start: at(c.start) } : { ...c, start: at(c.start), speed: c.speed * k, volEnv: envScale(c.volEnv, 1 / k), showEnv: envScale(c.showEnv, 1 / k) }))
+  const sounds = split.sounds.map((s) => (!inside(s.start, soundEnd(s)) ? { ...s, start: at(s.start) } : { ...s, start: at(s.start), speed: s.speed * k, length: s.length / k, volEnv: envScale(s.volEnv, 1 / k) }))
+  const songs = song.map((s) => ({ ...s, start: at(s.start), length: s.loop || k > 1 ? Math.max(MIN_SOUND, at(soundEnd(s)) - at(s.start)) : s.length }))
+  const overlays = p.overlays.map((o) => ({ ...o, start: at(o.start), end: at(o.end) })).filter((o) => o.end - o.start >= 0.1)
+  return { project: { ...split, clips, sounds: [...sounds, ...songs], overlays }, by: k }
+}
+
 /** Opens a gap of `len` seconds at `at` on every track: whatever is playing there is split and the later part slides later. */
 export function insertGap(p: Project, at: number, len: number): Project {
   const split = splitEverythingAt(p, at, true)

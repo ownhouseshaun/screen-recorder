@@ -3,7 +3,12 @@ import {
   type Clip, type Corner, type Look, type Overlay, type Project, type TextOverlay, type TitleCard, type ZoomOverlay
 } from './project.ts'
 import type { Look as Still } from './ai-look.ts'
-import { transcriptLines, withCaptions } from './transcript.ts'
+import {
+  applyFirst, applyLast, applyThings, applyTimes, captionStyle, checkMore, clamp, Clock, clockText, colorOf, isMore, num, placeAt, r4, rowsHigh, SPOTS, str, styleCaptions, targets,
+  type CaptionStyle, type CardPatch, type MoreAction, type Ready, type Spot, type Step
+} from './ai-more.ts'
+import { nameThings, type AddedFile } from './ai-names.ts'
+import { hasCaptions, transcriptLines, withCaptions } from './transcript.ts'
 import { spansOf, speechSpans, takeOut, umsIn } from './word-cuts.ts'
 
 /**
@@ -12,7 +17,7 @@ import { spansOf, speechSpans, takeOut, umsIn } from './word-cuts.ts'
  * functions the editor's own buttons use. Anything the AI says that is not on the list is thrown away.
  */
 
-export const MAX_STEPS = 12
+export const MAX_STEPS = 24
 /** A screenshot can need many small blurs (one per name in a list), and leaving some out would be worse than a long plan. */
 export const SHOT_MAX_STEPS = 60
 /** The same for a video whose pictures were looked at: a tutorial has many small steps. */
@@ -35,14 +40,25 @@ export type VideoAction =
   | { op: 'cut'; from: number; to: number }
   | { op: 'cut_pauses'; minGap: number }
   | { op: 'cut_ums' }
-  | { op: 'title'; text: string; subtitle: string; seconds: number; at: 'start' | 'end'; style: TitleStyle }
-  | { op: 'captions' }
-  | { op: 'look'; preset: string | null; look: Look }
+  | { op: 'title'; text: string; subtitle: string; seconds: number; at: 'start' | 'end' | number; style: TitleStyle; card?: CardPatch }
+  | { op: 'captions'; style?: CaptionStyle }
+  | { op: 'look'; preset: string | null; look: Look; clips?: string[] }
   | { op: 'speed'; speed: number }
-  | { op: 'comment'; text: string; at: number; seconds: number }
+  | { op: 'comment'; text: string; at: number; seconds: number; as?: CommentLook }
   | { op: 'camera'; corner: Corner }
   | { op: 'split'; at: number }
   | Marking
+  | MoreAction
+
+/** How a comment looks, when something else than usual was asked for. */
+export interface CommentLook {
+  style?: 'bubble' | 'note' | 'text'
+  spot?: Spot
+  color?: string
+  bg?: string
+  size?: number
+  font?: string
+}
 
 /** Steps that sit somewhere on the picture for a while; only possible when the AI was shown pictures of the video. Positions are fractions (0–1). */
 export type Marking =
@@ -52,9 +68,9 @@ export type Marking =
       moves?: Array<{ x: number; y: number; w: number; h: number; from: number; to: number }>
     }
   | { op: 'zoom'; x: number; y: number; w: number; h: number; from: number; to: number }
-  | { op: 'step'; x: number; y: number; text: string; from: number; to: number }
-  | { op: 'point'; x1: number; y1: number; x2: number; y2: number; from: number; to: number }
-  | { op: 'outline'; x: number; y: number; w: number; h: number; from: number; to: number }
+  | { op: 'step'; x: number; y: number; text: string; from: number; to: number; color?: string }
+  | { op: 'point'; x1: number; y1: number; x2: number; y2: number; from: number; to: number; color?: string }
+  | { op: 'outline'; x: number; y: number; w: number; h: number; from: number; to: number; color?: string }
   | { op: 'spotlight'; x: number; y: number; w: number; h: number; from: number; to: number }
 
 const MARKINGS = ['hide', 'zoom', 'step', 'point', 'outline', 'spotlight']
@@ -87,6 +103,10 @@ export interface PlanStep {
   saves?: number
   /** Why the step can't be done yet (for example the pauses need a transcript). The step is shown but not ticked. */
   needs?: string
+  /** What the person can do about that, right there in the plan. */
+  help?: 'transcript' | 'picture' | 'music' | 'file'
+  /** The picture that was made for this step, or the file that was picked for it. */
+  file?: AddedFile
 }
 
 export interface Plan {
@@ -131,11 +151,6 @@ export function extractJson(text: string): unknown | null {
   return null
 }
 
-const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null)
-const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
-/** Positions are kept to four decimals (a hundredth of a pixel on a 4K picture), so 0.2 stays 0.2. */
-const r4 = (v: number): number => Math.round(v * 10000) / 10000
-const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null)
 
 export interface RawPlan {
@@ -158,11 +173,7 @@ export function readRawPlan(text: string): RawPlan | null {
 
 // ---------- time words ----------
 
-/** 192.4 → "3:12", 7 → "0:07". */
-export function clockText(sec: number): string {
-  const s = Math.max(0, Math.round(sec))
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-}
+export { clockText }
 
 /** "23 s" for short times, "1:05" for longer ones: how much a step saves. */
 const saved = (sec: number): string => (sec < 60 ? `${Math.max(1, Math.round(sec))} s` : clockText(sec))
@@ -178,6 +189,12 @@ export interface VideoContext {
   brand: { colors: string[]; fonts: Array<{ name: string }> }
   /** The pictures of the video the AI was shown (in the order it was given them) and their size. */
   seen?: { looks: Still[]; size: SentPicture }
+  /** The files the person added (or had made), used or not. */
+  files?: AddedFile[]
+  /** The names of the fonts there are. */
+  fonts?: string[]
+  /** Why no new picture can be made with what is set up (nothing: it can). */
+  noPictures?: string
 }
 
 /** Stretches that overlap or touch joined into one, sorted. */
@@ -215,6 +232,16 @@ function checkVideoStep(raw: Record<string, unknown>, p: Project, ctx: VideoCont
   const detail = str(raw.why, 160)
   const D = ctx.duration
   const step = (action: VideoAction, title: string, extra: Partial<PlanStep> = {}): { step: PlanStep } => ({ step: { id, action, title, detail, ...extra } })
+  const fonts = ctx.fonts ?? ['sans', ...ctx.brand.fonts.map((f) => f.name)]
+  // some of the first steps can do more when more is said: then they are one of the later ones
+  const given = (...keys: string[]): boolean => keys.some((k) => raw[k] !== undefined && raw[k] !== null)
+  const really = op === 'speed' && given('from', 'to') ? 'part_speed' : op === 'speed' && given('of') && raw.of !== 'video' ? 'piece_speed' : op === 'camera' && given('size', 'shape', 'border', 'hidden', 'from', 'to') ? 'window' : op
+  const more = checkMore(really, op === 'camera' ? { ...raw, of: 'camera' } : raw, p, { duration: D, aspect: ctx.aspect, fonts, files: ctx.files ?? [], noPictures: ctx.noPictures })
+  if (more) {
+    if ('note' in more) return more
+    const { action, title, ...extra } = more
+    return step(action, title, extra)
+  }
   switch (op) {
     case 'cut': {
       let a = num(raw.from)
@@ -228,7 +255,7 @@ function checkVideoStep(raw: Record<string, unknown>, p: Project, ctx: VideoCont
     }
     case 'cut_pauses': {
       const minGap = clamp(num(raw.min_gap) ?? DEFAULT_PAUSE, 0.5, 10)
-      if (!transcriptLines(p).length) return step({ op: 'cut_pauses', minGap }, 'Cut the long pauses', { needs: NEEDS_TRANSCRIPT })
+      if (!transcriptLines(p).length) return step({ op: 'cut_pauses', minGap }, 'Cut the long pauses', { needs: NEEDS_TRANSCRIPT, help: 'transcript' })
       const spans = pauseSpans(p, minGap, D)
       if (!spans.length) return { note: `There are no pauses longer than ${minGap} seconds between the words, so nothing needs cutting.` }
       const n = spans.length
@@ -236,7 +263,7 @@ function checkVideoStep(raw: Record<string, unknown>, p: Project, ctx: VideoCont
     }
     case 'cut_ums': {
       const lines = transcriptLines(p)
-      if (!lines.some((l) => l.words)) return step({ op: 'cut_ums' }, 'Take out the “ums”', { needs: lines.length ? 'This transcript was made before words could be cut: transcribe the sound again.' : NEEDS_TRANSCRIPT })
+      if (!lines.some((l) => l.words)) return step({ op: 'cut_ums' }, 'Take out the “ums”', { needs: lines.length ? 'This transcript was made before words could be cut: transcribe the sound again.' : NEEDS_TRANSCRIPT, help: 'transcript' })
       const ums = umsIn(lines)
       if (!ums.length) return { note: 'No “um” or “uh” was heard, so there is nothing to take out.' }
       const spans = spansOf(p, ums)
@@ -246,20 +273,29 @@ function checkVideoStep(raw: Record<string, unknown>, p: Project, ctx: VideoCont
       const text = str(raw.text, 80)
       if (!text) return { note: 'A title had no words, so it was left out.' }
       const style: TitleStyle = raw.style === 'gradient' || raw.style === 'brand' ? raw.style : 'dark'
-      const at = raw.at === 'end' ? 'end' : 'start'
+      const t = num(raw.at)
+      const at = raw.at === 'end' || (t !== null && t >= D - 0.2) ? 'end' : t !== null && t > 0.2 ? t : 'start'
       const seconds = clamp(num(raw.seconds) ?? 3, 1, 8)
       const subtitle = str(raw.subtitle, 120)
-      return step({ op: 'title', text, subtitle, seconds, at, style }, `Add a title "${text}" at the ${at} (${Math.round(seconds * 10) / 10} s)`)
+      const colors = (Array.isArray(raw.background) ? raw.background : [raw.background]).map(colorOf).filter((c): c is string => !!c)
+      const color = colorOf(raw.color)
+      const font = fonts.find((f) => f.toLowerCase() === str(raw.font, 60).toLowerCase())
+      const card: CardPatch = { ...(colors.length ? { bg: [colors[0], colors[1] ?? colors[0]] } : {}), ...(color ? { color } : {}), ...(font ? { font } : {}), ...(raw.align === 'left' ? { align: 'left' as const } : raw.align === 'center' ? { align: 'center' as const } : {}) }
+      return step({ op: 'title', text, subtitle, seconds, at, style, ...(Object.keys(card).length ? { card } : {}) }, `Add a title "${text}" at ${typeof at === 'number' ? clockText(at) : `the ${at}`} (${Math.round(seconds * 10) / 10} s)`)
     }
-    case 'captions':
-      return step({ op: 'captions' }, 'Add captions from the transcript', transcriptLines(p).length ? {} : { needs: NEEDS_TRANSCRIPT })
+    case 'captions': {
+      const style = captionStyle(raw, { fonts })
+      return step({ op: 'captions', ...(Object.keys(style).length ? { style } : {}) }, `Add captions from the transcript${style.where === 'top' ? ', at the top' : ''}`, transcriptLines(p).length ? {} : { needs: NEEDS_TRANSCRIPT, help: 'transcript' })
+    }
     case 'look': {
       const presetId = str(raw.preset, 24).toLowerCase()
       const preset = LOOK_PRESETS.find((x) => x.id === presetId)
       const custom = rec(raw.look)
       if (!preset && !custom) return { note: 'A colour change named a look that does not exist, so it was left out.' }
       const look = preset ? preset.look : cleanLook({ brightness: num(custom?.brightness) ?? undefined, contrast: num(custom?.contrast) ?? undefined, saturation: num(custom?.saturation) ?? undefined, warmth: num(custom?.warmth) ?? undefined })
-      return step({ op: 'look', preset: preset?.id ?? null, look }, `Change the colours (${preset ? preset.name : 'adjusted'})`)
+      const of = given('of') && raw.of !== 'video' && raw.of !== 'all' ? targets(raw.of, p, nameThings(p, ctx.files)).clips : null
+      if (of && !of.length) return { note: 'A colour change named a piece that does not exist, so it was left out.' }
+      return step({ op: 'look', preset: preset?.id ?? null, look, ...(of ? { clips: of.map((c) => c.id) } : {}) }, `Change the colours${of ? ` of “${of[0].name}”${of.length > 1 ? ` and ${of.length - 1} more` : ''}` : ''} (${preset ? preset.name : 'adjusted'})`)
     }
     case 'speed': {
       const asked = num(raw.speed)
@@ -274,7 +310,13 @@ function checkVideoStep(raw: Record<string, unknown>, p: Project, ctx: VideoCont
       if (!text || at === null) return { note: 'A comment had no words or no time, so it was left out.' }
       const start = clamp(at, 0, Math.max(0, D - 0.5))
       const seconds = clamp(num(raw.seconds) ?? 4, 1, 15)
-      return step({ op: 'comment', text, at: start, seconds }, `Add a comment at ${clockText(start)}: "${text.length > 40 ? `${text.slice(0, 39)}…` : text}"`)
+      const [color, spot] = [colorOf(raw.color), typeof raw.spot === 'string' && (SPOTS as readonly string[]).includes(raw.spot) ? (raw.spot as Spot) : null]
+      const bg = raw.background === 'none' ? '' : colorOf(raw.background)
+      const [size, font] = [num(raw.size), fonts.find((f) => f.toLowerCase() === str(raw.font, 60).toLowerCase())]
+      const as: CommentLook = {
+        ...(raw.style === 'bubble' || raw.style === 'note' ? { style: raw.style } : {}), ...(spot ? { spot } : {}), ...(color ? { color } : {}), ...(bg !== null ? { bg } : {}), ...(size !== null ? { size: clamp(size, 14, 140) } : {}), ...(font ? { font } : {})
+      }
+      return step({ op: 'comment', text, at: start, seconds, ...(Object.keys(as).length ? { as } : {}) }, `Add a comment at ${clockText(start)}: "${text.length > 40 ? `${text.slice(0, 39)}…` : text}"`)
     }
     case 'camera': {
       const corner = raw.corner
@@ -333,6 +375,8 @@ function checkMarking(op: string, raw: Record<string, unknown>, ctx: VideoContex
   }
 
   const still = looks[wanted[0] - 1]
+  const own = colorOf(raw.color)
+  const tint = own ? { color: own } : {}
   const asked = num(raw.seconds)
   // Without a time of its own it goes at the end of the stretch: that is just before the click that changes the screen.
   const place = (seconds: number, stretch: boolean): { from: number; to: number } => {
@@ -350,7 +394,7 @@ function checkMarking(op: string, raw: Record<string, unknown>, ctx: VideoContex
     const y = num(raw.y)
     if (!text || x === null || y === null) return lost('had no words or no place')
     const t = place(clamp(asked ?? 4, 2, 10), false)
-    return step({ op: 'step', x: r4(clamp(x / size.width, 0.02, 0.98)), y: r4(clamp(y / size.height, 0.03, 0.97)), text, ...t }, `Step ${when(t)}: "${text}"`, { tag: `step · ${text}` })
+    return step({ op: 'step', x: r4(clamp(x / size.width, 0.02, 0.98)), y: r4(clamp(y / size.height, 0.03, 0.97)), text, ...t, ...tint }, `Step ${when(t)}: "${text}"`, { tag: `step · ${text}` })
   }
   if (op === 'arrow') {
     const v = [raw.x1, raw.y1, raw.x2, raw.y2].map(num)
@@ -358,7 +402,7 @@ function checkMarking(op: string, raw: Record<string, unknown>, ctx: VideoContex
     const [x1, y1, x2, y2] = v.map((n, i) => r4(clamp(n! / (i % 2 ? size.height : size.width), 0, 1)))
     if (Math.hypot(x2 - x1, y2 - y1) < 0.02) return lost('was too short')
     const t = place(clamp(asked ?? 4, 2, 10), false)
-    return step({ op: 'point', x1, y1, x2, y2, ...t }, `Arrow ${about ? `to the ${about} ` : ''}${when(t)}`, { about, tag: `arrow${about ? ` · ${about}` : ''}` })
+    return step({ op: 'point', x1, y1, x2, y2, ...t, ...tint }, `Arrow ${about ? `to the ${about} ` : ''}${when(t)}`, { about, tag: `arrow${about ? ` · ${about}` : ''}` })
   }
   const b = boxOf(raw, size)
   if (!b) return lost('had no usable place')
@@ -373,7 +417,7 @@ function checkMarking(op: string, raw: Record<string, unknown>, ctx: VideoContex
   }
   const t = place(clamp(asked ?? 4, 2, 10), false)
   return op === 'box'
-    ? step({ op: 'outline', ...b, ...t }, `Outline ${about ? `round the ${about} ` : ''}${when(t)}`, { about, tag: `outline${about ? ` · ${about}` : ''}` })
+    ? step({ op: 'outline', ...b, ...t, ...tint }, `Outline ${about ? `round the ${about} ` : ''}${when(t)}`, { about, tag: `outline${about ? ` · ${about}` : ''}` })
     : step({ op: 'spotlight', ...b, ...t }, `Spotlight ${about ? `on the ${about} ` : ''}${when(t)}`, { about, tag: `spotlight${about ? ` · ${about}` : ''}` })
 }
 
@@ -468,16 +512,18 @@ function titleClip(a: Extract<VideoAction, { op: 'title' }>, ctx: VideoContext, 
   const base = CARD_COLORS[a.style](ctx.brand)
   return {
     id: newId('c'), kind: 'image', media: 'card', name: 'Title card', in: 0, out: a.seconds, hasAudio: false, volume: 1, track: '', start: 0, ...newClipBase(),
-    width: size.width, height: size.height, card: { title: a.text, subtitle: a.subtitle, color: '#ffffff', ...base }
+    width: size.width, height: size.height, card: { title: a.text, subtitle: a.subtitle, color: '#ffffff', ...base, ...a.card }
   }
 }
 
 export interface ApplyContext extends VideoContext {
   /** Size of the finished video in pixels (title cards are made that size). */
   size: { width: number; height: number }
+  /** What was fetched and worked out for the steps before they are carried out (nothing: this is only to see how long the video would be). */
+  ready?: Ready
 }
 
-/** The finished video's order of work: cuts and comments use times in the video as it is now, so they come first; captions follow the cuts; titles go in last. */
+/** The steps of this file (the others are in ai-more.ts). Cuts and comments use times in the video as it is now, so they come first; captions follow the cuts; titles go in last. */
 const ORDER: Array<VideoAction['op']> = ['split', 'comment', 'hide', 'zoom', 'step', 'point', 'outline', 'spotlight', 'cut', 'cut_ums', 'cut_pauses', 'look', 'speed', 'camera', 'captions', 'title']
 
 type Pt = [number, number]
@@ -561,14 +607,14 @@ function placeMarks(p: Project, marks: Marking[], ctx: VideoContext): Project {
     if (a.op === 'point') {
       const [x1, y1] = s.map([a.x1, a.y1])
       const [x2, y2] = s.map([a.x2, a.y2])
-      drawn.push({ ...base, id: newId('o'), kind: 'arrow', x1, y1, x2, y2, color, width: 9 })
+      drawn.push({ ...base, id: newId('o'), kind: 'arrow', x1, y1, x2, y2, color: a.color ?? color, width: 9 })
     } else if (a.op === 'step') {
       const [x, y] = s.map([a.x, a.y])
       const size = 32
       const w = Math.min(0.36, (a.text.length * size * 0.58 + 60) / (1080 * ctx.aspect))
       const gap = 52 / (1080 * ctx.aspect)
       const left = x + gap + w > 0.99
-      drawn.push({ ...base, id: newId('o'), kind: 'step', x, y, n: ++n, color, size: 44 })
+      drawn.push({ ...base, id: newId('o'), kind: 'step', x, y, n: ++n, color: a.color ?? color, size: 44 })
       drawn.push({
         ...base, id: newId('o'), kind: 'text', x: r4(clamp(left ? x - gap - w : x + gap, 0.01, 0.99 - w)), y: r4(clamp(y - 0.032, 0.01, 0.9)), w: r4(w), text: a.text, size,
         color: '#ffffff', bg: 'rgba(17,24,39,0.88)', font: 'sans', align: 'left', tx: 0.5, ty: 0.5
@@ -576,7 +622,7 @@ function placeMarks(p: Project, marks: Marking[], ctx: VideoContext): Project {
     } else {
       const [x, y] = s.map([a.x, a.y])
       const at = { x, y, w: r4(a.w * s.k), h: r4(a.h * s.k) }
-      if (a.op === 'outline') drawn.push({ ...base, id: newId('o'), kind: 'box', ...at, color, width: 6, radius: 14, fill: null })
+      if (a.op === 'outline') drawn.push({ ...base, id: newId('o'), kind: 'box', ...at, color: a.color ?? color, width: 6, radius: 14, fill: null })
       else drawn.push({ ...base, id: newId('o'), kind: 'spotlight', ...at, shape: 'rect', dim: 0.6 })
     }
   }
@@ -588,49 +634,80 @@ function placeMarks(p: Project, marks: Marking[], ctx: VideoContext): Project {
  * brings everything back. Steps that can't be done (`needs`) are skipped.
  */
 export function applyVideoPlan(p: Project, plan: Plan, chosen: ReadonlySet<string>, ctx: ApplyContext): Project {
-  const steps = plan.steps.filter((s) => chosen.has(s.id) && !s.needs && ORDER.includes((s.action as VideoAction).op))
+  const steps = plan.steps.filter((s) => chosen.has(s.id) && !s.needs && (ORDER.includes((s.action as VideoAction).op) || isMore(s.action)))
   const by = (op: VideoAction['op']): PlanStep[] => steps.filter((s) => s.action.op === op)
-  let next = p
+  const more = steps.filter((s): s is PlanStep & Step => isMore(s.action))
+  const mctx = { duration: ctx.duration, aspect: ctx.aspect, fonts: ctx.fonts ?? [], files: ctx.files ?? [], size: ctx.size, ready: ctx.ready }
+  // first what is changed by its name (before anything is cut in two and gets another one)
+  let next = applyFirst(p, more, mctx)
+  for (const s of by('look')) {
+    const a = s.action as Extract<VideoAction, { op: 'look' }>
+    if (a.clips) next = { ...next, clips: next.clips.map((c) => (a.clips!.includes(c.id) ? { ...c, look: a.look } : c)) }
+  }
+  const things = applyThings(next, more)
+  next = things.project
 
   for (const s of by('split')) {
     const a = s.action as Extract<VideoAction, { op: 'split' }>
     next = splitAt(next, a.at)?.project ?? next
   }
-  for (const s of by('comment')) {
-    const a = s.action as Extract<VideoAction, { op: 'comment' }>
-    const o: TextOverlay = {
-      id: newId('o'), kind: 'text', start: a.at, end: Math.min(totalDuration(next), a.at + a.seconds), fade: true, x: 0.1, y: 0.8, w: 0.8, text: a.text, size: 40,
-      color: '#ffffff', bg: 'rgba(0,0,0,0.62)', font: 'sans', align: 'center', tx: 0.5, ty: 0.5
-    }
-    next = { ...next, overlays: [...next.overlays, o as Overlay] }
-  }
+  for (const s of by('comment')) next = { ...next, overlays: [...next.overlays, commentOverlay(s.action as Extract<VideoAction, { op: 'comment' }>, totalDuration(next), ctx.aspect)] }
   const marks = steps.map((s) => s.action).filter(isMarking)
   if (marks.length) next = placeMarks(next, marks, ctx)
   // the latest stretch first, so the times of the earlier ones are still right; between words the music plays on
-  const parts = by('cut').flatMap((s) => s.spans ?? [])
-  const spans = mergeSpans([...parts, ...by('cut_ums').flatMap((s) => s.spans ?? []), ...by('cut_pauses').flatMap((s) => s.spans ?? [])])
+  const clock = new Clock()
+  const parts = [...by('cut').flatMap((s) => s.spans ?? []), ...things.holes]
+  const spans = mergeSpans([...parts, ...by('cut_ums').flatMap((s) => s.spans ?? []), ...by('cut_pauses').flatMap((s) => s.spans ?? []), ...by('cut_words').flatMap((s) => s.spans ?? [])])
   const media = Object.keys(p.transcripts ?? {})
   for (const [a, b] of [...spans].reverse()) {
     if (b <= a) continue
     const to = Math.min(b, totalDuration(next) + 1e-6)
+    if (to <= a) continue
     next = parts.some((x) => x[0] < b && x[1] > a) ? removeSpan(next, a, to) : takeOut(next, [[a, to]], media)
+    clock.cut(a, to)
   }
+  const titles = by('title').map((s) => s.action as Extract<VideoAction, { op: 'title' }>)
+  next = applyTimes(next, more, clock, mctx, things.carried, titles.flatMap((a) => (typeof a.at === 'number' ? [{ clip: titleClip(a, ctx, ctx.size), at: a.at }] : [])))
+  next = applyLast(next, more, clock, mctx)
   for (const s of by('look')) {
     const a = s.action as Extract<VideoAction, { op: 'look' }>
-    next = { ...next, clips: next.clips.map((c) => (c.kind !== 'image' && !isFloating(c) ? { ...c, look: a.look } : c)) }
+    if (!a.clips) next = { ...next, clips: next.clips.map((c) => (c.kind !== 'image' && !isFloating(c) ? { ...c, look: a.look } : c)) }
   }
   for (const s of by('speed')) next = { ...next, speed: (s.action as Extract<VideoAction, { op: 'speed' }>).speed }
   for (const s of by('camera')) {
     const a = s.action as Extract<VideoAction, { op: 'camera' }>
     next = { ...next, clips: next.clips.map((c) => (isFloating(c) ? { ...c, box: { ...c.box, ...windowCorner(c, ctx.aspect, a.corner) } } : c)) }
   }
-  if (by('captions').length) next = withCaptions(next)
-  for (const s of by('title')) {
-    const a = s.action as Extract<VideoAction, { op: 'title' }>
-    const clip = titleClip(a, ctx, ctx.size)
-    next = a.at === 'start' ? insertClipPushing(next, clip, 0).project : addClip(next, clip, totalDuration(next)).project
+  for (const s of by('captions')) {
+    const a = s.action as Extract<VideoAction, { op: 'captions' }>
+    next = withCaptions(next)
+    if (a.style) next = styleCaptions(next, a.style)
   }
+  // (words that were cut are not in the captions any more)
+  if (!by('captions').length && by('cut_words').length && hasCaptions(next)) next = withCaptions(next)
+  for (const a of titles.filter((x) => x.at === 'end')) next = addClip(next, titleClip(a, ctx, ctx.size), totalDuration(next)).project
+  for (const a of titles.filter((x) => x.at === 'start').reverse()) next = insertClipPushing(next, titleClip(a, ctx, ctx.size), 0).project
   return next
+}
+
+function commentOverlay(a: Extract<VideoAction, { op: 'comment' }>, D: number, aspect: number): Overlay {
+  const as = a.as ?? {}
+  const base: TextOverlay = {
+    id: newId('o'), kind: 'text', start: a.at, end: Math.min(D, a.at + a.seconds), fade: true, x: 0.1, y: 0.8, w: 0.8, text: a.text, size: 40,
+    color: '#ffffff', bg: 'rgba(0,0,0,0.62)', font: 'sans', align: 'center', tx: 0.5, ty: 0.5
+  }
+  if (as.style === 'bubble') Object.assign(base, { kind: 'bubble', w: 0.3, x: 0.3, y: 0.3, size: 34, color: '#111827', bg: '#ffffff', align: 'left', ty: 0.62 })
+  if (as.style === 'note') Object.assign(base, { kind: 'note', w: 0.24, x: 0.08, y: 0.12, size: 30, color: '#1f2937', bg: '#fde047', align: 'left' })
+  if (as.size) base.size = as.size
+  if (as.color) base.color = as.color
+  if (as.bg !== undefined) base.bg = as.bg
+  if (as.font) base.font = as.font
+  if (as.spot) {
+    if (base.kind === 'text' && as.spot.includes('-')) base.w = 0.4
+    Object.assign(base, placeAt(as.spot, base.w, rowsHigh(base, aspect)))
+    if (base.kind === 'bubble') base.ty = Math.min(0.98, base.y + rowsHigh(base, aspect) + 0.12)
+  }
+  return base
 }
 
 /** How long the finished video plays (the whole-video speed counts). */
