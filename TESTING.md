@@ -100,10 +100,16 @@ On real Windows computers, before anything goes near the live app (`.github/work
 - [ ] **With a transcript:** transcribe first, then ask to cut the long pauses and add captions.
 - [ ] **Hide private things:** record a page with an email address that appears halfway, press *Hide private things*, **Ask**. The panel says still pictures are sent and what it costs. The address gets a dashed box; after **Apply** it is squares in the editor and in the saved file, from its first moment to its last, also while it scrolls.
 - [ ] **Make it a tutorial:** the numbered steps and arrows point at the right things, also while the picture is zoomed in. One *Undo* takes it all back.
+- [ ] **Many things at once:** add a song with *Add audio* and delete it from the timeline, then ask "cut the last 3 seconds, add a title, put my song under it, hold the picture at 0:05 for two seconds and give it a blue background". All of it happens at the right moments, and one *Undo* takes it all back.
+- [ ] **Change what is there:** with two comments on the video, ask "make my comments blue and take the second one away".
+- [ ] **A new picture** (OpenAI or OpenRouter key; OpenAI may first want the account verified): ask "make a picture of a rocket and show it for 3 seconds at the start". Nothing is made before *Make the picture* is pressed; the button says who charges for it. Then it can be seen in the plan and on the video, *Make another one* makes a different one, and after *Apply* it is a normal piece.
+- [ ] **A new picture with Anthropic chosen:** the plan says that Anthropic makes none, and what to do. With an OpenAI key saved as well, OpenAI makes it.
 - [ ] **Not allowed to look:** untick *Let it look at the video*: the two buttons go grey, and asking to hide something gives a plain answer instead.
 - [ ] **A wrong key** says so plainly, and nothing in the video changes.
 - [ ] **Screenshot, private things:** take a screenshot with an email address in it, press **✦ Ask AI**, type "blur the email addresses", **Ask**. Dashed boxes appear over them and nothing has changed yet. **Apply**, then **Save**: in the saved file the addresses can't be read, and nothing next to them is smudged.
 - [ ] **Screenshot, pointing:** "point an arrow at the … button and crop to the window": the arrow ends on the button. Untick a step to leave it out; one *Undo* takes everything back.
+
+- [ ] **Screenshot, drawing:** "circle the error, highlight the name and put a picture of a gold star at the top right": all three show on the picture before *Apply*.
 
 ## Quality and playback
 

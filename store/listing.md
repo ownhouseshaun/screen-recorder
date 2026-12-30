@@ -64,7 +64,8 @@ Titles, music, backgrounds and your own colours
 Upright copy for TikTok, Reels and Shorts
 Step-by-step guide as PDF, Word or web page
 Screenshots with arrows, text and highlighter
-Optional Ask AI (generative AI, with your own account)
+Optional Ask AI (generative AI, with your own account): say what you want, see the plan, press Apply
+New pictures made from your description, with your own OpenAI or OpenRouter account
 Nothing is uploaded, no account needed
 
 ## Search terms (at most 7, one per line)
@@ -111,6 +112,6 @@ No account or sign-in is needed. To try the main function: press the red button,
 
 The recorder's own windows (the small bar, the countdown, the editor) are left out of recordings on purpose, so other screen recorders and remote-desktop tools may show them as black or not at all.
 
-Ask AI (Settings, AI) is optional and off. It uses generative AI from a service the customer chooses, with the customer's own account key; the key is encrypted by Windows and sent to that service only. No part of the main function needs it. Under every answer there is a link to report it to us. Transcripts, removing "um" and removing background noise use small models that run on the computer itself.
+Ask AI (Settings, AI) is optional and off. It uses generative AI from a service the customer chooses, with the customer's own account key; the key is encrypted by Windows and sent to that service only. No part of the main function needs it. With an account at OpenAI or OpenRouter it can also make a new picture from a description, after a separate button is pressed. Under every answer there is a link to report it to us. Transcripts, removing "um" and removing background noise use small models that run on the computer itself.
 
 The first transcript downloads a speech model (data, no program) from huggingface.co.

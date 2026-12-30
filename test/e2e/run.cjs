@@ -1847,7 +1847,7 @@ async function save(app, editor, name) {
       log('--- Ask AI in the screenshot editor ---')
       await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })
       fs.mkdirSync(shotDir, { recursive: true })
-      await aiShotSuite({ app, main, check, shot, sleep, display, decodeImage, shotFile, dragOnCanvas, clickAway, snap: (label) => snap(app, main, label), gone: () => waitGone(app, 'shot.html', 60000) })
+      await aiShotSuite({ app, main, check, shot, sleep, display, decodeImage, shotFile, dragOnCanvas, clickAway, snap: (label) => snap(app, main, label), gone: () => waitGone(app, 'shot.html', 60000), magenta: ff(['-v', 'error', '-f', 'lavfi', '-i', 'color=0xff00ff:s=256x256', '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-'], { encoding: 'buffer' }).stdout })
       await main.click('#tab-record')
     }
 

@@ -628,7 +628,8 @@ export function search(words: string, keys: Keys): Found[] {
       for (const s of l.steps) look(7, s.do, s.do, l.id), look(5, s.more ?? s.do, `${s.do} ${s.more ?? ''}`, l.id)
       if (l.tip) look(4, l.tip, l.tip, l.id)
     }
-    for (const list of page.lists ?? []) for (const [q, a] of list.rows) look(8, `${q}: ${a}`, q), look(6, `${q}: ${a}`, `${q} ${a}`)
+    // (what can be asked of the AI touches everything: the page that is about it comes first)
+    for (const list of page.lists ?? []) for (const [q, a] of list.rows) look(list.asks ? 2 : 8, `${q}: ${a}`, q), look(list.asks ? 1 : 6, `${q}: ${a}`, `${q} ${a}`)
     look(3, page.lead, `${page.name} ${page.lead} ${page.also ?? ''}`)
     // (the words can stand far apart)
     const rest = [...page.lessons.flatMap((l) => [l.title, l.tip ?? '', ...l.steps.flatMap((s) => [s.do, s.more ?? ''])]), ...(page.lists ?? []).flatMap((l) => l.rows.flatMap((r) => [r[0], r[1]]))].join(' ')

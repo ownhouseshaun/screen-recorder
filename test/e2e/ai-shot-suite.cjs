@@ -5,7 +5,7 @@ const { fakeService } = require('./ai-settings-suite.cjs')
 /** Width and height as written in a PNG file. */
 const pngSize = (b) => [b.readUInt32BE(16), b.readUInt32BE(20)]
 
-async function aiShotSuite({ app, main, check, shot, sleep, display, decodeImage, shotFile, dragOnCanvas, clickAway, snap, gone }) {
+async function aiShotSuite({ app, main, check, shot, sleep, display, decodeImage, shotFile, dragOnCanvas, clickAway, snap, gone, magenta }) {
   // Where things go, as parts of the picture. The secret is written inside `secret`.
   const secret = { x: 0.3, y: 0.4, w: 0.3, h: 0.08 }
   const px = (words, box) => {
@@ -21,11 +21,15 @@ async function aiShotSuite({ app, main, check, shot, sleep, display, decodeImage
       { op: 'crop', ...px(w, { x: 0, y: 0, w: 0.8, h: 0.75 }), label: 'the window' }
     ], cannot: ['Change the wallpaper'] } }),
     blocks: (w) => ({ plan: { summary: 'x', steps: [{ op: 'pixelate', ...px(w, secret), label: 'secret' }, { op: 'box', ...px(w, { x: 0.1, y: 0.6, w: 0.2, h: 0.1 }), label: 'the corner' }], cannot: [] } }),
+    'draw on it': (w) => ({ plan: { summary: 'x', steps: [
+      { op: 'circle', ...px(w, { x: 0.05, y: 0.7, w: 0.2, h: 0.1 }), label: 'the total', color: '#00ff00' }, { op: 'highlight', ...px(w, { x: 0.3, y: 0.7, w: 0.2, h: 0.05 }), label: 'the name' },
+      { op: 'picture', prompt: 'A gold star, flat colours', x: px(w, { x: 0.7 }).x, y: px(w, { y: 0.1 }).y, w: px(w, { x: 0, y: 0, w: 0.2, h: 0 }).w, shape: 'square' }
+    ], cannot: [] } }),
     slow: () => ({ wait: 2500, plan: { summary: 'late', steps: [{ op: 'crop', x: 0, y: 0, w: 100, h: 100 }], cannot: [] } }),
     'bad key': () => ({ status: 401 }),
     many: (w) => ({ plan: { summary: 'x', steps: Array.from({ length: 24 }, (_, i) => ({ op: 'box', ...px(w, { x: 0.02 + (i % 6) * 0.15, y: 0.1 + Math.floor(i / 6) * 0.2, w: 0.1, h: 0.1 }), label: `thing number ${i}` })), cannot: [] } })
   }
-  const ai = await fakeService((asked, words) => (plans[asked] ?? (() => ({ plan: { summary: 'I can’t do that.', steps: [], cannot: ['Make a picture'] } })))(words))
+  const ai = await fakeService((asked, words) => (plans[asked] ?? (() => ({ plan: { summary: 'I can’t do that.', steps: [], cannot: ['Sing a song'] } })))(words), () => ({ png: magenta }))
   const setUp = (s) => main.evaluate((v) => window.api.setSettings(v), s)
   /** The picture on screen: its size, and how much the secret's place varies from top to bottom (writing does, a hidden part doesn't). */
   const look = (page) => page.evaluate((b) => {
@@ -164,7 +168,31 @@ async function aiShotSuite({ app, main, check, shot, sleep, display, decodeImage
     const before = (await look(page)).sum
     await askFor(page, 'bad key')
     check('Ask AI (screenshot): a refused key says so, with a way to the settings, and changes nothing', /did not accept the key/.test(await page.textContent('#ai-error')) && (await page.locator('#ai-error button').count()) === 1 && (await look(page)).sum === before)
-    await askFor(page, 'make me a picture')
+    // ---- a circle, a highlighter, and a new picture ----
+    await setUp({ aiPictureModels: { custom: 'drawer-1' } })
+    await sleep(500)
+    await askFor(page, 'draw on it')
+    const paid = () => ai.seen.filter((x) => x.url === '/v1/images/generations')
+    check('Ask AI (screenshot): a new picture is only made when its button is pressed, and says who charges for it', (await page.isVisible('#ai-make-s3')) && (await page.isDisabled('#ai-s3')) && paid().length === 0 && /charges your account/.test(await page.textContent('.shot-step[data-op=drawing]')) && (await page.textContent('#ai-apply')) === 'Apply 2')
+    await page.click('#ai-make-s3')
+    await page.waitForSelector('.shot-step .plan-picture', { timeout: 20000 })
+    check('Ask AI (screenshot): only its description was sent', paid().length === 1 && JSON.parse(paid()[0].body).prompt === 'A gold star, flat colours' && paid()[0].body.length < 200 && (await page.isChecked('#ai-s3')), paid()[0]?.body)
+    await shot(page, 'ask-shot-picture')
+    await page.click('#ai-apply')
+    await page.waitForSelector('#ai-done')
+    const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 4)
+    const spots = await page.evaluate(() => {
+      const c = document.getElementById('view'), g = c.getContext('2d')
+      const at = (x, y) => [...g.getImageData(Math.round(x * c.width), Math.round(y * c.height), 1, 1).data.slice(0, 3)]
+      return { picture: at(0.8, 0.1 + 0.05), circle: at(0.05, 0.75), inside: at(0.15, 0.75), mark: at(0.4, 0.725), next: at(0.4, 0.8) }
+    })
+    check('Ask AI (screenshot): the picture, the circle in its colour and the highlighter are on it', near(spots.picture, [255, 0, 255]) && near(spots.circle, [0, 255, 0]) && !near(spots.inside, [0, 255, 0]) && spots.mark.join() !== spots.next.join(), JSON.stringify(spots))
+    await page.click('#ai-undo')
+    await page.waitForSelector('#ai-plan')
+    // (while the plan is open, what it would draw is shown on the picture)
+    check('Ask AI (screenshot): and one Undo takes them away', (await page.click('#ai-skip'), (await look(page)).sum) === before)
+
+    await askFor(page, 'sing me a song')
     check('Ask AI (screenshot): something it can’t do is said plainly', /can’t do that/.test(await page.textContent('#ai-nothing')) && (await page.locator('#ai-apply').count()) === 0)
     await askFor(page, 'slow', '#ai-stop')
     await page.click('#ai-stop')
@@ -188,7 +216,7 @@ async function aiShotSuite({ app, main, check, shot, sleep, display, decodeImage
     await clickAway(page, '#discard')
     await gone()
   } finally {
-    await setUp({ aiEnabled: false, aiProvider: 'anthropic', aiBaseUrl: '', aiModels: {} }).catch(() => {})
+    await setUp({ aiEnabled: false, aiProvider: 'anthropic', aiBaseUrl: '', aiModels: {}, aiPictureModels: {} }).catch(() => {})
     await main.evaluate(() => { document.getElementById('settings-wrap').hidden || document.getElementById('settings-toggle').click() }).catch(() => {})
     ai.close()
   }

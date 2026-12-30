@@ -80,6 +80,9 @@ test('people find what they look for, in their own words', () => {
   for (const [q, id] of [['um', 'ums'], ['uhm', 'ums'], ['tv', 'noise'], ['fan', 'noise'], ['zoom', 'zoom'], ['blur', 'hide'], ['password', 'hide'], ['tiktok', 'upright'], ['subtitles', 'captions'], ['arrow', 'comments'], ['webcam', 'sound'], ['shortcut', 'settings'], ['pdf', 'guide'], ['music', 'titles'], ['screenshot', 'shots'], ['can’t hear', 'trouble']] as const) {
     assert.ok(search(q, keys).slice(0, 3).some((f) => f.page.id === id), `${q}: ${search(q, keys).map((f) => f.page.id).join(', ')} (first ${first(q)})`)
   }
+  // what can be asked of the AI touches everything: the page that is about it comes first
+  for (const q of ['tiktok', 'music', 'blur', 'arrow', 'captions', 'zoom', 'background noise', 'screenshot', 'speed']) assert.notEqual(first(q), 'ai', q)
+  for (const q of ['make a picture', 'new picture', 'openai', 'ask for anything']) assert.equal(first(q), 'ai', q)
   assert.equal(search('xyzzy', keys).length, 0)
   assert.equal(search('  ', keys).length, 0)
 })

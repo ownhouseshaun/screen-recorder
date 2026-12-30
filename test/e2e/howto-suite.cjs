@@ -95,7 +95,7 @@ async function howtoSuite({ app, main, editor, check, log, sleep, shot, waitForW
       tasks++
     }
   }
-  check(`Guide window: all ${tasks} tasks can be done by hand, from the first step to the last`, tasks === 27 && !failed.length, failed.join('; '))
+  check(`Guide window: all ${tasks} tasks can be done by hand, from the first step to the last`, tasks === 28 && !failed.length, failed.join('; '))
   await shot(g, 'howto-tried')
 
   // dragged to the wrong place
@@ -126,6 +126,19 @@ async function howtoSuite({ app, main, editor, check, log, sleep, shot, waitForW
   await shot(g, 'howto-hear')
   await g.click('#go-noise')
   check('Guide window: another page is quiet, and has sounds of its own', (await g.locator('#hear-before').count()) === 1 && (await now()).pressed === 'false,false')
+
+  // everything that can be asked: a name at the top leads to how somebody would say it
+  await g.click('#go-ai')
+  const asks = await g.$$eval('.asks button', (b) => b.map((x) => x.textContent))
+  const rows = await g.$$eval('.list .row b', (b) => b.map((x) => x.textContent))
+  await g.click('.asks button:last-child')
+  await g.waitForSelector('.row.here')
+  await sleep(900)
+  const there = await g.evaluate(() => { const r = document.querySelector('.row.here'), b = r.getBoundingClientRect(); return { name: r.querySelector('b').textContent, words: r.querySelector('p').textContent, seen: b.top >= 0 && b.bottom <= innerHeight, pictures: r.closest('.list').querySelectorAll('.row').length } })
+  check('Guide window: Ask AI shows everything that can be asked, and a name leads to its example', asks.length === 15 && asks.every((n) => rows.includes(n)) && there.name === asks.at(-1) && there.seen && /^“.+”$/.test(there.words), JSON.stringify(there))
+  await shot(g, 'howto-asks')
+  await g.fill('#search', 'make a picture')
+  check('Guide window: whoever looks for making a picture finds it there', (await g.$$eval('.found .go div', (x) => x.map((e) => e.firstChild.textContent)))[0] === 'Ask AI')
 
   // searching
   await g.fill('#search', 'tiktok')

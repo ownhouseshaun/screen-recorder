@@ -218,10 +218,10 @@ function updateButtons(): void {
 
 // ---------- Ask AI ----------
 
-/** A step of an AI plan as something to draw. `under` is the picture as it is, for the colours of a hidden part. */
 /** The pictures that were made for steps of the plan. */
 const made = new Map<string, ImageBitmap>()
 
+/** A step of an AI plan as something to draw. `under` is the picture as it is, for the colours of a hidden part. */
 function plannedOp(a: ShotAction, under: HTMLCanvasElement): Op | null {
   const W = base.width
   const H = base.height
