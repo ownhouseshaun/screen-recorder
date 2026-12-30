@@ -23,7 +23,7 @@ What the owner asked for, and what was found on the way. The steps themselves ar
 - [x] The camera's background (blur, or a picture instead) is out of the app for now (since 1.1.293): not good and not fast enough on an ordinary laptop. What there is and what is missing: `docs/CAMERA-BACKGROUND.md`.
 - [x] The second review (29 December 2026; live since 1.1.304): nothing recorded gets lost or goes on unseen when the app is killed, closed or loses its sound (`test/e2e/cut-off.cjs`, lanes "cut …"); the screen stays on
   while it records; two people on one computer can't get at each other's things (`test/e2e/two-people.cjs`); an account key never goes on to another address; 40 minutes with the camera (`[windows] [soak]`).
-- [ ] Two-factor sign-in for the owner's GitHub account: who gets into that account could send an "update" to everybody.
+- [x] (Done by the owner on 30 December 2026.) Two-factor sign-in for the owner's GitHub account: who gets into that account could send an "update" to everybody.
 - [x] Nothing can look into what people install (live since 1.1.312): both debuggers are closed, also in the Store package (`scripts/after-pack.cjs`, `src/main/guard.ts`, tried in `security.cjs`, `store.cjs` and
   `as-people-get-it.cjs`). The tools that build the app were renewed; electron-builder stays at 25 on purpose: 26 starts PowerShell in the installer and reads the folder to install in (`/D=`) differently.
 - [x] Ask AI does everything that can be done by hand, and makes new pictures (live since 1.1.326). Tried against a pretend service only: the first picture with a real OpenAI account is still to be made.
