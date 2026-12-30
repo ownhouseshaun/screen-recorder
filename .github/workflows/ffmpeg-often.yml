@@ -1,0 +1,25 @@
+name: FFmpeg often
+# Starts the app's own FFmpeg a great many times on real Windows, to see that it always ends well. Runs when its test changes, or by hand. Publishes nothing.
+on:
+  push:
+    branches: [editor-v3]
+    paths: [test/e2e/ffmpeg-often.cjs, .github/workflows/ffmpeg-often.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  often:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node test/e2e/ffmpeg-often.cjs 200
