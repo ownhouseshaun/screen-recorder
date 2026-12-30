@@ -20,7 +20,7 @@ jobs:
         # "background" = the camera with another background, from choosing it to the finished video
         # "cut" = the app is killed, closed, robbed of its sound and given broken files; and two people use the same computer
         # "safe" = the app is attacked, and everything it asks of the internet is looked at; "odd" = everything in a folder with signs that many programs trip over
-        parts: ${{ fromJSON(contains(github.event.head_commit.message, '[soak]') && '["soak","soak,withcamera"]' || contains(github.event.head_commit.message, '[cut]') && '["cut kill","cut quit","cut sound","cut pieces","cut broken","cut awake","cut saving","cut people"]' || contains(github.event.head_commit.message, '[clicks]') && '["clicks,whole"]' || contains(github.event.head_commit.message, '[new]') && '["formats,screenshots,aishot,ai,panel,updates"]' || '["all","clicks,whole","gone","backdrop,keys,window,guide,upright,share,noise","studio,region,cancel,updates,maximum,transcript,words,play,discard","pause,camera,quality,long,speed","formats,screenshots,aishot,ai,panel,howto","ailook,aivideo,edit,saveas,projects,switch","aiall","safe","cut kill","cut quit","cut sound","cut pieces","cut broken","cut awake","cut saving","cut people","background","bar","odd,screenshots,guide,transcript,words,noise,region","odd,pause,camera,formats,saveas,projects,updates,howto"]') }}
+        parts: ${{ fromJSON(contains(github.event.head_commit.message, '[soak]') && '["soak","soak,withcamera"]' || contains(github.event.head_commit.message, '[cut]') && '["cut kill","cut quit","cut sound","cut pieces","cut broken","cut awake","cut saving","cut people"]' || contains(github.event.head_commit.message, '[clicks]') && '["clicks,whole"]' || contains(github.event.head_commit.message, '[noise]') && '["aiall","aiall,2","aiall,3","aiall,4","aiall,5","aiall,6","aiall,7","aiall,8"]' || contains(github.event.head_commit.message, '[new]') && '["formats,screenshots,aishot,ai,panel,updates"]' || '["all","clicks,whole","gone","backdrop,keys,window,guide,upright,share,noise","studio,region,cancel,updates,maximum,transcript,words,play,discard","pause,camera,quality,long,speed","formats,screenshots,aishot,ai,panel,howto","ailook,aivideo,edit,saveas,projects,switch","aiall","safe","cut kill","cut quit","cut sound","cut pieces","cut broken","cut awake","cut saving","cut people","background","bar","odd,screenshots,guide,transcript,words,noise,region","odd,pause,camera,formats,saveas,projects,updates,howto"]') }}
     runs-on: windows-latest
     timeout-minutes: ${{ contains(github.event.head_commit.message, '[soak]') && 90 || 45 }}
     steps:
@@ -108,6 +108,8 @@ jobs:
         shell: bash
         env:
           E2E_ONLY: ${{ matrix.parts }}
+          # ([windows] [noise] = Ask AI on eight computers, with the noise taken out 150 times on each)
+          E2E_OFTEN: ${{ contains(github.event.head_commit.message, '[noise]') && '150' || '' }}
           E2E_ODD: ${{ startsWith(matrix.parts, 'odd') && '1' || '' }}
         run: |
           at=dist/win-unpacked

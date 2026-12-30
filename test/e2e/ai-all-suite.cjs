@@ -157,7 +157,17 @@ async function aiAllSuite({ app, main, editor, check, shot, sleep, info, save, f
     s = await state()
     // + 2 s of still, and 2 s that now take 1
     check('AI everything: the picture is held, a part goes faster, and the length is what was promised', near(s.d, before.d + 2 - 1, 0.15) && s.clips.some((c) => c.frozen && near(c.start, 3, 0.1) && near(c.len, 2, 0.05)) && s.clips.some((c) => c.kind === 'recording' && c.speed === 2 && near(c.start, 6, 0.1)), `${length}; ${before.d.toFixed(2)} → ${s.d.toFixed(2)}`)
-    check('AI everything: background, note and quiet sound are there', s.backdrop?.colors[0] === '#2193b0' && s.overlays.some((o) => o.kind === 'note' && o.text === 'Psst' && o.x > 0.5) && !!s.clean && Object.keys(s.clean).length > 0, JSON.stringify([s.backdrop, s.clean]))
+    check('AI everything: background, note and quiet sound are there', s.backdrop?.colors[0] === '#2193b0' && s.overlays.some((o) => o.kind === 'note' && o.text === 'Psst' && o.x > 0.5) && !!s.clean && Object.keys(s.clean).length > 0, JSON.stringify([s.backdrop, s.clean, s.overlays.map((o) => [o.kind, o.text, o.x]), await text('#ai-done')]))
+    // (with E2E_OFTEN: the noise is taken out that many times, each time anew, to find out what now and then goes wrong)
+    if (process.env.E2E_OFTEN) {
+      const wrong = []
+      for (let i = 0; i < Number(process.env.E2E_OFTEN); i++) {
+        for (const f of fs.readdirSync(path.join(userData, 'pending'), { recursive: true }).map(String).filter((x) => /clean-.*\.flac$/.test(x))) fs.rmSync(path.join(userData, 'pending', f), { force: true, maxRetries: 20, retryDelay: 50 })
+        const r = await editor.evaluate(() => window.editor.cleanSound({ media: window.__editor.store.media.has('recording-mic') ? 'recording-mic' : 'recording', how: { level: 'normal', others: true }, words: [] }))
+        if (!r.ok) wrong.push(`${i}: ${r.error}`)
+      }
+      check(`AI everything: the noise is taken out ${process.env.E2E_OFTEN} times, every time`, !wrong.length, wrong.join(' | '))
+    }
     await shot(editor, 'ask-ai-lots-done')
     // ---- changing and removing what is there ----
     await ask('change it')
