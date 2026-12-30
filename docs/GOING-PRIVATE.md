@@ -6,6 +6,12 @@ updates. The owner agrees to every step before it is done.
 **Found on 28 December 2026.** Copies on GitHub: none; stars: none; one visitor in two weeks. Nothing secret was ever in the code. 184 old installers (21 GB) can be downloaded.
 `package.json` said MIT, so whoever took a copy before now may use that copy under the MIT licence; that can't be taken back.
 
+**Decided by the owner on 30 December 2026:** all of this waits until the app is in the Store, deleting the old installers too. Nothing was deleted.
+
+**Measured that day.** `latest-build` holds 206 files (24 GB, from 1.0.0 on); the app, its updates and the tests need none of the older ones. One release with all its tests takes about 250 Windows
+minutes: about $2.50 for private code at $0.010 a minute, more on the slower computers private code gets, and GitHub's free use of the month comes off first. Two views of the page by one visitor in two
+weeks, no copies (forks).
+
 | Step | What | When | Can it be undone? |
 | --- | --- | --- | --- |
 | 1a | Licence: "all rights reserved" instead of MIT (`LICENSE`, `package.json`) | done, 28 December 2026 | yes |
