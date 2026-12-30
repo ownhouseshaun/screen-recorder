@@ -22,24 +22,16 @@ const once = (args, stdio) => new Promise((resolve) => {
   p.once('close', (code, signal) => resolve({ how: `${code === null ? signal : code === 0 ? 'fine' : `0x${(code >>> 0).toString(16)}`}, ${n} bytes`, said, ok: code === 0 }))
 })
 fs.copyFileSync(path.join(__dirname, '../../resources/noise.rnnn'), path.join(dir, 'noise.rnnn'))
-/** The app's noise remover, as in src/main/clean-sound.ts. */
-const REMOVER = (layout = 'mono') => ['-af', `aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${layout},arnndn=m=noise.rnnn,atrim=start_sample=480,asetpts=N/SR/TB`]
-const noise = (before = [], layout) => [[...before, ...Q, '-i', m4a, '-map', '0:a:0', ...REMOVER(layout), '-ac', '1', '-ar', '16000', '-f', 's16le', '-']]
-fs.writeFileSync(path.join(dir, 'open.f32'), Buffer.from(Float32Array.from({ length: 12000 }, (_, i) => (i % 3000 < 1500 ? 1 : 0.05)).buffer))
-/** The last step: the noise out, and closed between the words. */
-const last = (before = [], layout = 'mono') => [[...before, ...Q, '-i', m4a, '-f', 'f32le', '-ar', '1000', '-ac', '1', '-i', 'open.f32', '-filter_complex',
-  `[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${layout},arnndn=m=noise.rnnn:mix=0.9,atrim=start_sample=480,asetpts=N/SR/TB[v];[1:a]aresample=48000${layout === 'mono' ? '' : ',pan=stereo|c0=c0|c1=c0'},aformat=sample_fmts=fltp[o];[v][o]amultiply,atrim=duration=10.000[out]`,
-  '-map', '[out]', '-c:a', 'flac', '-compression_level', '3', '-sample_fmt', 's16', '-progress', 'pipe:1', path.join(dir, 'clean.flac')]]
+// Sounds that don't end with a whole block of the noise remover (480 samples), as nearly every real one
+const odd = [9.7865, 9.9132, 10.0021].map((t, i) => { const f = path.join(dir, `odd${i}.m4a`); make('-f', 'lavfi', '-i', `sine=frequency=300:duration=${t},volume=0.5`, '-ac', '1', '-ar', '48000', '-c:a', 'aac', f); return f })
+/** The noise remover, as in src/main/clean-sound.ts. `full`: its last block is filled up. */
+const noise = (file, full, layout = 'mono') => [[...Q, '-ss', '0', '-t', '60.1', '-i', file, '-map', '0:a:0', '-af', `aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${layout},${full ? 'asetnsamples=n=480:p=1,' : ''}arnndn=m=noise.rnnn,atrim=start_sample=480,asetpts=N/SR/TB`, '-ac', '1', '-ar', '16000', '-f', 's16le', '-']]
 const ways = {
-  'the last step': last(),
-  'the last step, two channels': last([], 'stereo'),
-  'the last step, one thread': last(['-filter_threads', '1', '-filter_complex_threads', '1']),
   'reading a sound': [[...Q, '-i', m4a, ...RAW, '-']],
-  'the noise remover': noise(),
-  'the noise remover, two channels': noise([], 'stereo'),
-  'the noise remover, one thread': noise(['-filter_threads', '1']),
-  'the noise remover, no AVX': noise(['-cpuflags', 'sse4.2']),
-  'the noise remover, nothing special of the processor': noise(['-cpuflags', '0'])
+  'whole blocks': noise(m4a, false),
+  ...Object.fromEntries(odd.flatMap((f, i) => [[`odd end ${i + 1}, as it was`, noise(f, false)], [`odd end ${i + 1}, the last block filled up`, noise(f, true)]])),
+  'odd end 1, two channels, as it was': noise(odd[0], false, 'stereo'),
+  'odd end 1, two channels, the last block filled up': noise(odd[0], true, 'stereo')
 }
 ;(async () => {
   let bad = 0
