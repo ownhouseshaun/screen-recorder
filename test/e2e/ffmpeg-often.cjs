@@ -25,7 +25,15 @@ fs.copyFileSync(path.join(__dirname, '../../resources/noise.rnnn'), path.join(di
 /** The app's noise remover, as in src/main/clean-sound.ts. */
 const REMOVER = (layout = 'mono') => ['-af', `aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${layout},arnndn=m=noise.rnnn,atrim=start_sample=480,asetpts=N/SR/TB`]
 const noise = (before = [], layout) => [[...before, ...Q, '-i', m4a, '-map', '0:a:0', ...REMOVER(layout), '-ac', '1', '-ar', '16000', '-f', 's16le', '-']]
+fs.writeFileSync(path.join(dir, 'open.f32'), Buffer.from(Float32Array.from({ length: 12000 }, (_, i) => (i % 3000 < 1500 ? 1 : 0.05)).buffer))
+/** The last step: the noise out, and closed between the words. */
+const last = (before = [], layout = 'mono') => [[...before, ...Q, '-i', m4a, '-f', 'f32le', '-ar', '1000', '-ac', '1', '-i', 'open.f32', '-filter_complex',
+  `[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${layout},arnndn=m=noise.rnnn:mix=0.9,atrim=start_sample=480,asetpts=N/SR/TB[v];[1:a]aresample=48000${layout === 'mono' ? '' : ',pan=stereo|c0=c0|c1=c0'},aformat=sample_fmts=fltp[o];[v][o]amultiply,atrim=duration=10.000[out]`,
+  '-map', '[out]', '-c:a', 'flac', '-compression_level', '3', '-sample_fmt', 's16', '-progress', 'pipe:1', path.join(dir, 'clean.flac')]]
 const ways = {
+  'the last step': last(),
+  'the last step, two channels': last([], 'stereo'),
+  'the last step, one thread': last(['-filter_threads', '1', '-filter_complex_threads', '1']),
   'reading a sound': [[...Q, '-i', m4a, ...RAW, '-']],
   'the noise remover': noise(),
   'the noise remover, two channels': noise([], 'stereo'),

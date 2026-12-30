@@ -198,14 +198,15 @@ export class SoundCleaner {
     return new Promise((resolve, reject) => {
       const p = (this.child = spawn(ffmpegPath(), ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], { cwd, windowsHide: true }))
       const out: Buffer[] = []
+      const began = Date.now()
       let said = ''
       p.stdout.on('data', (b: Buffer) => (onText ? onText(b.toString('utf8')) : out.push(b)))
       p.stderr.setEncoding('utf8').on('data', (t: string) => (said = (said + t).slice(-1500)))
       p.once('error', reject)
-      p.once('close', (code) => {
+      p.once('close', (code, signal) => {
         if (this.stopped) reject(new Error('Stopped.'))
         else if (code === 0) resolve(Buffer.concat(out))
-        else reject(new Error(`The noise could not be taken out${said.trim() ? `: ${said.trim().split(/\r?\n/).pop()!.slice(0, 160)}` : '.'}`))
+        else reject(new Error(`The noise could not be taken out (${code === null ? 'null' : `0x${(code >>> 0).toString(16)}`}, signal ${signal}, ${out.reduce((n, b) => n + b.length, 0)} bytes, after ${Date.now() - began} ms, step ${args.includes('-filter_complex') ? 'writing' : args.includes('-af') ? 'measuring' : 'reading'}): ${said.trim().slice(-400)}`))
       })
     })
   }
