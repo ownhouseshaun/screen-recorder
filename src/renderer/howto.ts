@@ -117,12 +117,25 @@ function keyCaps(text: string): HTMLElement {
   return h('div', { class: 'keys' }, ...say(text).split(/( \+ |\+(?=\w)|, then | and )/).map((k, i) => (i % 2 ? h('span', { text: k.includes('+') ? '+' : k.trim().replace(/^, /, '') }) : h('kbd', { text: k }))))
 }
 
+const askId = (name: string): string => `ask-${name.toLowerCase().replace(/[^a-z]+/g, '-')}`
+
+/** The names of everything that can be asked, at the top of the page: a click goes to how somebody would say it. */
+function drawAsks(list: List): HTMLElement {
+  return h('div', { class: 'asks', role: 'group', 'aria-label': list.title ?? '' }, ...list.rows.map(([name]) => button(name, '', () => {
+    const row = $(askId(name))
+    row.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' })
+    row.classList.remove('here')
+    void row.offsetWidth
+    row.classList.add('here')
+  })))
+}
+
 function drawList(list: List, first: number): HTMLElement {
   let n = first
   const rows = list.rows.map(([a, b, show]) => {
     const at = show ? n++ : -1
-    return h('div', { class: 'row' }, list.keys ? keyCaps(a) : h('b', { text: a }),
-      h('p', { text: say(b) }), ...(show ? [button('Show me', 'quiet small', () => void showInApp(at), { 'aria-label': `Show me in the app: ${a}` })] : []))
+    return h('div', { class: 'row', ...(list.asks ? { id: askId(a) } : {}) }, list.keys ? keyCaps(a) : h('b', { text: a }),
+      h('p', { text: list.asks ? `“${b}”` : say(b) }), ...(show ? [button('Show me', 'quiet small', () => void showInApp(at), { 'aria-label': `Show me in the app: ${a}` })] : []))
   })
   return h('section', { class: 'list' }, ...(list.title ? [h('h3', { text: list.title })] : []), ...rows, ...(list.tip ? [h('p', { class: 'tip', text: list.tip })] : []))
 }
@@ -172,6 +185,7 @@ function open(page: Page, id?: string): void {
   drawNav()
   const parts: HTMLElement[] = [h('h1', { id: 'title', text: page.name }), h('p', { class: 'lead', text: page.lead })]
   if (page.id === 'start') parts.push(...drawStart())
+  for (const list of page.lists ?? []) if (list.asks) parts.push(drawAsks(list))
   if (lesson) parts.push(...drawLesson(lesson))
   if (lesson?.hear) {
     const hear = hearPart(lesson.hear, (f) => files[`./howto/${f}`])

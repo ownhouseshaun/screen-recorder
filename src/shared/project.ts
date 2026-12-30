@@ -877,8 +877,26 @@ export function pruneMissing(p: Project, available: Set<string>): Project {
   return { ...p, clips, sounds }
 }
 
+/** A piece can't be cut in two this close to its edge (see splitEverythingAt): a moment that lies there is taken for the edge itself. */
+export function snapEdge(p: Project, t: number): number {
+  for (const c of p.clips) {
+    const end = clipEnd(c)
+    if (t <= c.start + EPS || t >= end - EPS) continue
+    if (t - c.start <= MIN_CLIP / 2) return c.start
+    if (end - t <= MIN_CLIP / 2) return end
+  }
+  return t
+}
+
+/** The same for both ends of a stretch. */
+export function snapSpan(p: Project, a: number, b: number): [number, number] {
+  const [x, y] = [snapEdge(p, a), snapEdge(p, b)]
+  return y - x > EPS ? [x, y] : [a, b]
+}
+
 /** Takes the span [a, b) out of the whole timeline: everything inside it goes, everything after it slides earlier. */
-export function removeSpan(p: Project, a: number, b: number): Project {
+export function removeSpan(p: Project, from: number, to: number): Project {
+  const [a, b] = snapSpan(p, from, to)
   const cut = b - a
   const split = splitEverythingAt(splitEverythingAt(p, a, true), b, true)
   const clips: Clip[] = []
@@ -898,24 +916,25 @@ export function removeSpan(p: Project, a: number, b: number): Project {
 
 /**
  * Plays the stretch [a, b) of the whole video `by` times as fast (0.5 = half as fast): every piece in it, and the sounds that belong to them. What comes after moves up (or
- * back). Music plays on at its own speed and only ends earlier or later. Gives the new video, and how fast it really became: a piece can't go beyond MAX_SPEED.
+ * back). Music plays on at its own speed and only ends earlier or later. Gives the new video, and what was really done: a piece can't go beyond MAX_SPEED.
  */
-export function speedSpan(p: Project, a: number, b: number, by: number): { project: Project; by: number } {
+export function speedSpan(p: Project, from: number, to: number, by: number): { project: Project; by: number; a: number; b: number } {
+  const [a, b] = snapSpan(p, from, to)
   const own = (s: Sound): boolean => s.origin !== 'music'
   const song = p.sounds.filter((s) => !own(s))
   const split = splitEverythingAt(splitEverythingAt({ ...p, sounds: p.sounds.filter(own) }, a, true), b, true)
   const inside = (start: number, end: number): boolean => start >= a - EPS && end <= b + EPS
   const speeds = [...split.clips.filter((c) => inside(c.start, clipEnd(c))), ...split.sounds.filter((s) => inside(s.start, soundEnd(s)))].map((x) => x.speed)
-  if (!speeds.length || b - a < MIN_CLIP) return { project: p, by: 1 }
+  if (!speeds.length || b - a < MIN_CLIP) return { project: p, by: 1, a, b }
   const k = clamp(by, MIN_SPEED / Math.min(...speeds), MAX_SPEED / Math.max(...speeds))
-  if (Math.abs(k - 1) < 1e-3) return { project: p, by: 1 }
+  if (Math.abs(k - 1) < 1e-3) return { project: p, by: 1, a, b }
   const less = (b - a) * (1 - 1 / k)
   const at = (t: number): number => (t <= a ? t : t >= b ? t - less : a + (t - a) / k)
   const clips = split.clips.map((c) => (!inside(c.start, clipEnd(c)) ? { ...c, start: at(c.start) } : { ...c, start: at(c.start), speed: c.speed * k, volEnv: envScale(c.volEnv, 1 / k), showEnv: envScale(c.showEnv, 1 / k) }))
   const sounds = split.sounds.map((s) => (!inside(s.start, soundEnd(s)) ? { ...s, start: at(s.start) } : { ...s, start: at(s.start), speed: s.speed * k, length: s.length / k, volEnv: envScale(s.volEnv, 1 / k) }))
   const songs = song.map((s) => ({ ...s, start: at(s.start), length: s.loop || k > 1 ? Math.max(MIN_SOUND, at(soundEnd(s)) - at(s.start)) : s.length }))
   const overlays = p.overlays.map((o) => ({ ...o, start: at(o.start), end: at(o.end) })).filter((o) => o.end - o.start >= 0.1)
-  return { project: { ...split, clips, sounds: [...sounds, ...songs], overlays }, by: k }
+  return { project: { ...split, clips, sounds: [...sounds, ...songs], overlays }, by: k, a, b }
 }
 
 /** Opens a gap of `len` seconds at `at` on every track: whatever is playing there is split and the later part slides later. */

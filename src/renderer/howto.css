@@ -952,3 +952,37 @@ kbd {
     animation: none;
   }
 }
+
+/* everything that can be asked, at the top of the page */
+.asks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 2px 0 16px;
+}
+
+.asks button {
+  padding: 6px 12px;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.1);
+  color: #fecaca;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.asks button:hover {
+  background: rgba(239, 68, 68, 0.22);
+}
+
+.row.here {
+  animation: here 1.8s ease-out;
+}
+
+@keyframes here {
+  0%,
+  40% {
+    background: rgba(239, 68, 68, 0.22);
+  }
+}

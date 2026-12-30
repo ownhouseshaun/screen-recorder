@@ -54,6 +54,8 @@ export interface List {
   title?: string
   rows: Array<[string, string, ShowMe?]>
   keys?: true
+  /** What can be asked: a name, and how somebody would say it. The names also stand at the top of the page. */
+  asks?: true
   tip?: string
 }
 
@@ -88,7 +90,9 @@ export const WANTS: Array<[string, string, string?]> = [
   ['Put captions on the video', 'captions'],
   ['Show my face', 'sound', 'camera'],
   ...(OFFERED ? [['Hide the room behind me', 'sound', 'room'] as [string, string, string]] : []),
-  ['Make it for TikTok or Reels', 'upright']
+  ['Make it for TikTok or Reels', 'upright'],
+  ['Let the AI do the work', 'ai'],
+  ['Make a new picture', 'ai', 'ai-picture']
 ]
 
 const TRANSCRIPT: ShowMe = { in: 'editor', tool: 'transcript', mark: '#tool-transcript' }
@@ -423,20 +427,51 @@ export const PAGES: Page[] = [
     also: 'title card intro music song sound background gradient brand colour color font logo'
   },
   {
-    id: 'ai', group: 'Edit', name: 'Ask AI', lead: 'Say what should change, and look at the plan before anything happens. It is off until you switch it on.',
+    id: 'ai', group: 'Edit', name: 'Ask AI', lead: 'Say what you want in your own words, and it does the work for you. Whatever you can do by hand in the editor, you can ask for, and it can even make new pictures. You always see the plan first.',
     lessons: [{
-      id: 'ai', title: 'Tell it what you want', won: 'And one press on Undo takes it all back.',
+      id: 'ai', title: 'Ask for anything', won: 'And one press on Undo takes it all back.',
       steps: [
         { do: 'Open Ask AI', turn: 'Click Ask AI' },
-        { do: 'Click the box and type what you want', more: 'In your own words. Examples shows what you can ask.', turn: 'Click the box' },
-        { do: 'Press Ask', turn: 'Press Ask', wait: 'The AI makes a plan…' },
+        { do: 'Click the box and type what you want', more: 'In your own words, and as many things as you like in one go.', turn: 'Click the box' },
+        { do: 'Press Ask', more: 'Here it is asked for six things at once: a cut, a title, a comment, music, a picture that is held, and a background.', turn: 'Press Ask', wait: 'The AI makes a plan…' },
         { do: 'Look at the plan, and press Apply', more: 'Take the tick away from anything you don’t want. Nothing has changed yet.', turn: 'Press Apply' },
-        { do: 'Done: everything in the plan is in your video' }
+        { do: 'Done: all six are in your video' }
       ],
       tip: 'It needs an account of your own with an AI service. In Settings, under AI, it says how to get one and exactly what leaves your computer. Everything else in Screen Snap works without it.',
       show: { in: 'panel', settings: 'g-ai', mark: '#ai-on' }
+    }, {
+      id: 'ai-picture', title: 'Make a new picture', won: 'It is a normal piece now: move it, make it smaller or longer, or delete it.',
+      steps: [
+        { do: 'Click the box and describe the picture', more: 'Say what is in it, and where it should come in your video.', turn: 'Click the box' },
+        { do: 'Press Ask', turn: 'Press Ask', wait: 'The AI makes a plan…' },
+        { do: 'Press “Make the picture”', more: 'No picture is made before you press this, because the AI service charges your account for each one: usually a few cents.', turn: 'Press “Make the picture”', wait: 'The picture is being made…' },
+        { do: 'Look at it, and press Apply', more: 'Not what you meant? Press “Make another one”.', turn: 'Press Apply' },
+        { do: 'Done: your new picture is in the video' }
+      ],
+      tip: 'New pictures need an account with OpenAI or OpenRouter, because the AI of Anthropic makes none. If you use Anthropic for everything else, you can save a key for OpenAI as well: then OpenAI makes the pictures.',
+      show: { in: 'editor', tool: 'ai', mark: '#ai-request, #ai-setup' }
     }],
-    also: 'artificial intelligence key anthropic helper automatic plan'
+    lists: [{
+      title: 'What you can ask', asks: true, rows: [
+        ['Make it shorter', 'Take out the long pauses and every “um”, and bring it down to two minutes'],
+        ['Make it a tutorial', 'Turn this into a tutorial, with a title, numbered steps and zooms on what matters'],
+        ['Make a new picture', 'Make a picture of a rocket taking off, and show it for three seconds at the start'],
+        ['Point something out', 'Put an arrow to the Save button, a frame round the price and a spotlight on the total'],
+        ['Hide what is private', 'Cover every email address, password and name, for as long as it can be seen'],
+        ['Titles and captions', 'Add a title that says Quarterly demo, a closing card with our website, and captions'],
+        ['Music and sound', 'Take the background noise out, put my song under it, and make it quieter when I speak'],
+        ['Colours and background', 'Make it a little warmer, with a blue background and round corners'],
+        ['Your face camera', 'Put me at the top left, a bit bigger, and hide me from 1:20 to 1:45'],
+        ['Speed and freeze', 'Play the loading part four times as fast, and hold the last picture for three seconds'],
+        ['Your own files', 'Put my logo in the top right corner, small, all the way through'],
+        ['Cut by what was said', 'Cut the part where I talk about the price, and every time I say you know'],
+        ['Change what is there', 'Make all my comments blue, take the second arrow away and move the title to the end'],
+        ['For phones, or as a guide', 'Make an upright version for TikTok, or a written step-by-step guide'],
+        ['Screenshots too', 'Blur the names, circle the error, cut off the bottom and write Fixed next to it']
+      ],
+      tip: 'Three things stay your own clicks: saving a video, sharing it, and deleting a recording. And it can’t compose music, speak in another voice, or change what was on your screen.'
+    }],
+    also: 'artificial intelligence key anthropic openai helper automatic plan picture image drawing generate create photo illustration'
   },
   {
     id: 'save', group: 'Finish', name: 'Save your video', lead: 'One press, and you have a file that plays everywhere.',

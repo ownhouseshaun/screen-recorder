@@ -1,13 +1,11 @@
 'use strict'
-// What the app makes of the clicks in a recording: the zoom, the upright copy, the written guide. And Ask AI, against a pretend service on this computer.
+// What the app makes of the clicks in a recording: the zoom, the upright copy, the written guide.
 const path = require('node:path')
 const { open, lesson, sleep, run } = require('./lib.cjs')
-const { fakeService } = require('../../test/e2e/ai-settings-suite.cjs')
 const at = (t, x, y, name) => [{ t, x, y, what: { kind: 'button', name } }]
 run(async () => {
   const clicks = [...at(6.9, 0.142, 0.812, 'Map'), ...at(9, 0.4575, 0.2867, 'Airport'), { t: 9.5, x: 0.4575, y: 0.2867, zoom: true }, ...at(15.9, 0.075, 0.812, 'Photos'), ...at(21, 0.929, 0.042, 'Book a visit')]
   const s = await open({ clicks, settings: { autoZoom: true, clickRings: true, clickNames: true } })
-  const ai = await fakeService(() => ({ plan: { summary: 'Adds a title and a comment about the airport, and takes out the end.', steps: [{ op: 'title', text: 'A sunny house', subtitle: 'Near the airport', seconds: 3 }, { op: 'comment', text: 'Only 12 minutes', at: 9, seconds: 4 }, { op: 'cut', from: 25, to: 28.7, why: 'nothing happens any more' }], cannot: [] }, wait: 500 }))
   try {
     const ed = await s.editor()
     const zoomed = lesson('zoom-done')
@@ -52,27 +50,7 @@ run(async () => {
     await ed.waitForFunction(() => /Saved/.test(document.getElementById('guide-status').textContent), null, { timeout: 60000 })
     await guide.shot(ed, { see: ['#guide-pdf', '#guide-status', '#guide-title'] })
     await ed.click('#guide-close')
-
-    await s.panel.evaluate((u) => window.api.setSettings({ aiEnabled: true, aiProvider: 'custom', aiBaseUrl: u, aiModels: { custom: 'my model' } }), ai.url)
-    await ed.evaluate((p) => { const st = window.__editor.store; st.edit(() => ({ ...JSON.parse(p), overlays: [], guide: undefined })); st.select(null); st.seek(0) }, first)
-    const ask = lesson('ai')
-    const LEFT = ['#rail', '#drawer', '#stage']
-    await ask.shot(ed, { at: '#tool-ai', see: LEFT })
-    await ed.click('#tool-ai')
-    await ed.waitForSelector('#ai-ask', { timeout: 10000 })
-    await ask.shot(ed, { at: '#ai-request', see: LEFT })
-    await ed.fill('#ai-request', 'Add a title, say how close the airport is, and cut the end where nothing happens')
-    await ask.shot(ed, { at: '#ai-ask', see: LEFT })
-    await ed.click('#ai-ask')
-    await ed.waitForSelector('#ai-plan', { timeout: 20000 })
-    await sleep(500)
-    await ask.shot(ed, { at: '#ai-apply', see: [...LEFT, '#timeline'] })
-    await ed.click('#ai-apply')
-    await ed.waitForSelector('#ai-done')
-    await sleep(600)
-    await ask.shot(ed, { see: [...LEFT, '#timeline'] })
   } finally {
-    ai.close()
     await s.close()
   }
 })

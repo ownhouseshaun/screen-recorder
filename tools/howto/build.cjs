@@ -1,5 +1,6 @@
 'use strict'
 // Puts the pictures and sounds of all lanes into the app: node tools/howto/build.cjs <folder of the lanes>. Writes src/shared/howto-pictures.ts and src/renderer/howto/.
+// With "some" after it only the tasks that are in the folder are made anew, and all the others stay as they are.
 const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
@@ -9,18 +10,25 @@ const FFMPEG = require('../../scripts/ffmpeg.cjs')
 const from = path.resolve(process.argv[2])
 const to = path.join(ROOT, 'src/renderer/howto')
 const read = (n) => JSON.parse(fs.readFileSync(path.join(from, `${n}.json`), 'utf8'))
+const some = process.argv[3] === 'some'
 const all = {}
 for (const f of fs.readdirSync(from).filter((x) => /\.json$/.test(x) && !/-sound/.test(x))) all[f.slice(0, -5)] = read(f.slice(0, -5))
 // two tasks end in the editor, of which there is a picture already
 const whole = [0, 0, 100, 100]
-all.record.push({ file: 'ums-1', see: [whole] })
-all.zoom.push({ ...all['zoom-done'][0] })
-delete all['zoom-done']
-
-fs.rmSync(to, { recursive: true, force: true })
+const was = some ? require('../../src/shared/howto-pictures.ts') : null
+if (!some) {
+  all.record.push({ file: 'ums-1', see: [whole] })
+  all.zoom.push({ ...all['zoom-done'][0] })
+  delete all['zoom-done']
+  fs.rmSync(to, { recursive: true, force: true })
+} else {
+  // (the files of the old pictures go, unless another task shows them too)
+  const kept = new Set(Object.entries(was.PICTURES).filter(([n]) => !all[n]).flatMap(([, s]) => s.map((x) => x.file)))
+  for (const n of Object.keys(all)) for (const x of was.PICTURES[n] ?? []) if (!kept.has(x.file)) fs.rmSync(path.join(to, `${x.file}.webp`), { force: true })
+}
 fs.mkdirSync(to, { recursive: true })
 const names = new Map()
-const PICTURES = {}
+const PICTURES = was ? Object.fromEntries(Object.entries(was.PICTURES).filter(([n]) => !all[n])) : {}
 for (const [name, scenes] of Object.entries(all)) {
   PICTURES[name] = scenes.map((s) => {
     const data = fs.readFileSync(path.join(from, `${s.file}.webp`))
@@ -46,15 +54,17 @@ function peaks(file, full) {
   const top = full ?? [...p].sort((a, b) => a - b)[Math.floor(n * 0.98)]
   return { length: Math.round(x.length / 80) / 100, top, peaks: p.map((v) => Math.round(Math.min(1, v / top) * 100) / 100) }
 }
-const SOUNDS = {}
-for (const n of ['ums', 'noise']) {
+const SOUNDS = was ? was.SOUNDS : {}
+for (const n of was ? [] : ['ums', 'noise']) {
   const files = ['before', 'after'].map((w) => path.join(from, `${n}-${w}.mp3`))
   files.forEach((f) => fs.copyFileSync(f, path.join(to, path.basename(f))))
   const a = peaks(files[0])
   SOUNDS[n] = { length: a.length, before: a.peaks, ...(n === 'noise' ? { after: peaks(files[1], a.top).peaks } : {}) }
 }
-const { words, clips } = read('ums-sound')
-Object.assign(SOUNDS.ums, { words: words.map(([w, a, b, um]) => [w, a, b, ...(um ? [1] : [])]), kept: clips.map((c) => c.map((v) => Math.round(v * 1000) / 1000)) })
+if (!was) {
+  const { words, clips } = read('ums-sound')
+  Object.assign(SOUNDS.ums, { words: words.map(([w, a, b, um]) => [w, a, b, ...(um ? [1] : [])]), kept: clips.map((c) => c.map((v) => Math.round(v * 1000) / 1000)) })
+}
 
 fs.writeFileSync(path.join(ROOT, 'src/shared/howto-pictures.ts'), `// Made by tools/howto (see its README): don't change it by hand.
 

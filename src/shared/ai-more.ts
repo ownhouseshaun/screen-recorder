@@ -4,7 +4,7 @@ import { isMark, nameThings, type AddedFile, type Names } from './ai-names.ts'
 import { withKeys, withoutKeys } from './key-labels.ts'
 import {
   activeClips, addAudioTrack, addClip, addSound, addVideoTrack, clipBoxHeight, clipEnd, cleanLook, detachSound, DISSOLVE, envDip, freezeFrame, FULL_BOX, insertClipPushing, insertGap, isFloating, isFree, LOOK_PRESETS, MAX_FREEZE, MAX_SPEED,
-  MIN_FREEZE, MIN_SPEED, moveClip, moveSound, newClipBase, newId, patchTrack, removeSpan, setClipSpeed, setSoundSpeed, soundEnd, speedSpan, splitClipAt, totalDuration, trackById, trimClip, trimSound, voiceMedia, windowCorner,
+  MIN_FREEZE, MIN_SPEED, moveClip, moveSound, newClipBase, newId, patchTrack, removeSpan, setClipSpeed, setSoundSpeed, snapEdge, soundEnd, speedSpan, splitClipAt, totalDuration, trackById, trimClip, trimSound, voiceMedia, windowCorner,
   type CleanSound, type Clip, type ClipShape, type Corner, type Look, type Overlay, type Project, type Sound, type Still, type TextOverlay
 } from './project.ts'
 import { correctWords, hasCaptions, setSegmentText, transcriptLines, withCaptions, withoutCaptions, withoutSilent, type Line, type LineWord } from './transcript.ts'
@@ -933,7 +933,7 @@ export function applyTimes(p: Project, steps: Step[], clock: Clock, ctx: ApplyMo
     if (!(b - a > 0.1)) continue
     const r = speedSpan(next, a, b, f.speed)
     next = r.project
-    if (r.by !== 1) clock.speed(a, b, r.by)
+    if (r.by !== 1) clock.speed(r.a, r.b, r.by)
   }
   for (const { a } of act(steps, 'piece_speed')) {
     for (const id of a.clips) {
@@ -981,7 +981,7 @@ export function applyTimes(p: Project, steps: Step[], clock: Clock, ctx: ApplyMo
   ]
   for (const { clip, at } of put.reverse()) {
     const D = totalDuration(next)
-    const t = Math.min(D, clock.at(at, true))
+    const t = snapEdge(next, Math.min(D, clock.at(at, true)))
     next = insertClipPushing(next, clip, t).project
     clock.open(t, clipEnd({ ...clip, start: 0 }))
   }

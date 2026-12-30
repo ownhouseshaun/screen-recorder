@@ -1,5 +1,5 @@
 import { clicksOnTimeline } from './auto-zoom.ts'
-import { envCut, MIN_SOUND, RECORDING_MIC, RECORDING_PC, removeSpan, soundEnd, type Project, type Sound } from './project.ts'
+import { envCut, MIN_SOUND, RECORDING_MIC, RECORDING_PC, removeSpan, snapSpan, soundEnd, type Project, type Sound } from './project.ts'
 import { hasCaptions, transcriptLines, withCaptions, type Line, type LineWord } from './transcript.ts'
 import { cutOf, isListed, type Word } from './words.ts'
 
@@ -97,7 +97,8 @@ export function takeOut(p: Project, spans: Span[], media: string[] = []): Projec
   const tied = belongs(p, new Set(media))
   let next: Project = { ...p, sounds: p.sounds.filter(tied) }
   let on = p.sounds.filter((s) => !tied(s))
-  for (const [a, b] of merged(spans).reverse()) {
+  for (const [from, to] of merged(spans).reverse()) {
+    const [a, b] = snapSpan(next, from, to)
     next = removeSpan(next, a, b)
     const cut = b - a
     on = on.flatMap((s): Sound[] => {

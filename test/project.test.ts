@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   activeClips, addAudioTrack, addClip, addSound, addVideoTrack, baseVideoTrack, clipEnd, clipLength, cutOverlays, deleteClip, detachSound,
   duplicateClip, duplicateSound, insertClipPushing, insertGap, isFree, isPlain, moveClip, moveSound, addCameraClip, clipBoxHeight, isFloating, newClipBase, newId, newProject, nearestFree, openGap,
-  overlayAlpha, patchTrack, removeSpan, removeTrack, setClipSpeed, setSoundSpeed, soundEnd, splitAt, totalDuration, trimClip, trimSound, videoTracks,
+  overlayAlpha, patchTrack, removeSpan, removeTrack, setClipSpeed, setSoundSpeed, soundEnd, speedSpan, splitAt, totalDuration, trimClip, trimSound, videoTracks,
   envAt, envCut, envDip, envOpen, envPut, envRamp, envRemove, envScale, envShift, envSplit, freezeFrame, isNeutralLook, cleanLook, lookMatrix, lookPresetId, LOOK_PRESETS, NO_LOOK, zoomState, type Clip, type Overlay, type Project, type Sound, type ZoomOverlay
 } from '../src/shared/project.ts'
 
@@ -509,4 +509,21 @@ test('the look matrix leaves a neutral picture alone, turns black and white grey
   assert.ok([0, 1, 2].every((j) => Math.abs(bw[j] - bw[5 + j]) < 1e-9 && Math.abs(bw[j] - bw[10 + j]) < 1e-9))
   const warm = lookMatrix({ ...NO_LOOK, warmth: 1 })
   assert.ok(warm[4] > 0 && warm[14] < 0, 'red up, blue down')
+})
+
+test('a cut that ends (or begins) a hair away from the edge of a piece still takes it out: a piece can’t be cut that close to its edge', () => {
+  const p = newProject({ duration: 28.733, width: 1600, height: 900, hasAudio: true })
+  assert.ok(Math.abs(totalDuration(removeSpan(p, 21, 28.7)) - 21) < 0.001, 'the end')
+  const start = removeSpan(p, 0.03, 5)
+  assert.ok(Math.abs(totalDuration(start) - 23.733) < 0.001, 'the start')
+  assert.equal(start.clips[0].start, 0)
+  // in the middle, between two pieces: no gap is left, not even of a few hundredths of a second
+  const two = splitAt(p, 10)!.project
+  const out = removeSpan(two, 5, 9.97)
+  assert.deepEqual(out.clips.map((c) => [c.start, Math.round(c.in * 1000) / 1000]), [[0, 0], [5, 10]])
+  // and what is further away is cut where it was asked
+  assert.ok(Math.abs(totalDuration(removeSpan(p, 21, 28.6)) - 21.133) < 0.001)
+  const fast = speedSpan(p, 0.02, 28.71, 2)
+  assert.ok(Math.abs(totalDuration(fast.project) - 28.733 / 2) < 0.001)
+  assert.equal(fast.project.clips.length, 1)
 })

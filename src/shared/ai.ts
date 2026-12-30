@@ -1,5 +1,5 @@
 import {
-  addClip, cleanLook, insertClipPushing, isFloating, LOOK_PRESETS, newClipBase, newId, removeSpan, SPEEDS, splitAt, totalDuration, windowCorner, zoomTarget,
+  addClip, cleanLook, insertClipPushing, isFloating, LOOK_PRESETS, newClipBase, newId, removeSpan, snapSpan, SPEEDS, splitAt, totalDuration, windowCorner, zoomTarget,
   type Clip, type Corner, type Look, type Overlay, type Project, type TextOverlay, type TitleCard, type ZoomOverlay
 } from './project.ts'
 import type { Look as Still } from './ai-look.ts'
@@ -661,11 +661,10 @@ export function applyVideoPlan(p: Project, plan: Plan, chosen: ReadonlySet<strin
   const parts = [...by('cut').flatMap((s) => s.spans ?? []), ...things.holes]
   const spans = mergeSpans([...parts, ...by('cut_ums').flatMap((s) => s.spans ?? []), ...by('cut_pauses').flatMap((s) => s.spans ?? []), ...by('cut_words').flatMap((s) => s.spans ?? [])])
   const media = Object.keys(p.transcripts ?? {})
-  for (const [a, b] of [...spans].reverse()) {
-    if (b <= a) continue
-    const to = Math.min(b, totalDuration(next) + 1e-6)
-    if (to <= a) continue
-    next = parts.some((x) => x[0] < b && x[1] > a) ? removeSpan(next, a, to) : takeOut(next, [[a, to]], media)
+  for (const [from, end] of [...spans].reverse()) {
+    if (end <= from || from >= totalDuration(next)) continue
+    const [a, to] = snapSpan(next, from, Math.min(end, totalDuration(next)))
+    next = parts.some((x) => x[0] < end && x[1] > from) ? removeSpan(next, a, to) : takeOut(next, [[a, to]], media)
     clock.cut(a, to)
   }
   const titles = by('title').map((s) => s.action as Extract<VideoAction, { op: 'title' }>)
