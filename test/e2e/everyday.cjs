@@ -131,6 +131,7 @@ async function launchReady() {
   }, 240000, 400)
   if (!s || s.state !== 'ready') throw new Error(`the update was not downloaded: ${JSON.stringify(s)}`)
   if ((await main.getAttribute('#settings-toggle', 'aria-expanded').catch(() => '')) !== 'true') await main.click('#settings-toggle').catch(() => {})
+  await main.click('#jump button[data-target=g-updates]').catch(() => {})
   await main.waitForSelector('#update-action', { state: 'attached', timeout: 10000 })
   return { app, main }
 }

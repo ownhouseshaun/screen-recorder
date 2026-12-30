@@ -175,11 +175,40 @@ async function save(patch: Partial<Settings>): Promise<void> {
   if (testing && AUDIO_KEYS.some((k) => k in patch)) void runAudioTest(true)
 }
 
+/** Settings has the window to itself while it is open (see .in-settings in styles.css). */
 function setSettingsOpen(open: boolean): void {
+  if (!open && listening) stopListening()
   el.settingsWrap.hidden = !open
   el.settingsToggle.setAttribute('aria-expanded', String(open))
-  prefSet('settingsOpen', open ? '1' : '0')
+  el.app.classList.toggle('in-settings', open)
   if (open) requestAnimationFrame(updateScrollState)
+}
+
+/** As high as Settings gets, on a screen with room enough. */
+const SETTINGS_ROOM = 520
+
+/** Shows one section of Settings: everything from its heading to the next one. */
+function showSection(id: string): void {
+  const buttons = [...el.jump.querySelectorAll<HTMLButtonElement>('button')]
+  const ids = buttons.map((b) => b.dataset.target)
+  if (!ids.includes(id)) return
+  let now = ''
+  for (const part of el.settingsBody.children) {
+    if (part === el.jump) continue
+    if (ids.includes(part.id)) now = part.id
+    part.classList.toggle('away', now !== id)
+  }
+  for (const b of buttons) {
+    b.classList.toggle('on', b.dataset.target === id)
+    b.setAttribute('aria-selected', String(b.dataset.target === id))
+  }
+  el.settingsBody.scrollTop = 0
+  updateScrollState()
+}
+
+const openSettings = (section: string): void => {
+  setSettingsOpen(true)
+  showSection(section)
 }
 
 function setTab(next: 'record' | 'shot'): void {
@@ -198,29 +227,19 @@ function renderTabs(): void {
   el.lastShot.hidden = !shot || !status?.lastShot
 }
 
-/** Fade + highlighted section chip for the scrolling settings area. */
+/** "scroll for more", as long as there is more of this section below. */
 function updateScrollState(): void {
   const body = el.settingsBody
   el.fade.classList.toggle('hide', body.scrollTop + body.clientHeight >= body.scrollHeight - 6)
-  const chips = [...el.jump.querySelectorAll<HTMLButtonElement>('button')]
-  const line = body.scrollTop + el.jump.offsetHeight + 16
-  let active = chips[0]
-  for (const c of chips) {
-    const g = document.getElementById(c.dataset.target ?? '')
-    if (g && g.offsetTop <= line) active = c
-  }
-  chips.forEach((c) => c.classList.toggle('on', c === active))
 }
 
-function setupSettingsScroll(): void {
+function setupSections(): void {
   el.settingsBody.addEventListener('scroll', updateScrollState, { passive: true })
-  new ResizeObserver(updateScrollState).observe(el.settingsBody)
-  el.jump.querySelectorAll<HTMLButtonElement>('button').forEach((c) =>
-    c.addEventListener('click', () => {
-      const g = document.getElementById(c.dataset.target ?? '')
-      if (g) el.settingsBody.scrollTo({ top: g.offsetTop - el.jump.offsetHeight - 4, behavior: 'smooth' })
-    })
-  )
+  // (also when a part of the section opens or closes)
+  const grown = new ResizeObserver(updateScrollState)
+  for (const part of [el.settingsBody, ...el.settingsBody.children]) grown.observe(part)
+  el.jump.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.addEventListener('click', () => showSection(b.dataset.target ?? '')))
+  showSection('g-rec')
 }
 
 // ---------- camera ----------
@@ -593,6 +612,8 @@ function renderLevels(levels: AudioLevels): void {
 }
 
 function renderStatus(s: RecordingStatus): void {
+  // something begins (also by its shortcut): the start window is what is needed then, and afterwards
+  if (s.state !== 'idle' && status?.state !== s.state && !el.settingsWrap.hidden && (!status || status.state === 'idle')) setSettingsOpen(false)
   status = s
   void syncCameraPreview()
   const recording = s.state === 'recording' || s.state === 'paused'
@@ -728,8 +749,7 @@ function bind(): void {
   el.updateNow.addEventListener('click', async () => {
     if (await runUpdateAction()) return
     // it can't be done now: to where it says why
-    setSettingsOpen(true)
-    requestAnimationFrame(() => requestAnimationFrame(() => el.jump.querySelector<HTMLButtonElement>('[data-target="g-updates"]')?.click()))
+    openSettings('g-updates')
   })
   el.updateAuto.addEventListener('change', () => void save({ autoUpdate: el.updateAuto.checked }))
   el.keepProjects.addEventListener('change', () => void save({ keepProjects: el.keepProjects.checked }))
@@ -753,23 +773,16 @@ function bind(): void {
     if (dir) await save({ shotDir: dir })
   })
   $('open-shot-dir').addEventListener('click', () => void api.openShotDir())
-  setupSettingsScroll()
+  setupSections()
   $('how-to').addEventListener('click', () => void api.openHowTo(tab === 'shot' ? 'shots' : undefined))
   api.onShowMe((to) => {
     if (to.tab) setTab(to.tab)
-    if (!to.settings) return void showMe(to.mark)
-    setSettingsOpen(true)
-    // (once the panel has grown, so there is something to scroll)
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      el.jump.querySelector<HTMLButtonElement>(`[data-target="${to.settings}"]`)?.click()
-      setTimeout(() => void showMe(to.mark), 700)
-    }))
+    if (to.settings) openSettings(to.settings)
+    else setSettingsOpen(false)
+    // (the window takes a moment to get its new size)
+    setTimeout(() => void showMe(to.mark), 300)
   })
-  api.onShowAiSettings(() => {
-    setSettingsOpen(true)
-    // once the panel has grown, so there is something to scroll
-    requestAnimationFrame(() => requestAnimationFrame(() => el.jump.querySelector<HTMLButtonElement>('[data-target="g-ai"]')?.click()))
-  })
+  api.onShowAiSettings(() => openSettings('g-ai'))
   el.countdown.addEventListener('change', () => void save({ countdown: Number(el.countdown.value) }))
   $('choose-dir').addEventListener('click', async () => {
     settings = await api.chooseOutputDir()
@@ -786,10 +799,10 @@ function bind(): void {
   // Size the window to its content, so it's compact with Settings closed and grows when opened.
   let last = 0
   new ResizeObserver(() => {
-    // The settings list takes what room is left under everything else, so the panel stays comfortably inside the screen.
+    // Settings takes the room there is, but the window stays comfortably inside the screen. It is as high for a short section as for a long one: the window keeps still.
     const room = Math.floor(window.screen.availHeight * 0.86) - (el.app.getBoundingClientRect().height - el.settingsBody.getBoundingClientRect().height)
-    const want = `${Math.max(120, Math.min(200, Math.floor(room)))}px`
-    if (el.settingsBody.style.maxHeight !== want) el.settingsBody.style.maxHeight = want
+    const want = `${Math.max(120, Math.min(SETTINGS_ROOM, Math.floor(room)))}px`
+    if (el.settingsBody.style.height !== want) el.settingsBody.style.height = want
     const h = Math.ceil(el.app.getBoundingClientRect().height)
     if (h !== last) {
       last = h
@@ -867,7 +880,6 @@ function showHint(text: string): void {
 
 async function init(): Promise<void> {
   bind()
-  setSettingsOpen(prefGet('settingsOpen') === '1')
   setProjectsOpen(prefGet('projectsOpen') === '1')
   el.projectsFold.addEventListener('click', () => setProjectsOpen(el.projectsBody.hidden))
   tab = prefGet('tab') === 'shot' ? 'shot' : 'record'

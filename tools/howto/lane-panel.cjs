@@ -95,7 +95,7 @@ run(async () => {
       let p = await snapPanel(panel)
       sound.put(await desk.draw('a', [p.layer]), { at: await at(p, '#settings-toggle'), see: [p.all] })
       await panel.click('#settings-toggle')
-      await panel.evaluate(() => { document.getElementById('settings-body').scrollTop = 0 })
+      await panel.click('#jump [data-target="g-rec"]')
       await sleep(1000)
       p = await snapPanel(panel)
       const tab = '#jump [data-target="g-audio"]'
@@ -111,9 +111,9 @@ run(async () => {
       const [, below] = p.on([0, 210, 0, 0])
       sound.put(await desk.draw('a', [p.layer]), { see: [[p.all[0], below, p.all[2], p.all[1] + p.all[3] - below]] })
       await panel.click('#test-audio').catch(() => undefined)
-      await panel.click('#pill-mic')
       await panel.click('#settings-toggle')
       await sleep(800)
+      await panel.click('#pill-mic')
     }
 
     // the frame of a part of the screen, and one window

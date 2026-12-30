@@ -197,20 +197,21 @@
           </svg>
           <span class="drawer-title">Settings</span>
           <span id="settings-summary" class="summary"></span>
+          <span class="drawer-done">Done</span>
           <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
         </button>
 
         <div id="settings-wrap" class="scroll-wrap" hidden>
         <div id="settings-body" class="drawer-body scroll">
-          <div id="jump" class="jump" role="tablist" aria-label="Jump to a settings section">
-            <button type="button" data-target="g-rec">Record</button>
-            <button type="button" data-target="g-video">Video</button>
-            <button type="button" data-target="g-audio">Audio</button>
-            <button type="button" data-target="g-saving">Saving</button>
-            <button type="button" data-target="g-shots">Screenshots</button>
-            <button type="button" data-target="g-keys">Shortcuts</button>
-            <button type="button" data-target="g-ai" title="AI helper" aria-label="AI helper">AI</button>
-            <button type="button" data-target="g-updates">Updates</button>
+          <div id="jump" class="jump" role="tablist" aria-label="Sections of the settings">
+            <button type="button" role="tab" data-target="g-rec">Record</button>
+            <button type="button" role="tab" data-target="g-video">Video</button>
+            <button type="button" role="tab" data-target="g-audio">Audio</button>
+            <button type="button" role="tab" data-target="g-saving">Saving</button>
+            <button type="button" role="tab" data-target="g-shots">Screenshots</button>
+            <button type="button" role="tab" data-target="g-keys">Shortcuts</button>
+            <button type="button" role="tab" data-target="g-ai" title="AI helper" aria-label="AI helper">AI</button>
+            <button type="button" role="tab" data-target="g-updates">Updates</button>
           </div>
           <h2 class="group-title" id="g-rec">Recording</h2>
 

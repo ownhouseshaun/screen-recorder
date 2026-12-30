@@ -881,12 +881,61 @@ select {
 .drawer-body.scroll {
   position: relative;
   border-top: 0;
-  /* the script lowers this further on a short screen, so the whole panel fits (see the resize observer in main.ts) */
-  max-height: 200px;
+  /* (its height comes from the script: as much as the screen has room for, see the resize observer in main.ts) */
   overflow-y: auto;
   padding-top: 0;
   scrollbar-width: thin;
   scrollbar-color: #444c5c transparent;
+}
+
+/* the sections that are not being shown */
+.drawer-body.scroll > .away {
+  display: none;
+}
+
+/* Settings has the window to itself while it is open; what the app has to say (a banner) stays */
+.app.in-settings > :not(.top):not(.banner):not(.drawer) {
+  display: none;
+}
+
+.in-settings .drawer-title {
+  font-size: 15px;
+}
+
+.in-settings .summary {
+  visibility: hidden;
+}
+
+.in-settings .drawer-head .chevron {
+  display: none;
+}
+
+.drawer-done {
+  display: none;
+  flex: none;
+  padding: 5px 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.in-settings .drawer-done {
+  display: block;
+}
+
+.in-settings .drawer-head:hover .drawer-done {
+  filter: brightness(1.12);
+}
+
+.in-settings .drawer-body > .group-title,
+.in-settings .drawer-body > .group-head {
+  margin-top: 4px;
+}
+
+.in-settings .group-title {
+  font-size: 14px;
 }
 
 .drawer-body.scroll::-webkit-scrollbar {

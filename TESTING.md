@@ -138,7 +138,8 @@ On real Windows computers, before anything goes near the live app (`.github/work
 
 ## Settings window
 
-- [ ] With Settings open, the window stays about the same height; scroll inside Settings, and the section names at the top jump to each section.
+- [ ] Open Settings: it has the window to itself, and each name at the top (Record … Updates) shows only its own settings; the window keeps its size. **Done** brings the start window back.
+- [ ] With Settings open, start a recording with the shortcut and stop it: the start window is there again, not Settings. Close Screen Snap with Settings open and start it again: the same.
 
 ## Updates
 

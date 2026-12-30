@@ -226,7 +226,7 @@ export const PAGES: Page[] = [
         { do: 'Click Shortcuts', turn: 'Click Shortcuts' },
         { do: 'Click the shortcut you want to change', turn: 'Click the shortcut for recording' },
         { do: 'Press the keys you want', more: 'One key such as F9, or several together.', turn: 'Press F9', act: 'key', key: 'F9' },
-        { do: 'Done: it works straight away, in every program' }
+        { do: 'Done: it works straight away, in every program', more: 'Press Done to go back to the start window.' }
       ],
       show: { in: 'panel', settings: 'g-keys', mark: '#key-record' }
     }],

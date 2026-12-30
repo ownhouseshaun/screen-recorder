@@ -716,47 +716,52 @@ async function save(app, editor, name) {
       await main.click('#settings-toggle')
       await main.waitForSelector('#settings-wrap:not([hidden])')
       await sleep(400)
-      const m = await main.evaluate(() => {
+      const look = () => main.evaluate(() => {
         const b = document.getElementById('settings-body')
-        return { clientH: b.clientHeight, scrollH: b.scrollHeight, app: Math.ceil(document.getElementById('app').getBoundingClientRect().height),
-          fadeHidden: document.getElementById('fade').classList.contains('hide'), win: window.innerHeight, avail: window.screen.availHeight }
+        const seen = (e) => e.getBoundingClientRect().height > 0
+        return {
+          room: b.clientHeight, more: b.scrollHeight > b.clientHeight + 6, fade: !document.getElementById('fade').classList.contains('hide'), app: Math.ceil(document.getElementById('app').getBoundingClientRect().height),
+          win: window.innerHeight, avail: window.screen.availHeight, on: [...document.querySelectorAll('#jump button.on')].map((x) => x.dataset.target).join(),
+          sections: [...document.querySelectorAll('#jump button')].map((x) => x.dataset.target).filter((id) => seen(document.getElementById(id))).join(),
+          behind: ['hero-record', 'hero-shot', 'tab-record', 'record'].filter((id) => seen(document.getElementById(id))).join(), done: seen(document.querySelector('.drawer-done')), top: b.scrollTop
+        }
       })
-      check('Settings: scroll inside a fixed-height area instead of growing the window', m.scrollH > m.clientH + 100 && m.clientH <= 250, JSON.stringify(m))
+      const m = await look()
+      check('Settings: open, it has the window to itself, with a button to go back', m.behind === '' && m.done && m.room >= Math.min(300, m.avail * 0.86 - 130), JSON.stringify(m))
       check('Settings open: the whole window stays compact (≤ 740 px)', m.app <= 740, `${m.app}px`)
       check('Settings open: the window leaves room on the screen (at most 87% of its usable height)', m.win <= Math.ceil(m.avail * 0.87) + 2, `${m.win}px of ${m.avail}px`)
-      check('Settings: "scroll for more" shows while there is more below', !m.fadeHidden)
       await shot(main, 'panel-settings-open')
-      await main.click('#jump button[data-target=g-keys]')
-      await sleep(1200)
-      const k = await main.evaluate(() => {
-        const b = document.getElementById('settings-body')
-        const g = document.getElementById('g-keys').getBoundingClientRect()
-        const r = b.getBoundingClientRect()
-        return { visible: g.top < r.bottom && g.bottom > r.top, atEnd: b.scrollTop + b.clientHeight >= b.scrollHeight - 6,
-          active: document.querySelector('#jump button.on')?.dataset.target, fadeHidden: document.getElementById('fade').classList.contains('hide') }
+      const wrong = [], ids = ['g-rec', 'g-video', 'g-audio', 'g-saving', 'g-shots', 'g-keys', 'g-ai', 'g-updates']
+      for (const id of ids) {
+        await main.click(`#jump button[data-target=${id}]`)
+        await sleep(120)
+        const v = await look()
+        if (v.sections !== id || v.on !== id || v.top !== 0 || v.win !== m.win || v.fade !== v.more) wrong.push(`${id}: ${JSON.stringify(v)}`)
+      }
+      check('Settings: each of the eight buttons shows its own section and nothing else, and the window keeps its size', !wrong.length, wrong.join(' | '))
+      // (what belongs to a section, by one thing in each of them)
+      const homes = await main.evaluate(() => {
+        const of = { countdown: 'g-rec', resolution: 'g-video', 'auto-zoom': 'g-video', mic: 'g-audio', 'test-audio': 'g-audio', 'keep-projects': 'g-saving', 'shot-format': 'g-shots', 'key-record': 'g-keys', 'ai-on': 'g-ai', 'update-check': 'g-updates' }
+        return Object.entries(of).filter(([id, g]) => {
+          document.querySelector(`#jump button[data-target=${g}]`).click()
+          return !document.getElementById(id)?.closest('.drawer-body > *:not(.away)')
+        }).map(([id]) => id)
       })
-      check('Settings: tapping a section name scrolls to it and highlights it', k.visible && k.active === 'g-keys', JSON.stringify(k))
-      const bottom = await main.evaluate(async () => {
-        const b = document.getElementById('settings-body')
-        b.scrollTop = b.scrollHeight
-        await new Promise((r) => setTimeout(r, 200))
-        return { atEnd: b.scrollTop + b.clientHeight >= b.scrollHeight - 6, fadeHidden: document.getElementById('fade').classList.contains('hide') }
-      })
-      check('Settings: the fade goes away at the very bottom', bottom.fadeHidden && bottom.atEnd, JSON.stringify(bottom))
+      check('Settings: every setting stands in its own section', !homes.length, homes.join(', '))
+      await main.click('#jump button[data-target=g-video]')
+      await sleep(150)
+      const long = await look()
+      await main.evaluate(() => { const b = document.getElementById('settings-body'); b.scrollTop = b.scrollHeight })
+      await sleep(200)
+      const end = await look()
+      check('Settings: "scroll for more" shows while there is more below, and goes away at the bottom', long.more && long.fade && !end.fade, JSON.stringify([long, end]))
       await shot(main, 'panel-settings-bottom')
-      const reach = await main.evaluate(async () => {
-        const b = document.getElementById('settings-body')
-        const seen = []
-        for (const id of ['g-rec', 'g-video', 'g-audio', 'g-saving', 'g-shots', 'g-keys', 'g-ai', 'g-updates']) {
-          const g = document.getElementById(id)
-          b.scrollTop = g.offsetTop - 50
-          await new Promise((r) => setTimeout(r, 50))
-          const gr = g.getBoundingClientRect(), br = b.getBoundingClientRect()
-          seen.push(gr.top < br.bottom && gr.bottom > br.top)
-        }
-        return seen
-      })
-      check('Settings: every section can be reached by scrolling', reach.every(Boolean), reach.join(','))
+      await main.click('#settings-toggle')
+      await sleep(400)
+      check('Settings: Done brings the start window back', (await main.isVisible('#record')) && (await main.isVisible('#tab-shot')) && (await main.isHidden('#settings-wrap')) && (await main.isHidden('.drawer-done')))
+      await main.click('#settings-toggle')
+      await sleep(300)
+      check('Settings: opened again it shows the section seen last', (await look()).on === 'g-video')
 
       // Shortcuts: safe defaults, and changeable
       log('--- shortcuts ---')
@@ -775,6 +780,7 @@ async function save(app, editor, name) {
       const labelOk = (await main.textContent('#key-record')).includes(caps0.hotkey) && (await main.textContent('#key-shot')).includes(caps0.shotHotkey)
       check('Shortcuts: settings show the current keys', labelOk, `${await main.textContent('#key-record')} | ${await main.textContent('#key-shot')}`)
 
+      await main.click('#jump button[data-target=g-keys]')
       await main.click('#key-record')
       check('Shortcuts: clicking a key box waits for the new keys', /Press the new keys/.test(await main.textContent('#key-record')))
       await main.keyboard.press('KeyQ')
@@ -1584,6 +1590,7 @@ async function save(app, editor, name) {
         await main.click('#tab-record')
         await main.click('#settings-toggle')
         await main.waitForSelector('#settings-wrap:not([hidden])')
+        await main.click('#jump button[data-target=g-saving]')
         await main.selectOption('#video-format', 'mov')
         await sleep(300)
         const hint = await main.textContent('#video-format-hint')
@@ -1856,9 +1863,12 @@ async function save(app, editor, name) {
       log('--- cancel during countdown ---')
       await setSettings(main, { countdown: 5, mode: 'fullscreen' })
       await main.click('#tab-record')
-      await main.click('#record')
+      await main.click('#settings-toggle')
+      await main.waitForSelector('#settings-wrap:not([hidden])')
+      await main.evaluate(() => void window.api.toggleRecording()) // (as the shortcut does it)
       const bar = await waitForWindow(app, 'bar.html')
       await bar.waitForSelector('#cancel:not([hidden])', { timeout: 15000 })
+      check('Settings: a recording that starts puts them away, so the start window is there afterwards', await main.evaluate(() => document.getElementById('settings-wrap').hidden))
       await bar.click('#cancel')
       await waitGone(app, 'bar.html', 15000)
       const st = await main.evaluate(() => window.api.getStatus())

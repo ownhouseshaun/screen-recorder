@@ -104,7 +104,7 @@ async function aiSettingsSuite({ main, check, shot, sleep, userData }) {
       const wide = [...document.querySelectorAll('#ai-more *')].filter((e) => e.getBoundingClientRect().right > b.getBoundingClientRect().right + 1)
       return { wide: wide.map((e) => e.id || e.className), body: b.clientHeight, win: window.innerHeight, avail: window.screen.availHeight }
     })
-    check('AI settings: everything fits the width, and scrolls inside the panel', fit.wide.length === 0 && fit.body <= 250 && fit.win <= Math.ceil(fit.avail * 0.87) + 2, JSON.stringify(fit))
+    check('AI settings: everything fits the width, and scrolls inside the panel', fit.wide.length === 0 && fit.body <= 520 && fit.win <= Math.ceil(fit.avail * 0.87) + 2, JSON.stringify(fit))
     await shot(main, 'ai-settings-anthropic')
 
     await main.click('#ai-providers button[data-value=openrouter]')
