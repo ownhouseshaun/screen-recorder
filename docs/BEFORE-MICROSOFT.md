@@ -28,3 +28,4 @@ What the owner asked for, and what was found on the way. The steps themselves ar
   `as-people-get-it.cjs`). The tools that build the app were renewed; electron-builder stays at 25 on purpose: 26 starts PowerShell in the installer and reads the folder to install in (`/D=`) differently.
 - [x] Ask AI does everything that can be done by hand, and makes new pictures (live since 1.1.326). Tried against a pretend service only: the first picture with a real OpenAI account is still to be made.
 - [x] Taking out the background noise no longer fails now and then on Windows (since 1.1.326): FFmpeg's noise remover crashed on a last block that is not full (`noiseRemover` in `src/shared/sounds/voice.ts`).
+- [x] Settings has the window to itself while it is open, one section at a time (live since 1.1.330).
