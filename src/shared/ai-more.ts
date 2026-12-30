@@ -4,7 +4,7 @@ import { isMark, nameThings, type AddedFile, type Names } from './ai-names.ts'
 import { withKeys, withoutKeys } from './key-labels.ts'
 import {
   activeClips, addAudioTrack, addClip, addSound, addVideoTrack, clipBoxHeight, clipEnd, cleanLook, detachSound, DISSOLVE, envDip, freezeFrame, FULL_BOX, insertClipPushing, insertGap, isFloating, isFree, LOOK_PRESETS, MAX_FREEZE, MAX_SPEED,
-  MIN_FREEZE, MIN_SPEED, moveClip, moveSound, newClipBase, newId, patchTrack, removeSpan, setClipSpeed, setSoundSpeed, snapEdge, soundEnd, speedSpan, splitClipAt, totalDuration, trackById, trimClip, trimSound, voiceMedia, windowCorner,
+  MIN_FREEZE, MIN_SPEED, moveClip, moveSound, moveSpan, newClipBase, newId, patchTrack, removeSpan, setClipSpeed, setSoundSpeed, snapEdge, soundEnd, speedSpan, splitClipAt, totalDuration, trackById, trimClip, trimSound, voiceMedia, windowCorner,
   type CleanSound, type Clip, type ClipShape, type Corner, type Look, type Overlay, type Project, type Sound, type Still, type TextOverlay
 } from './project.ts'
 import { correctWords, hasCaptions, setSegmentText, transcriptLines, withCaptions, withoutCaptions, withoutSilent, type Line, type LineWord } from './transcript.ts'
@@ -215,11 +215,11 @@ export function isCovered(p: Project, c: Clip, without: ReadonlySet<string> = ne
   return holesIn(p.clips.filter((x) => x.id !== c.id && !without.has(x.id)), c.start, clipEnd(c)).length === 0
 }
 
-/** The stretches between a and b in which none of these pieces plays. */
+/** The stretches between a and b in which none of these pieces fills the picture (a small window alone, like the face camera, doesn't). */
 function holesIn(clips: Clip[], a: number, b: number): Array<[number, number]> {
   const out: Array<[number, number]> = []
   let at = a
-  for (const c of [...clips].sort((x, y) => x.start - y.start)) {
+  for (const c of clips.filter((x) => !isFloating(x) && x.box.w >= 0.999).sort((x, y) => x.start - y.start)) {
     if (c.start > at + 0.02 && at < b) out.push([at, Math.min(b, c.start)])
     at = Math.max(at, clipEnd(c))
   }
@@ -380,6 +380,7 @@ export function checkMore(op: string, raw: Record<string, unknown>, p: Project, 
       if (!clips.length && !of.sounds.length && !of.marks.length && !of.captions && !of.keys) return nothing('Something to remove')
       const spans = holesAfter(p, new Set(clips.map((c) => c.id)))
       const saves = spans.reduce((m, [a, b]) => m + b - a, 0)
+      if (clips.length && D - saves < 0.5) return { note: 'That would remove the whole video, so it was left out.' }
       const what = [
         clips.length && said(clips, clips[0].card ? `the title “${short(clips[0].card.title, 30)}”` : `“${short(clips[0].name)}” (${span(clips[0].start, clipEnd(clips[0]))})`, 'pieces'),
         of.sounds.length && said(of.sounds, `the sound “${short(of.sounds[0].name)}”`, 'sounds'), of.marks.length && said(of.marks, nameOf(of.marks[0]), 'things on the picture'), of.captions && 'the captions', of.keys && 'the shortcuts'
@@ -873,27 +874,36 @@ function shapeWindow(p: Project, a: Extract<MoreAction, { op: 'window' }>, ctx: 
   })
 }
 
-/** Then what goes, moves or is copied without making the video longer; what is left empty comes back as `holes`. */
-export function applyThings(p: Project, steps: Step[]): { project: Project; holes: Array<[number, number]>; carried: Array<{ clip: Clip; to: number }> } {
+/** A part of the video that changes places: from, to, and where it goes; `last`: to the very end. */
+export interface Moved { from: number; to: number; at: number; last: boolean }
+
+/** Then what goes, moves or is copied without making the video longer; what is left empty comes back as `holes`, and what has to wait until the times are done as `carried` and `moved`. */
+export function applyThings(p: Project, steps: Step[]): { project: Project; holes: Array<[number, number]>; carried: Array<{ clip: Clip; to: number }>; moved: Moved[] } {
   let next = p
+  const D = totalDuration(p)
+  // "to the end" of the video: it ends there, or nobody would see or hear it
+  const late = (to: number, length: number): number => (to >= D - 0.05 ? Math.max(0, D - length) : to)
+  const put = (o: Overlay, to: number): Overlay => {
+    const start = late(to, o.end - o.start)
+    return { ...o, start, end: Math.min(Math.max(D, start + 0.1), start + (o.end - o.start)) }
+  }
   const gone = new Set(act(steps, 'remove').flatMap(({ a }) => a.clips))
   const carried: Array<{ clip: Clip; to: number }> = []
+  const moved: Moved[] = []
   for (const { a } of act(steps, 'move')) {
-    if (a.kind === 'mark') next = { ...next, overlays: next.overlays.map((o) => (o.id === a.id ? { ...o, start: a.to, end: a.to + (o.end - o.start), ...(o.kind === 'zoom' && o.auto ? { auto: 'changed' as const } : {}) } : o)) }
-    else if (a.kind === 'sound') next = placeSound(next, a.id, a.to)
+    if (a.kind === 'mark') next = { ...next, overlays: next.overlays.map((o) => (o.id === a.id ? { ...put(o, a.to), ...(o.kind === 'zoom' && o.auto ? { auto: 'changed' as const } : {}) } : o)) }
+    else if (a.kind === 'sound') next = placeSound(next, a.id, late(a.to, next.sounds.find((s) => s.id === a.id)?.length ?? 0))
     else if (!gone.has(a.id)) {
       const c = next.clips.find((x) => x.id === a.id)
-      if (c && a.own) {
-        carried.push({ clip: c, to: a.to })
-        gone.add(a.id)
-      } else if (c) next = moveClip(next, a.id, c.track, a.to) ?? next
+      if (c && a.own) moved.push({ from: c.start, to: clipEnd(c), at: a.to, last: a.to >= D - 0.05 })
+      else if (c) next = moveClip(next, a.id, c.track, a.to) ?? next
     }
   }
   for (const { a } of act(steps, 'copy')) {
-    if (a.kind === 'mark') next = { ...next, overlays: [...next.overlays, ...next.overlays.filter((o) => o.id === a.id).map((o): Overlay => ({ ...(JSON.parse(JSON.stringify(o)) as Overlay), id: newId('o'), start: a.to, end: a.to + (o.end - o.start) }))] }
+    if (a.kind === 'mark') next = { ...next, overlays: [...next.overlays, ...next.overlays.filter((o) => o.id === a.id).map((o): Overlay => ({ ...put(JSON.parse(JSON.stringify(o)) as Overlay, a.to), id: newId('o') }))] }
     else if (a.kind === 'sound') {
       const s = next.sounds.find((x) => x.id === a.id)
-      if (s) next = addSound(next, { ...s, id: newId('s'), start: a.to }).project
+      if (s) next = addSound(next, { ...s, id: newId('s'), start: late(a.to, s.length) }).project
     } else {
       const c = next.clips.find((x) => x.id === a.id)
       if (c && isCovered(p, c)) next = addClip(next, { ...(JSON.parse(JSON.stringify(c)) as Clip), id: newId('c') }, a.to).project
@@ -906,7 +916,20 @@ export function applyThings(p: Project, steps: Step[]): { project: Project; hole
     if (a.captions) next = withoutCaptions(next)
   }
   if (gone.size && next.clips.some((c) => !gone.has(c.id))) next = { ...next, clips: next.clips.filter((c) => !gone.has(c.id)) }
-  return { project: next, holes, carried }
+  return { project: next, holes, carried, moved }
+}
+
+/** Very last of what has to do with time: the parts that change places, with everything that was done to them. */
+export function applyMoves(p: Project, moved: Moved[], clock: Clock): Project {
+  let next = p
+  const maps: Array<(t: number, end?: boolean) => number> = []
+  const now = (t: number, end = false): number => maps.reduce((x, f) => f(x, end), clock.at(t, end))
+  for (const m of moved) {
+    const r = moveSpan(next, now(m.from), now(m.to, true), m.last ? totalDuration(next) : now(m.at))
+    next = r.project
+    maps.push(r.map)
+  }
+  return next
 }
 
 function placeSound(p: Project, id: string, to: number): Project {

@@ -4,7 +4,7 @@ import {
 } from './project.ts'
 import type { Look as Still } from './ai-look.ts'
 import {
-  applyFirst, applyLast, applyThings, applyTimes, captionStyle, checkMore, clamp, Clock, clockText, colorOf, isMore, num, placeAt, r4, rowsHigh, SPOTS, str, styleCaptions, targets,
+  applyFirst, applyLast, applyMoves, applyThings, applyTimes, captionStyle, checkMore, clamp, Clock, clockText, colorOf, isMore, num, placeAt, r4, rowsHigh, SPOTS, str, styleCaptions, targets,
   type CaptionStyle, type CardPatch, type MoreAction, type Ready, type Spot, type Step
 } from './ai-more.ts'
 import { nameThings, type AddedFile } from './ai-names.ts'
@@ -670,6 +670,7 @@ export function applyVideoPlan(p: Project, plan: Plan, chosen: ReadonlySet<strin
   const titles = by('title').map((s) => s.action as Extract<VideoAction, { op: 'title' }>)
   next = applyTimes(next, more, clock, mctx, things.carried, titles.flatMap((a) => (typeof a.at === 'number' ? [{ clip: titleClip(a, ctx, ctx.size), at: a.at }] : [])))
   next = applyLast(next, more, clock, mctx)
+  next = applyMoves(next, things.moved, clock)
   for (const s of by('look')) {
     const a = s.action as Extract<VideoAction, { op: 'look' }>
     if (!a.clips) next = { ...next, clips: next.clips.map((c) => (c.kind !== 'image' && !isFloating(c) ? { ...c, look: a.look } : c)) }

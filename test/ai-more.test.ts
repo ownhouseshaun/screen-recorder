@@ -4,7 +4,7 @@ import { applyVideoPlan, lengthAfter, resolveVideoPlan, type ApplyContext, type 
 import { Clock, colorOf, findWords, placeAt } from '../src/shared/ai-more.ts'
 import { nameThings, type AddedFile } from '../src/shared/ai-names.ts'
 import {
-  addCameraClip, addClip, addSound, clipEnd, envAt, isFullBox, newClipBase, newProject, soundEnd, speedSpan, totalDuration, type Clip, type Overlay, type Project, type TextOverlay
+  addCameraClip, addClip, addSound, clipEnd, envAt, isFullBox, newClipBase, newProject, soundEnd, speedSpan, splitAt, totalDuration, type Clip, type Overlay, type Project, type TextOverlay
 } from '../src/shared/project.ts'
 import { putTranscript, transcriptLines, withCaptions } from '../src/shared/transcript.ts'
 
@@ -328,4 +328,74 @@ test('answers full of nonsense never throw and never change anything', () => {
       assert.ok(out.overlays.every((o) => Number.isFinite(o.start) && Number.isFinite(o.end)), `${op} with ${JSON.stringify(v)}`)
     }
   }
+})
+
+test('"to the end" means that it ends with the video, for what lies over it and for a sound', () => {
+  const p = { ...addSound(base(), { id: 's1', origin: 'music', media: 'm1', name: 'song.mp3', duration: 20, offset: 0, start: 0, length: 20, speed: 1, volume: 1, fadeIn: 0, fadeOut: 0, loop: false, duck: false }).project, overlays: [mark({}), comment()] }
+  const moved = doIt(p, [{ op: 'move', of: 'M1', to: 'end' }, { op: 'copy', of: 'M2', to: 'end' }, { op: 'move', of: 'S1', to: 'end' }])
+  const [arrow, , copy] = moved.overlays
+  near(arrow.start, 56)
+  near(arrow.end, 60)
+  near(copy.start, 56)
+  near(copy.end, 60)
+  near(moved.sounds[0].start, 40)
+  // a time near the end is kept, and what would come after the video goes
+  const late = doIt(p, [{ op: 'move', of: 'M1', to: 58 }]).overlays[0]
+  near(late.start, 58)
+  near(late.end, 60)
+})
+
+test('a faster stretch with very short pieces in it: none gets shorter than a piece can be, none lies on top of another, and there is no gap', () => {
+  let p = base()
+  // as after taking out a lot of "ums": pieces of 0.3 s between long ones
+  const one = p.clips[0]
+  const parts = [[0, 5], [6, 6.3], [7, 7.2], [8, 14], [15, 15.3], [20, 60]]
+  let at = 0
+  p = { ...p, clips: parts.map(([a, b], i) => { const c = { ...one, id: `c${i}`, in: a, out: b, start: at }; at += b - a; return c }) }
+  for (const [from, to, by] of [[4, 12, 6], [5, 11.8, 8], [5.05, 5.4, 8], [0, at, 8], [5.1, 20, 5]]) {
+    const r = speedSpan(p, from, to, by)
+    const clips = [...r.project.clips].sort((a, b) => a.start - b.start)
+    const what = `${from}–${to} at ${by}×`
+    for (const c of clips) assert.ok((c.out - c.in) / c.speed >= 0.1 - 1e-6, `${what}: ${(c.out - c.in) / c.speed} s`)
+    clips.slice(1).forEach((c, i) => near(c.start, clipEnd(clips[i]), 1e-6, what))
+    near(totalDuration(r.project), at - (r.b - r.a) * (1 - 1 / r.by), 1e-6, what)
+  }
+})
+
+test('a part of the video that is moved takes everything along: the face camera, its zoom, its comments, and what else the plan does to it', () => {
+  let p = withCam()
+  p = splitAt(p, 40)!.project
+  p = { ...p, overlays: [mark({ id: 'z', kind: 'zoom', x: 0.2, y: 0.2, w: 0.5, h: 0.5, start: 45, end: 50 } as never), comment({ start: 10, end: 14 }), mark({ id: 'logo', start: 0, end: 60 })] }
+  p = addSound(p, { id: 's1', origin: 'music', media: 'm1', name: 'song.mp3', duration: 90, offset: 0, start: 0, length: 60, speed: 1, volume: 0.4, fadeIn: 1, fadeOut: 2, loop: false, duck: true }).project
+  const second = [...nameThings(p, files).pieces].find(([, c]) => c.kind === 'recording' && c.start > 39)![0]
+  const first = [...nameThings(p, files).pieces].find(([, c]) => c.kind === 'recording' && c.start < 1)![0]
+  const cam = (q: Project): Clip[] => q.clips.filter((c) => c.media === 'camera').sort((a, b) => a.start - b.start)
+  const out = doIt(p, [{ op: 'move', of: second, to: 'start' }])
+  near(totalDuration(out), 60)
+  assert.deepEqual(recording(out).map((c) => [Math.round(c.start), Math.round(c.in)]), [[0, 40], [20, 0]])
+  assert.deepEqual(cam(out).map((c) => [Math.round(c.start), Math.round(c.in)]), [[0, 40], [20, 0]], 'the face still says what is on the screen')
+  near(out.overlays.find((o) => o.id === 'z')!.start, 5)
+  near(out.overlays.find((o) => o.id === 'o2')!.start, 30)
+  assert.deepEqual([out.overlays.find((o) => o.id === 'logo')!.start, out.overlays.find((o) => o.id === 'logo')!.end], [0, 60])
+  assert.deepEqual([out.sounds[0].start, out.sounds[0].length], [0, 60], 'the music plays on')
+  // (one that is there only some of the time is divided: every moment looks as it did)
+  const some = doIt({ ...p, overlays: [mark({ start: 30, end: 50 })] }, [{ op: 'move', of: second, to: 'start' }]).overlays
+  assert.deepEqual(some.map((o) => [o.start, o.end]).sort((x, y) => x[0] - y[0]), [[0, 10], [50, 60]])
+  assert.notEqual(some[0].id, some[1].id)
+  // the same the other way round
+  const other = doIt(p, [{ op: 'move', of: first, to: 'end' }])
+  assert.deepEqual(recording(other).map((c) => [Math.round(c.start), Math.round(c.in)]), [[0, 40], [20, 0]])
+  // and with a cut and a new comment in the part that moves
+  const more = doIt(p, [{ op: 'cut', from: 50, to: 55 }, { op: 'move', of: second, to: 'start' }, { op: 'comment', text: 'Here', at: 57, seconds: 2 }])
+  near(totalDuration(more), 55)
+  assert.deepEqual(recording(more).map((c) => [Math.round(c.start), Math.round(c.in)]), [[0, 40], [10, 55], [15, 0]])
+  near(more.overlays.find((o) => 'text' in o && o.text === 'Here')!.start, 12)
+})
+
+test('a part that is removed goes with the face camera over it, like the Delete button does it', () => {
+  const p = splitAt(withCam(), 40)!.project
+  const second = [...nameThings(p, files).pieces].find(([, c]) => c.kind === 'recording' && c.start > 39)![0]
+  const out = doIt(p, [{ op: 'remove', of: second }])
+  near(totalDuration(out), 40)
+  assert.ok(out.clips.every((c) => clipEnd(c) <= 40.001))
 })

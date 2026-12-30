@@ -245,7 +245,7 @@ export class AskAi {
       const a = s.action
       if (a.op === 'freeze') {
         tell('Taking the picture to hold…')
-        const got = await api.grabFrame({ media: a.media, time: a.source, crop: a.media === 'recording' ? (crop ? crop.crop : project.crop) : null })
+        const got = await api.grabFrame({ media: a.media, time: a.source, crop: a.media === 'recording' ? (crop ? crop.crop : project.crop) : null }).catch(() => ({ error: 'the picture could not be taken.' }))
         if ('error' in got) plan.notes.push(`${s.title}: ${got.error}`)
         else {
           this.actions.know([got])

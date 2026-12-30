@@ -527,3 +527,18 @@ test('a cut that ends (or begins) a hair away from the edge of a piece still tak
   assert.ok(Math.abs(totalDuration(fast.project) - 28.733 / 2) < 0.001)
   assert.equal(fast.project.clips.length, 1)
 })
+
+test('a cut takes out all of it, also a bit of a piece that is shorter than a piece can be', () => {
+  const p = splitAt(newProject({ duration: 20, width: 1600, height: 900, hasAudio: true }), 10)!.project
+  for (const [a, b] of [[8, 10.07], [9.93, 12], [9.93, 10.07]]) {
+    const q = removeSpan(p, a, b)
+    assert.ok(Math.abs(totalDuration(q) - (20 - b + a)) < 0.001, `${a}–${b}`)
+    assert.ok(q.clips.every((c) => c.out <= a + 0.001 || c.in >= b - 0.001), `${a}–${b}: nothing of it is left: ${JSON.stringify(q.clips.map((c) => [c.in, c.out]))}`)
+    const row = [...q.clips].sort((x, y) => x.start - y.start)
+    row.slice(1).forEach((c, i) => assert.ok(Math.abs(c.start - (row[i].start + row[i].out - row[i].in)) < 0.001, `${a}–${b}: no gap, nothing on top of another`))
+  }
+  // the same stretch played faster: the bit goes with it
+  const r = speedSpan(p, 8, 10.07, 2)
+  assert.ok(Math.abs(totalDuration(r.project) - (20 - 2.07 / 2)) < 0.001)
+  assert.ok(r.project.clips.every((c) => (c.out - c.in) / c.speed >= 0.1 - 1e-6))
+})

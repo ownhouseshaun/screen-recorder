@@ -901,7 +901,8 @@ export function removeSpan(p: Project, from: number, to: number): Project {
   const split = splitEverythingAt(splitEverythingAt(p, a, true), b, true)
   const clips: Clip[] = []
   for (const c of split.clips) {
-    const e = clipEnd(c)
+    // (what it really plays: a bit that was just cut off can be shorter than a piece may be)
+    const e = c.start + (c.out - c.in) / c.speed
     if (c.start >= a - EPS && e <= b + EPS) continue
     clips.push(c.start >= b - EPS ? { ...c, start: c.start - cut } : c)
   }
@@ -915,6 +916,82 @@ export function removeSpan(p: Project, from: number, to: number): Project {
 }
 
 /**
+ * Moves the stretch [from, to) of the whole video to the moment `at`: every piece in it, the sounds that belong to them, and what lies over them. What was between moves up.
+ * Music stays where it is. `map` says where a moment is now (`end`: it is the end of something).
+ */
+export function moveSpan(p: Project, from: number, to: number, at: number): { project: Project; map: (t: number, end?: boolean) => number } {
+  const [a, b] = snapSpan(p, from, to)
+  const t = snapEdge(p, clamp(at, 0, totalDuration(p)))
+  if (b - a < MIN_CLIP || (t >= a - EPS && t <= b + EPS)) return { project: p, map: (x) => x }
+  // two stretches beside each other change places
+  const [lo, mid, hi] = t < a ? [t, a, b] : [a, b, t]
+  const [later, earlier] = [hi - mid, mid - lo]
+  const map = (x: number, end = false): number => {
+    const y = end ? x - 2 * EPS : x
+    return y >= mid - EPS && y < hi - EPS ? x - earlier : y >= lo - EPS && y < mid - EPS ? x + later : x
+  }
+  const own = (s: Sound): boolean => s.origin !== 'music'
+  const split = [lo, mid, hi].reduce((q, x) => splitEverythingAt(q, x, true), { ...p, sounds: p.sounds.filter(own) })
+  // (a piece belongs to the stretch its middle is in: right beside an edge nothing can be cut in two)
+  const by = (start: number, end: number): number => map((start + end) / 2) - (start + end) / 2
+  const clips = split.clips.map((c) => ({ ...c, start: Math.max(0, c.start + by(c.start, clipEnd(c))) }))
+  const sounds = split.sounds.map((s) => ({ ...s, start: Math.max(0, s.start + by(s.start, soundEnd(s))) }))
+  const overlays = p.overlays.flatMap((o) => {
+    // what is there all the time (a logo) stays; what lies over only a part of it is divided, so every moment looks as it did
+    if (o.end <= lo + EPS || o.start >= hi - EPS || (o.start <= lo + EPS && o.end >= hi - EPS)) return [o]
+    const parts = [[-Infinity, lo], [lo, mid], [mid, hi], [hi, Infinity]].map(([x, y]) => [Math.max(o.start, x), Math.min(o.end, y)]).filter(([x, y]) => y - x > EPS)
+    const worth = parts.filter(([x, y]) => y - x >= 0.3)
+    return (worth.length ? worth : parts.slice(0, 1)).map(([x, y], n) => ({ ...o, ...(n ? { id: newId('o') } : {}), start: map(x), end: map(x) + y - x }))
+  })
+  return { project: { ...split, clips: noTouching(clips), sounds: [...sounds, ...p.sounds.filter((s) => !own(s))], overlays }, map }
+}
+
+/** Takes away the hair by which a piece begins before the one in front of it has ended. */
+function noTouching(clips: Clip[]): Clip[] {
+  const now = new Map(clips.map((c) => [c.id, c]))
+  for (const track of new Set(clips.map((c) => c.track))) {
+    let end = 0
+    for (const c of clips.filter((x) => x.track === track).sort((x, y) => x.start - y.start)) {
+      const over = end - c.start
+      const next = over > EPS && over < MIN_CLIP && clipLength(c) - over >= MIN_CLIP ? { ...c, start: end, in: c.in + over * c.speed } : c
+      now.set(c.id, next)
+      end = clipEnd(next)
+    }
+  }
+  return clips.map((c) => now.get(c.id)!)
+}
+
+/**
+ * A piece can't be shown for less than MIN_CLIP. One between `a` and `b` that would be (it was short, and now it is fast) goes, and the piece beside it is shown that hair
+ * longer, by playing it a little slower: so there is no gap, and nothing lies on top of something else.
+ */
+function noSlivers(clips: Clip[], a: number, b: number): Clip[] {
+  const long = (c: Clip): number => (c.out - c.in) / c.speed
+  const slower = (c: Clip, start: number, length: number): Clip => {
+    const by = length / long(c)
+    return { ...c, start, speed: c.speed / by, volEnv: envScale(c.volEnv, by), showEnv: envScale(c.showEnv, by) }
+  }
+  const inside = (c: Clip): boolean => c.start >= a - EPS && c.start + long(c) <= b + EPS
+  const gone = new Set<string>()
+  const now = new Map(clips.map((c) => [c.id, c]))
+  for (const track of new Set(clips.map((c) => c.track))) {
+    const row = clips.filter((c) => c.track === track && inside(c)).sort((x, y) => x.start - y.start).map((c) => c.id)
+    row.forEach((id, i) => {
+      const c = now.get(id)!
+      if (long(c) >= MIN_CLIP - EPS) return
+      const before = row.slice(0, i).reverse().find((x) => !gone.has(x))
+      const prev = before ? now.get(before)! : null
+      const next = i + 1 < row.length ? now.get(row[i + 1])! : null
+      if (prev && Math.abs(prev.start + long(prev) - c.start) < 0.01) now.set(prev.id, slower(prev, prev.start, c.start + long(c) - prev.start))
+      else if (next && Math.abs(c.start + long(c) - next.start) < 0.01) now.set(next.id, slower(next, c.start, next.start + long(next) - c.start))
+      else if (!next || next.start >= c.start + MIN_CLIP) return
+      gone.add(id)
+    })
+  }
+  return gone.size ? clips.filter((c) => !gone.has(c.id)).map((c) => now.get(c.id)!) : clips
+}
+
+/**
  * Plays the stretch [a, b) of the whole video `by` times as fast (0.5 = half as fast): every piece in it, and the sounds that belong to them. What comes after moves up (or
  * back). Music plays on at its own speed and only ends earlier or later. Gives the new video, and what was really done: a piece can't go beyond MAX_SPEED.
  */
@@ -924,13 +1001,15 @@ export function speedSpan(p: Project, from: number, to: number, by: number): { p
   const song = p.sounds.filter((s) => !own(s))
   const split = splitEverythingAt(splitEverythingAt({ ...p, sounds: p.sounds.filter(own) }, a, true), b, true)
   const inside = (start: number, end: number): boolean => start >= a - EPS && end <= b + EPS
-  const speeds = [...split.clips.filter((c) => inside(c.start, clipEnd(c))), ...split.sounds.filter((s) => inside(s.start, soundEnd(s)))].map((x) => x.speed)
+  // (what a piece really plays: a bit that was just cut off can be shorter than a piece may be)
+  const end = (c: Clip): number => c.start + (c.out - c.in) / c.speed
+  const speeds = [...split.clips.filter((c) => inside(c.start, end(c))), ...split.sounds.filter((s) => inside(s.start, soundEnd(s)))].map((x) => x.speed)
   if (!speeds.length || b - a < MIN_CLIP) return { project: p, by: 1, a, b }
-  const k = clamp(by, MIN_SPEED / Math.min(...speeds), MAX_SPEED / Math.max(...speeds))
+  const k = clamp(by, MIN_SPEED / Math.min(...speeds), Math.min(MAX_SPEED / Math.max(...speeds), (b - a) / MIN_CLIP))
   if (Math.abs(k - 1) < 1e-3) return { project: p, by: 1, a, b }
   const less = (b - a) * (1 - 1 / k)
   const at = (t: number): number => (t <= a ? t : t >= b ? t - less : a + (t - a) / k)
-  const clips = split.clips.map((c) => (!inside(c.start, clipEnd(c)) ? { ...c, start: at(c.start) } : { ...c, start: at(c.start), speed: c.speed * k, volEnv: envScale(c.volEnv, 1 / k), showEnv: envScale(c.showEnv, 1 / k) }))
+  const clips = noSlivers(split.clips.map((c) => (!inside(c.start, end(c)) ? { ...c, start: at(c.start) } : { ...c, start: at(c.start), speed: c.speed * k, volEnv: envScale(c.volEnv, 1 / k), showEnv: envScale(c.showEnv, 1 / k) })), a, at(b))
   const sounds = split.sounds.map((s) => (!inside(s.start, soundEnd(s)) ? { ...s, start: at(s.start) } : { ...s, start: at(s.start), speed: s.speed * k, length: s.length / k, volEnv: envScale(s.volEnv, 1 / k) }))
   const songs = song.map((s) => ({ ...s, start: at(s.start), length: s.loop || k > 1 ? Math.max(MIN_SOUND, at(soundEnd(s)) - at(s.start)) : s.length }))
   const overlays = p.overlays.map((o) => ({ ...o, start: at(o.start), end: at(o.end) })).filter((o) => o.end - o.start >= 0.1)

@@ -390,7 +390,7 @@ export class Actions {
         this.onCleaning()
       })
       const words = (s.project.transcripts?.[m]?.segments ?? []).flatMap((x) => (x.words ?? []).map((w): [number, number] => [w.a, w.b]))
-      const r = await api.cleanSound({ media: m, how, words })
+      const r = await api.cleanSound({ media: m, how, words }).catch(() => ({ ok: false as const, error: 'Something went wrong while the noise was taken out.' }))
       off()
       this.cleaning = null
       s.emit('media')

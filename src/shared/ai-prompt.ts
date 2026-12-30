@@ -107,8 +107,8 @@ Cutting and time
 - {"op":"freeze","at":30,"seconds":3}  hold the picture still at that moment; the rest comes later.
 - {"op":"split","at":60}  cut the video in two pieces at that time without removing anything.
 - {"op":"trim","of":"S1","from":5,"to":20}  play a sound or a small window only between those times.
-- {"op":"move","of":"P2","to":30} and {"op":"copy","of":"M1","to":40}  move or copy a piece, a sound or something on the picture to another time ("start" and "end" work too).
-- {"op":"remove","of":["M2","S1"]}  take something away.
+- {"op":"move","of":"P2","to":30} and {"op":"copy","of":"M1","to":40}  move or copy a piece, a sound or something on the picture to another time ("start" and "end" work too). A piece that is moved takes the face camera, the zooms and the comments over it along, so don't move those as well.
+- {"op":"remove","of":["M2","S1"]}  take something away. When a piece goes, the video closes up, and what lies over that piece goes too.
 
 Adding
 - {"op":"picture","prompt":"...","at":"start","seconds":3,"size":"full"}  have a NEW picture made by an AI that draws, and show it. Write in "prompt" everything it has to know, in English: what is in it, the style, the colours, and any words that must be in it, between quotes. "size":"full" fills the screen and is put in between (the rest comes later; with "over":true it covers the video instead); "size":"small" with "width":30 (percent of the screen) and "spot" is a window over the video. "shape" is "wide", "square" or "tall". It costs the person money, so use it only when they ask for a picture, drawing, photo or illustration to be made.
