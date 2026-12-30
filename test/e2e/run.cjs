@@ -755,6 +755,24 @@ async function save(app, editor, name) {
         }).map(([id]) => id)
       })
       check('Settings: every setting stands in its own section', !homes.length, homes.join(', '))
+      // (seen in a recording of the owner's screen: "...edit them again533 MB of disk", all in capitals)
+      const glued = await main.evaluate(async () => {
+        const bad = []
+        for (const b of document.querySelectorAll('#jump button')) {
+          b.click()
+          await new Promise((r) => setTimeout(r, 60))
+          for (const hint of document.querySelectorAll('.drawer-body .label .hint')) {
+            if (!hint.getBoundingClientRect().height || !hint.textContent) continue
+            const words = document.createRange()
+            words.setStart(hint.parentElement.firstChild, 0)
+            words.setEndBefore(hint)
+            const c = getComputedStyle(hint)
+            if (hint.getBoundingClientRect().top < words.getBoundingClientRect().bottom - 1 || c.textTransform !== 'none') bad.push(hint.id || hint.textContent.slice(0, 30))
+          }
+        }
+        return bad
+      })
+      check('Settings: a note about a setting stands under it, in ordinary letters', !glued.length, glued.join(', '))
       await main.click('#jump button[data-target=g-video]')
       await sleep(150)
       const long = await look()
@@ -766,8 +784,30 @@ async function save(app, editor, name) {
       await main.click('#settings-toggle')
       await sleep(400)
       check('Settings: Done brings the start window back', (await main.isVisible('#record')) && (await main.isVisible('#tab-shot')) && (await main.isHidden('#settings-wrap')) && (await main.isHidden('.drawer-done')))
-      await main.click('#settings-toggle')
-      await sleep(300)
+      // The window can take half a second to get bigger (seen on the owner's computer): what was asked for has to be on the screen before that, and nothing may jump meanwhile.
+      await app.evaluate(({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('index.html'))
+        const real = w.setContentSize.bind(w)
+        global.grown = []
+        w.setContentSize = (...a) => { global.grown.push(Date.now()); setTimeout(() => real(...a), 500) }
+        global.growAsBefore = () => { delete w.setContentSize }
+      })
+      const slow = await main.evaluate(async () => {
+        const frame = () => new Promise((r) => requestAnimationFrame(() => r(Date.now())))
+        const wide = () => document.documentElement.clientWidth
+        const was = wide()
+        document.getElementById('settings-toggle').click()
+        await frame() // (what is drawn in this one is on the screen when the next one begins)
+        const drawn = await frame()
+        const widths = []
+        for (let i = 0; i < 12; i++) { await frame(); widths.push(wide()) }
+        return { drawn, was, widths: [...new Set(widths)], high: document.getElementById('app').getBoundingClientRect().height > innerHeight + 20, done: document.querySelector('.drawer-done').getBoundingClientRect().height > 0 }
+      })
+      await sleep(900)
+      const grown = await app.evaluate(() => { global.growAsBefore(); return global.grown })
+      check('Settings: it is drawn first, and only then the window gets bigger', slow.high && slow.done && grown.length > 0 && grown[0] >= slow.drawn, JSON.stringify([slow, grown.map((t) => t - slow.drawn)]))
+      check('Settings: nothing jumps while the window is getting bigger', slow.widths.length === 1 && slow.widths[0] === slow.was, JSON.stringify(slow))
+      check('Settings: and afterwards all of it is in the window', await main.evaluate(() => innerHeight >= Math.floor(document.getElementById('app').getBoundingClientRect().height) && getComputedStyle(document.documentElement).overflowY !== 'hidden'))
       check('Settings: opened again it shows the section seen last', (await look()).on === 'g-video')
 
       // Shortcuts: safe defaults, and changeable

@@ -804,11 +804,31 @@ function bind(): void {
     const want = `${Math.max(120, Math.min(SETTINGS_ROOM, Math.floor(room)))}px`
     if (el.settingsBody.style.height !== want) el.settingsBody.style.height = want
     const h = Math.ceil(el.app.getBoundingClientRect().height)
-    if (h !== last) {
-      last = h
-      void api.fitHeight(h)
-    }
+    if (h === last) return
+    const bigger = last > 0 && h > last
+    last = h
+    if (bigger) grow()
+    else void api.fitHeight(h)
   }).observe(el.app)
+
+  // A window that gets bigger can take half a second to show anything new, with an empty strip below what was there: so first what was asked for is drawn in the window
+  // as it is, and then it grows. No scrollbar comes and goes meanwhile.
+  let turn = 0
+  const grow = (): void => {
+    const mine = ++turn
+    const room = Math.min(last, Math.floor(window.screen.availHeight * 0.86))
+    document.documentElement.classList.toggle('growing', window.innerHeight < room - 2)
+    const there = (): void => {
+      if (mine === turn) document.documentElement.classList.remove('growing')
+    }
+    // (drawn is not yet on the screen: a moment more for that)
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
+      if (mine !== turn) return
+      window.addEventListener('resize', () => requestAnimationFrame(there), { once: true })
+      setTimeout(there, 1500)
+      void api.fitHeight(last)
+    }, 50)))
+  }
 }
 
 // ---------- saved projects ----------

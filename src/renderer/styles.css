@@ -715,6 +715,20 @@ select {
   gap: 6px;
 }
 
+/* a note about a setting: under it, in ordinary letters */
+.label > .hint {
+  display: block;
+  margin-top: 3px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* (the window is about to get bigger: see grow() in main.ts) */
+.growing {
+  overflow: hidden;
+}
+
 .field.row {
   flex-direction: row;
   align-items: center;
