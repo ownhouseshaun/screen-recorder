@@ -35,6 +35,26 @@ export interface AiStatus {
   pictures: 'yes' | 'no' | 'unknown'
   /** Can an answer be reported (see support.ts)? */
   report: boolean
+  /** Who makes new pictures ('OpenAI'), or '' when nobody does; then `noMaker` says why. */
+  maker: string
+  noMaker: string
+}
+
+/** A new picture, described in words. */
+export interface AiPictureAsk {
+  prompt: string
+  /** Width ÷ height. */
+  aspect: number
+}
+
+export interface AiMade {
+  data: Uint8Array
+  ext: 'png' | 'jpg' | 'webp'
+  mime: string
+  width: number
+  height: number
+  /** 'about 3¢', or '' when the service doesn't say. */
+  cost: string
 }
 
 export interface AiTestLine {
@@ -237,6 +257,8 @@ export interface EditorApi extends OwnPicturesApi, PersonApi {
   aiStatus(): Promise<AiStatus>
   /** Asks the AI helper for a plan for the video (words, and still pictures when they are given). */
   aiAsk(req: AiVideoAsk): Promise<AiAnswer>
+  /** Has a new picture made and keeps it with the recording, like one that was added. */
+  makePicture(req: AiPictureAsk): Promise<{ info: MediaInfo; cost: string } | { error: string }>
   /** Also stops looking through the video. */
   aiCancel(): Promise<void>
   /** Goes through a video file (on this computer) for the moments where the screen changes. Null when that can't be done. */
@@ -303,6 +325,8 @@ export interface ShotApi {
   aiStatus(): Promise<AiStatus>
   /** Asks the AI helper for a plan for the picture. */
   aiAsk(req: AiShotAsk): Promise<AiAnswer>
+  /** Has a new picture made. */
+  makePicture(req: AiPictureAsk): Promise<{ ok: true; made: AiMade } | { ok: false; error: string; kind: string }>
   aiCancel(): Promise<void>
   /** Shows the main window with Settings open at the AI helper. */
   aiOpenSettings(): Promise<void>

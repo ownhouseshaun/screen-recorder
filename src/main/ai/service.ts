@@ -59,7 +59,7 @@ const TIMEOUT_MS = 120_000
 const LOOKING_MS = 300_000
 const patience = (turns: Turn[]): number => (turns.some((t) => t.stills?.length) ? LOOKING_MS : TIMEOUT_MS)
 
-function withTimeout(ms: number, signal?: AbortSignal): AbortSignal {
+export function withTimeout(ms: number, signal?: AbortSignal): AbortSignal {
   const t = AbortSignal.timeout(ms)
   return signal ? AbortSignal.any([signal, t]) : t
 }
@@ -67,7 +67,7 @@ function withTimeout(ms: number, signal?: AbortSignal): AbortSignal {
 const b64 = (d: Uint8Array): string => Buffer.from(d).toString('base64')
 
 /** The words the person sees for a failed call. */
-function describe(kind: AiErrorKind, provider: AiProvider, detail = ''): AiError {
+export function describe(kind: AiErrorKind, provider: AiProvider, detail = ''): AiError {
   const who = PROVIDER_INFO[provider].label.replace('…', '')
   const tail = detail ? ` (${detail.slice(0, 160)})` : ''
   switch (kind) {
@@ -161,7 +161,7 @@ function openAiMessages(system: string, turns: Turn[]): Array<{ role: string; co
 /** Which name this service wants for "the most to write": OpenAI's newer models want max_completion_tokens, the others max_tokens. */
 const capNames = (provider: AiProvider): Array<string | null> => (provider === 'openai' ? ['max_completion_tokens', 'max_tokens', null] : ['max_tokens', 'max_completion_tokens', null])
 
-function errorText(body: string): string {
+export function errorText(body: string): string {
   try {
     const j = JSON.parse(body)
     const m = j?.error?.message ?? j?.error ?? j?.message
@@ -221,12 +221,12 @@ async function askOpenAiStyle(b: Backend, system: string, turns: Turn[], signal?
 }
 
 /** The names of the models an OpenAI-style service offers. */
-export async function listModels(b: Backend, signal?: AbortSignal): Promise<string[]> {
+export async function listModels(b: Backend, signal?: AbortSignal, only = ''): Promise<string[]> {
   if (b.provider === 'anthropic') return []
   let res: Response
   let text: string
   try {
-    res = await b.fetch(`${b.base}/models`, { headers: b.key ? { authorization: `Bearer ${b.key}` } : {}, signal: withTimeout(TIMEOUT_MS, signal) })
+    res = await b.fetch(`${b.base}/models${only}`, { headers: b.key ? { authorization: `Bearer ${b.key}` } : {}, signal: withTimeout(TIMEOUT_MS, signal) })
     text = await res.text()
   } catch (e) {
     if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw describe('timeout', b.provider)

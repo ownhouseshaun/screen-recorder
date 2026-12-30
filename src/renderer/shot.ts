@@ -26,6 +26,8 @@ type Op =
   | { t: 'text'; color: string; size: number; at: Pt; text: string }
   | { t: 'box'; color: string; width: number; x: number; y: number; w: number; h: number }
   /** A part that is hidden: `squares` holds its few average colours, painted over it (see hide.ts). */
+  /** A new picture that was made for it. */
+  | { t: 'image'; x: number; y: number; w: number; h: number; image: ImageBitmap }
   | { t: 'hide'; mode: 'blur' | 'pixelate'; x: number; y: number; w: number; h: number; squares: HTMLCanvasElement }
 type Tool = 'none' | 'crop' | 'pen' | 'hl' | 'arrow' | 'text'
 interface Snapshot {
@@ -106,6 +108,9 @@ function drawOp(ctx: CanvasRenderingContext2D, op: Op): void {
     ctx.strokeStyle = op.color
     ctx.lineWidth = op.width
     ctx.strokeRect(op.x, op.y, op.w, op.h)
+  } else if (op.t === 'image') {
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(op.image, op.x, op.y, op.w, op.h)
   } else if (op.t === 'hide') {
     ctx.imageSmoothingEnabled = op.mode === 'blur'
     ctx.drawImage(op.squares, op.x, op.y, op.w, op.h)
@@ -214,23 +219,39 @@ function updateButtons(): void {
 // ---------- Ask AI ----------
 
 /** A step of an AI plan as something to draw. `under` is the picture as it is, for the colours of a hidden part. */
+/** The pictures that were made for steps of the plan. */
+const made = new Map<string, ImageBitmap>()
+
 function plannedOp(a: ShotAction, under: HTMLCanvasElement): Op | null {
   const W = base.width
   const H = base.height
   switch (a.op) {
     case 'arrow':
-      return { t: 'arrow', color, width: stroke(), a: [a.x1 * W, a.y1 * H], b: [a.x2 * W, a.y2 * H] }
+      return { t: 'arrow', color: a.color ?? color, width: stroke(), a: [a.x1 * W, a.y1 * H], b: [a.x2 * W, a.y2 * H] }
     case 'box':
-      return { t: 'box', color, width: stroke(), x: a.x * W, y: a.y * H, w: a.w * W, h: a.h * H }
+      return { t: 'box', color: a.color ?? color, width: stroke(), x: a.x * W, y: a.y * H, w: a.w * W, h: a.h * H }
+    case 'circle': {
+      const [cx, cy, rx, ry] = [(a.x + a.w / 2) * W, (a.y + a.h / 2) * H, (a.w / 2) * W, (a.h / 2) * H]
+      return { t: 'pen', color: a.color ?? color, width: stroke(), pts: Array.from({ length: 73 }, (_, i): Pt => [cx + rx * Math.cos((i * Math.PI) / 36), cy + ry * Math.sin((i * Math.PI) / 36)]) }
+    }
+    case 'mark':
+      return { t: 'hl', color: a.color ?? '#facc15', width: a.h * H, pts: [[a.x * W, (a.y + a.h / 2) * H], [(a.x + a.w) * W, (a.y + a.h / 2) * H]] }
+    case 'drawing': {
+      const image = made.get(a.id)
+      if (!image) return null
+      const w = a.w * W
+      const h = Math.min(H, (w * image.height) / image.width)
+      return { t: 'image', image, x: a.x * W, y: Math.min(a.y * H, H - h), w: (h * image.width) / image.height, h }
+    }
     case 'text': {
-      const size = fontSize()
+      const size = a.big ? Math.round(a.big * H) : fontSize()
       const ctx = view.getContext('2d')!
       ctx.save()
       ctx.font = fontOf(size)
       const wide = ctx.measureText(a.text).width
       ctx.restore()
       // kept on the picture when it would run off the right or the bottom
-      return { t: 'text', color, size, at: [Math.max(0, Math.min(a.x * W, W - wide - 4)), Math.max(0, Math.min(a.y * H, H - size * 1.2))], text: a.text }
+      return { t: 'text', color: a.color ?? color, size, at: [Math.max(0, Math.min(a.x * W, W - wide - 4)), Math.max(0, Math.min(a.y * H, H - size * 1.2))], text: a.text }
     }
     case 'blur': {
       // whole pixels, rounded outwards, so no sliver of what is hidden is left along an edge
@@ -269,7 +290,7 @@ function applyPlan(actions: ShotAction[]): void {
   render()
 }
 
-const WORDS: Record<Op['t'], string> = { pen: 'a line drawn by hand', hl: 'a highlighter stroke', arrow: 'an arrow', text: 'a text label', box: 'a box', hide: 'a part that is already hidden' }
+const WORDS: Record<Op['t'], string> = { pen: 'a line drawn by hand', hl: 'a highlighter stroke', arrow: 'an arrow', text: 'a text label', box: 'a box', hide: 'a part that is already hidden', image: 'a picture that was made for it' }
 
 const ask = new ShotAsk($('ask-bar'), $('ai-marks'), {
   state: () => ({ base, ops: ops.slice() }),
@@ -282,11 +303,12 @@ const ask = new ShotAsk($('ask-bar'), $('ai-marks'), {
   preview: (actions) => {
     if (!actions.length && !planned.length) return
     // hidden and cropped parts are shown as dashed boxes over the picture instead
-    planned = actions.filter((a) => a.op !== 'blur' && a.op !== 'crop').map((a) => plannedOp(a, base)!)
+    planned = actions.filter((a) => a.op !== 'blur' && a.op !== 'crop').map((a) => plannedOp(a, base)).filter((o): o is Op => !!o)
     render()
   },
   apply: applyPlan,
-  undo
+  undo,
+  made
 })
 
 // ---------- tools ----------

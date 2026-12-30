@@ -67,6 +67,7 @@ function defaults(): Settings {
     aiProvider: 'anthropic',
     aiTier: 'balanced',
     aiModels: {},
+    aiPictureModels: {},
     aiBaseUrl: '',
     brand: { colors: [...DEFAULT_BRAND_COLORS], fonts: [] }
   }
@@ -127,6 +128,7 @@ function sanitize(s: Settings): Settings {
     aiProvider: AI_PROVIDERS.includes(s.aiProvider) ? s.aiProvider : d.aiProvider,
     aiTier: AI_TIERS.includes(s.aiTier) ? s.aiTier : d.aiTier,
     aiModels: cleanModels(s.aiModels),
+    aiPictureModels: cleanModels(s.aiPictureModels),
     aiBaseUrl: typeof s.aiBaseUrl === 'string' ? s.aiBaseUrl.trim().slice(0, 300) : d.aiBaseUrl,
     brand: cleanBrand(s.brand, d.brand)
   }

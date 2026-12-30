@@ -5,6 +5,7 @@ const shot: ShotApi = {
   load: () => ipcRenderer.invoke('shot:load'),
   aiStatus: () => ipcRenderer.invoke('ai:status'),
   aiAsk: (req) => ipcRenderer.invoke('ai:ask-shot', req),
+  makePicture: (req) => ipcRenderer.invoke('ai:make-picture', req),
   aiCancel: () => ipcRenderer.invoke('ai:cancel'),
   aiOpenSettings: () => ipcRenderer.invoke('ai:open-settings'),
   aiReport: () => ipcRenderer.invoke('ai:report'),

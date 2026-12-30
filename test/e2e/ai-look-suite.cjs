@@ -87,7 +87,7 @@ async function aiLookSuite({ app, main, editor, check, shot, sleep, info, save, 
     await main.evaluate((url) => window.api.setSettings({ aiEnabled: true, aiProvider: 'custom', aiBaseUrl: url, aiModels: { custom: 'm' } }), ai.url)
     await editor.click('#tool-ai')
     await editor.waitForSelector('#ai-ask', { timeout: 8000 })
-    check('AI looking: the big jobs are one click away, and the panel says pictures may be sent', (await editor.locator('#ai-jobs button').count()) === 2 && (await editor.isChecked('#ai-may-look')) && /still pictures/.test(await text('#ai-look-note')), await text('#ai-look-note'))
+    check('AI looking: the big jobs are one click away, and the panel says pictures may be sent', (await editor.locator('#ai-jobs button').count()) === 3 && (await editor.isChecked('#ai-may-look')) && /still pictures/.test(await text('#ai-look-note')), await text('#ai-look-note'))
     await shot(editor, 'ai-look-panel')
 
     // ---- hide private things ----

@@ -6,7 +6,7 @@ import {
   systemPreferences, Tray, type Display
 } from 'electron'
 import { buildConcatArgs, buildJoinReencodeArgs, buildRemuxArgs, buildTryArgs, concatList, effectiveEncoder, type AudioInput, type RecordArgsInput } from './args.ts'
-import { cipher, registerAiIpc, stopAi } from './ai/index.ts'
+import { cipher, makeNewPicture, registerAiIpc, stopAi } from './ai/index.ts'
 import { registerSharing, Sharing } from './share/index.ts'
 import { registerBackgrounds } from './backgrounds.ts'
 import { registerPerson } from './person.ts'
@@ -127,6 +127,7 @@ const editor = new EditorController({
   onDiscarded: () => afterReview(),
   onClosed: () => maybeQuit(),
   saveBrand: (brand) => updateSettings({ brand }).brand,
+  makePicture: (req) => makeNewPicture(getSettings(), req),
   onProjectsChanged: () => tell(mainWindow, 'projects:changed')
 })
 setAddedMediaResolver((id) => editor.addedPath(id))

@@ -1,5 +1,5 @@
 import {
-  ANTHROPIC_PICTURE, groupShot, MAX_SENT_BYTES, OTHER_PICTURE, pictureTokens, resolveShotPlan, sentSize, shotActions, type Plan, type PlanStep, type SentPicture, type ShotAction, type ShotGroup
+  ANTHROPIC_PICTURE, doable, groupShot, MAX_SENT_BYTES, OTHER_PICTURE, pictureTokens, resolveShotPlan, sentSize, shotActions, type Plan, type PlanStep, type SentPicture, type ShotAction, type ShotGroup
 } from '../../shared/ai.ts'
 import { SHOT_SYSTEM } from '../../shared/ai-prompt.ts'
 import { centsText, costCents, estimateTokens } from '../../shared/ai-providers.ts'
@@ -31,6 +31,8 @@ export interface ShotHost {
   preview(actions: ShotAction[]): void
   apply(actions: ShotAction[]): void
   undo(): void
+  /** The new pictures, by the step they were made for. */
+  made: Map<string, ImageBitmap>
 }
 
 /**
@@ -40,7 +42,7 @@ export interface ShotHost {
 export class ShotAsk {
   private open = false
   private status: AiStatus | null = null
-  private readonly input = h('input', { id: 'ai-request', type: 'text', maxlength: 1000, placeholder: 'For example: blur the email addresses and point an arrow at the Save button', 'aria-label': 'What should be changed?' })
+  private readonly input = h('input', { id: 'ai-request', type: 'text', maxlength: 1000, placeholder: 'For example: blur the email addresses, circle the total and point an arrow at the Save button', 'aria-label': 'What should be changed?' })
   private readonly asking = h('div', { class: 'ask-line' })
   private readonly out = h('div', { class: 'ask-out', id: 'ai-out', 'aria-live': 'polite' })
   /** Counts the questions, so an answer to one that was stopped is ignored. */
@@ -54,6 +56,10 @@ export class ShotAsk {
   private made: ShotState | null = null
   private applied: { state: ShotState; count: number; hid: boolean } | null = null
   private chosen = new Set<string>()
+  /** The step a picture is being made for, and what went wrong with others. */
+  private drawing = ''
+  private failed = new Map<string, string>()
+  private thumbs = new Map<string, string>()
 
   constructor(
     private readonly root: HTMLElement,
@@ -109,9 +115,10 @@ export class ShotAsk {
   // ---------- asking ----------
 
   private stop(): void {
-    if (!this.busy) return
+    if (!this.busy && !this.drawing) return
     this.turn++
     this.busy = false
+    this.drawing = ''
     void api.aiCancel()
     this.render()
   }
@@ -141,7 +148,7 @@ export class ShotAsk {
 
   private async ask(): Promise<void> {
     const request = this.input.value.trim()
-    if (!request || this.busy || !this.status?.ready) return
+    if (!request || this.busy || this.drawing || !this.status?.ready) return
     this.host.settle()
     const turn = ++this.turn
     const made = this.host.state()
@@ -159,16 +166,47 @@ export class ShotAsk {
     this.busy = false
     if (!answer.ok) this.error = { text: answer.error, setup: ['setup', 'key', 'model', 'pictures'].includes(answer.kind) }
     else {
-      this.plan = resolveShotPlan(answer.raw, sent!.size)
+      this.plan = resolveShotPlan(answer.raw, sent!.size, this.status.maker ? undefined : this.status.noMaker)
       this.groups = groupShot(this.plan.steps)
       this.made = made
       this.cost = answer.cost
-      this.chosen = new Set(this.plan.steps.map((s) => s.id))
+      this.chosen = new Set(doable(this.plan).map((s) => s.id))
     }
     this.render()
   }
 
+  /** Has the picture of a step made. It costs money, so it has a button of its own. */
+  private async draw(s: PlanStep): Promise<void> {
+    const a = s.action
+    if (a.op !== 'drawing' || this.drawing || this.busy || !this.fresh) return
+    const plan = this.plan
+    const turn = ++this.turn
+    this.drawing = s.id
+    this.failed.delete(s.id)
+    this.render()
+    const r = await api.makePicture({ prompt: a.prompt, aspect: a.aspect }).catch(() => ({ ok: false as const, error: 'Something went wrong while the picture was made.', kind: 'bad' }))
+    if (turn !== this.turn || this.plan !== plan) return
+    this.drawing = ''
+    const blob = r.ok ? new Blob([r.made.data as BlobPart], { type: r.made.mime }) : null
+    const image = blob ? await createImageBitmap(blob).catch(() => null) : null
+    if (!r.ok || !blob || !image) this.failed.set(s.id, r.ok ? 'The picture that came back can’t be shown.' : r.error)
+    else {
+      this.host.made.set(s.id, image)
+      URL.revokeObjectURL(this.thumbs.get(s.id) ?? '')
+      this.thumbs.set(s.id, URL.createObjectURL(blob))
+      s.detail = r.made.cost ? `This picture cost ${r.made.cost}.` : ''
+      delete s.needs
+      this.chosen.add(s.id)
+    }
+    this.groups = groupShot(this.plan?.steps ?? [])
+    this.render()
+  }
+
   private forget(): void {
+    for (const url of this.thumbs.values()) URL.revokeObjectURL(url)
+    this.thumbs.clear()
+    this.failed.clear()
+    this.host.made.clear()
     this.plan = null
     this.groups = []
     this.made = null
@@ -253,14 +291,15 @@ export class ShotAsk {
     const ticked = this.groups.filter((g) => this.chosen.has(g.ids[0])).length
     const cards = this.groups.map((g) => {
       const on = this.chosen.has(g.ids[0])
-      const a = plan.steps.find((s) => s.id === g.ids[0])!.action as ShotAction
+      const s = plan.steps.find((x) => x.id === g.ids[0])!
+      const a = s.action as ShotAction
       const detail = a.op === 'crop' ? `${base.width}×${base.height} → ${Math.round(a.w * base.width)}×${Math.round(a.h * base.height)}` : g.detail
-      const tick = h('input', { type: 'checkbox', id: `ai-${g.ids[0]}`, checked: on, disabled: !fresh })
+      const tick = h('input', { type: 'checkbox', id: `ai-${g.ids[0]}`, checked: on, disabled: !fresh || !!s.needs })
       tick.addEventListener('change', () => {
         for (const id of g.ids) tick.checked ? this.chosen.add(id) : this.chosen.delete(id)
         this.render()
       })
-      return h('label', { class: `shot-step${on ? ' on' : ''}`, 'data-op': a.op }, tick, h('span', { class: 'plan-text' }, h('b', { text: g.title }), detail && h('span', { class: 'muted', text: detail })))
+      return h('label', { class: `shot-step${on ? ' on' : ''}`, 'data-op': a.op }, tick, h('span', { class: 'plan-text' }, h('b', { text: g.title }), detail && h('span', { class: 'muted', text: detail }), ...this.pictureParts(s, fresh)))
     })
     const close = button(plan.steps.length ? 'Skip' : 'Close', () => {
       this.forget()
@@ -279,6 +318,22 @@ export class ShotAsk {
     return [h('div', { class: 'shot-plan', id: 'ai-plan' }, h('div', { class: 'shot-steps' }, ...cards, ...words), h('div', { class: 'ask-row' }, ...act))]
   }
 
+  /** For a new picture: the button that has it made, and then the picture itself. */
+  private pictureParts(s: PlanStep, fresh: boolean): HTMLElement[] {
+    if (s.action.op !== 'drawing') return []
+    const who = this.status?.maker ?? ''
+    if (this.drawing === s.id) return [h('span', { class: 'plan-busy', id: `ai-getting-${s.id}`, role: 'status', text: `${who} is drawing… this can take a minute` }), button('Stop', () => this.stop(), 'ghost small', { id: `ai-getting-stop-${s.id}` })]
+    const thumb = this.thumbs.get(s.id)
+    const failed = this.failed.get(s.id)
+    return [
+      ...(failed ? [h('span', { class: 'needs', id: `ai-failed-${s.id}`, text: failed })] : []),
+      ...(thumb ? [h('img', { class: 'plan-picture', src: thumb, alt: '', draggable: 'false' })] : []),
+      ...(who
+        ? [button(thumb ? 'Make another one' : 'Make the picture', () => void this.draw(s), thumb ? 'ghost small' : 'primary small', { id: `ai-make-${s.id}`, disabled: !fresh || !!this.drawing }), ...(thumb ? [] : [h('span', { class: 'muted', text: `${who[0].toUpperCase()}${who.slice(1)} charges your account for each picture (usually a few cents).` })])]
+        : [h('span', { class: 'needs', text: s.needs ?? '' })])
+    ]
+  }
+
   /** What the ticked steps would do, on the picture: dashed boxes with a name, and arrows, boxes and words as they will look. */
   private renderMarks(): void {
     const steps = this.open && this.fresh && this.status?.ready ? this.steps : []
@@ -287,12 +342,12 @@ export class ShotAsk {
     const pc = (n: number): string => `${n * 100}%`
     this.marks.replaceChildren(...steps.flatMap((s) => {
       const a = s.action as ShotAction
-      if (a.op === 'text') return []
+      if (a.op === 'text' || a.op === 'drawing') return []
       const m = h('div', { class: `ai-mark ${a.op}` })
       // the name goes where there is room: left of the thing, else right of it, else above
       if (a.op === 'arrow') Object.assign(m.style, { left: pc(a.x1), top: pc(a.y1) })
       else Object.assign(m.style, { left: pc(a.x), top: pc(a.y), width: pc(a.w), height: pc(a.h) })
-      if (a.op === 'blur' || a.op === 'box') m.classList.add(a.x > 0.22 ? 'left' : a.x + a.w < 0.78 ? 'right' : 'above')
+      if (a.op === 'blur' || a.op === 'box' || a.op === 'circle' || a.op === 'mark') m.classList.add(a.x > 0.22 ? 'left' : a.x + a.w < 0.78 ? 'right' : 'above')
       m.append(h('span', { text: s.tag ?? '' }))
       return [m]
     }))

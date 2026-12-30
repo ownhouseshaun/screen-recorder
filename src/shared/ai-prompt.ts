@@ -1,4 +1,5 @@
-import { clipEnd, isFloating, totalDuration, trackById, type Project } from './project.ts'
+import { nameThings, fileLine, markLine, pieceLine, rowLine, soundLine, type AddedFile } from './ai-names.ts'
+import { totalDuration, type Project } from './project.ts'
 import { spokenLines } from './transcript.ts'
 import { EYES_MAX_STEPS, MAX_STEPS, PAUSE_KEEP, SHOT_MAX_STEPS, type SentPicture } from './ai.ts'
 import type { Look } from './ai-look.ts'
@@ -10,7 +11,8 @@ import type { Look } from './ai-look.ts'
 
 const MAX_LINES = 400
 const MAX_LINE_CHARS = 220
-const MAX_TEXTS = 40
+const MAX_MARKS = 80
+const MAX_FILES = 40
 
 const r1 = (n: number): string => (Math.round(n * 10) / 10).toString()
 
@@ -19,31 +21,31 @@ export interface DigestInfo {
   height: number
   /** Names the person gave the colours and fonts, so a "brand" title can be suggested. */
   brandFonts: string[]
+  /** The files that were added to the video, used or not. */
+  files?: AddedFile[]
 }
 
 /** The video as plain words: how long, which pieces, what is laid over it, and what is said and when (in the video as it is now). */
 export function buildVideoDigest(p: Project, info: DigestInfo): string {
   const lines: string[] = []
   lines.push(`Length: ${r1(totalDuration(p))} seconds. Picture: ${info.width}x${info.height} pixels. Whole-video speed: ${p.speed}x.`)
-  lines.push('Pieces on the timeline (start–end in seconds):')
-  for (const c of [...p.clips].sort((a, b) => a.start - b.start)) {
-    const kind = c.card ? 'title card' : c.frozen ? 'freeze frame' : isFloating(c) ? 'face camera' : c.kind === 'recording' ? 'screen recording' : c.kind
-    const tr = trackById(p, c.track)
-    lines.push(`- ${kind} "${c.name}" on ${tr?.name ?? 'a track'}: ${r1(c.start)}–${r1(clipEnd(c))}${c.speed !== 1 ? `, speed ${c.speed}x` : ''}`)
+  if (p.crop) lines.push('The recording is cropped.')
+  if (p.backdrop) lines.push(`A coloured background goes round the video: ${p.backdrop.colors.join(' to ')}.`)
+  if (p.clean && Object.keys(p.clean).length) lines.push('The background noise has been taken out.')
+  const names = nameThings(p, info.files)
+  lines.push('Pieces on the timeline (name, what it is, start–end in seconds):')
+  for (const [name, c] of names.pieces) lines.push(pieceLine(p, name, c))
+  if (p.tracks.length > 2) lines.push('Rows of the timeline:', ...[...names.rows].map(([name, t]) => rowLine(name, t)))
+  if (names.sounds.size) lines.push('Sounds:', ...[...names.sounds].map(([name, x]) => soundLine(name, x)))
+  if (names.marks.size) {
+    lines.push('On the picture already:', ...[...names.marks].slice(0, MAX_MARKS).map(([name, o]) => markLine(name, o)))
+    if (names.marks.size > MAX_MARKS) lines.push(`(${names.marks.size - MAX_MARKS} more are not shown)`)
   }
-  if (p.sounds.length) {
-    lines.push('Sounds:')
-    for (const s of p.sounds) lines.push(`- "${s.name}": ${r1(s.start)}–${r1(s.start + s.length)}`)
-  }
-  const texts = p.overlays.filter((o) => o.kind === 'bubble' || o.kind === 'note' || o.kind === 'text')
-  const others = p.overlays.filter((o) => !texts.includes(o))
-  if (others.length) lines.push(`Shapes, blurs and zooms laid over the video: ${others.length}.`)
-  const comments = texts.filter((o) => !o.caption && !o.keys)
-  if (comments.length) {
-    lines.push('Comments already on the video:')
-    for (const o of comments.slice(0, MAX_TEXTS)) if ('text' in o) lines.push(`- ${r1(o.start)}–${r1(o.end)}: "${o.text.slice(0, 80)}"`)
-  }
-  if (texts.some((o) => o.caption)) lines.push('Captions are already on the video.')
+  if (names.files.size) lines.push('Files the person added (used or not):', ...[...names.files].slice(0, MAX_FILES).map(([name, f]) => fileLine(name, f)))
+  if (p.overlays.some((o) => o.caption)) lines.push('Captions are already on the video.')
+  if (p.overlays.some((o) => o.keys)) lines.push('The pressed shortcuts are shown on the video.')
+  if (p.clicks?.at.length) lines.push(`The app noticed ${p.clicks.at.filter((k) => !k.up).length} clicks while recording; a ring at each click is ${p.clicks.ring ? 'on' : 'off'}.`)
+  if (p.keys?.at.length) lines.push(`The app noticed ${p.keys.at.length} pressed shortcuts.`)
   if (info.brandFonts.length) lines.push(`The person's own fonts: ${info.brandFonts.slice(0, 5).join(', ')}.`)
   const said = spokenLines(p)
   if (!said.length) lines.push(`Transcript: none yet (the person has not written down what is said).${p.clips.some((c) => c.hasAudio) ? ' The video does have sound.' : ''}`)
@@ -75,6 +77,7 @@ You are also shown numbered still pictures of the video. Each one stands for a s
 - {"op":"arrow","picture":4,"x1":500,"y1":500,"x2":630,"y2":415,"at":21,"seconds":4,"label":"Save button"}  an arrow; its head is at x2,y2.
 - {"op":"box","picture":4,"x":600,"y":390,"w":90,"h":40,"at":21,"seconds":4,"label":"Save button"}  an outline round something.
 - {"op":"spotlight","picture":4,"x":600,"y":300,"w":420,"h":240,"at":21,"seconds":4,"label":"totals"}  darken everything but that area.
+Arrows, outlines and numbered steps also take a "color".
 "at" must lie inside the stretch of the picture; leave it out to show the step at the end of the stretch, which is just before the screen changes.`
 
 const PLACE_RULES = `
@@ -93,23 +96,54 @@ export const videoSystem = (eyes: Eyes): string => `You are the helper inside a 
 
 ${format(eyes === 'seen' ? EYES_MAX_STEPS : MAX_STEPS)}${eyes === 'ask' ? `\n${MAY_ASK}` : ''}
 
-All times are seconds in the video as it is NOW (before any step of your plan). The steps you may use (these are all of them):
+All times are seconds in the video as it is NOW (before any step of your plan). Things are named as in <project>: P1 a piece, S1 a sound, M1 something on the picture, F1 a file, T1 a row. "of" takes one name, a list of names, or a group: "video", "recording", "camera", "titles", "pictures", "music", "sounds", "comments", "arrows", "boxes", "steps", "spotlights", "zooms", "blurs", "captions", "shortcuts". Colours are "#rrggbb". "spot" is one of top-left, top, top-right, left, middle, right, bottom-left, bottom, bottom-right. The steps you may use (these are all of them):
+
+Cutting and time
 - {"op":"cut","from":12.5,"to":18}  take that stretch out; everything after it moves earlier. Use it to shorten the video, remove a mistake or a part the person names.
-- {"op":"cut_ums"}  take out every "um" and "uh" (the editor finds them; they are not in the transcript you see). Use it when the person asks for that, or asks to make the speech cleaner or tighter. Only when a transcript is there.
-- {"op":"cut_pauses","min_gap":1.5}  take out the silences between spoken lines (the editor finds them from the transcript and leaves about ${PAUSE_KEEP} s). Only when a transcript exists. min_gap is the shortest pause to cut, in seconds.
-- {"op":"title","text":"Quarterly demo","subtitle":"optional","seconds":3,"at":"start","style":"dark"}  a title card; at is "start" or "end"; style is "dark", "gradient" or "brand".
-- {"op":"captions"}  put the transcript on the picture as captions. Only when a transcript exists.
-- {"op":"look","preset":"warm"}  change the colours of the whole video. Presets: original, bw, warm, cool, vivid, faded. Or {"op":"look","look":{"brightness":0.05,"contrast":1.1,"saturation":1.2,"warmth":0}} (brightness -0.5..0.5, contrast 0.5..1.5, saturation 0..2, warmth -1..1).
-- {"op":"speed","speed":1.25}  play the whole video faster or slower (0.25 to 4).
-- {"op":"comment","text":"Look here","at":30,"seconds":4}  a text comment on the picture.
-- {"op":"camera","corner":"bottom-right"}  move the face camera to a corner (top-left, top-right, bottom-left, bottom-right). Only when there is a face camera.
-- {"op":"split","at":60}  cut the video in two pieces at that time without removing anything.${eyes === 'seen' ? `\n${PLACES}` : ''}
+- {"op":"cut_words","text":"you know"}  cut these exact words out of the video everywhere they are said; with "at":31 only the ones nearest to that time.
+- {"op":"cut_ums"}  take out every "um" and "uh" (the editor finds them; they are not in the transcript you see).
+- {"op":"cut_pauses","min_gap":1.5}  take out the silences between spoken lines (the editor finds them and leaves about ${PAUSE_KEEP} s). min_gap is the shortest pause to cut, in seconds.
+- {"op":"speed","speed":4,"from":20,"to":32}  play that stretch faster or slower (0.25 to 4). Without from and to: the whole video. With "of":"P2": that piece.
+- {"op":"freeze","at":30,"seconds":3}  hold the picture still at that moment; the rest comes later.
+- {"op":"split","at":60}  cut the video in two pieces at that time without removing anything.
+- {"op":"trim","of":"S1","from":5,"to":20}  play a sound or a small window only between those times.
+- {"op":"move","of":"P2","to":30} and {"op":"copy","of":"M1","to":40}  move or copy a piece, a sound or something on the picture to another time ("start" and "end" work too).
+- {"op":"remove","of":["M2","S1"]}  take something away.
+
+Adding
+- {"op":"picture","prompt":"...","at":"start","seconds":3,"size":"full"}  have a NEW picture made by an AI that draws, and show it. Write in "prompt" everything it has to know, in English: what is in it, the style, the colours, and any words that must be in it, between quotes. "size":"full" fills the screen and is put in between (the rest comes later; with "over":true it covers the video instead); "size":"small" with "width":30 (percent of the screen) and "spot" is a window over the video. "shape" is "wide", "square" or "tall". It costs the person money, so use it only when they ask for a picture, drawing, photo or illustration to be made.
+- {"op":"add","file":"F2","at":10,"seconds":5,"size":"small","width":20,"spot":"top-right"}  show a picture or video the person added, in the same way. When they want one that is not in the list, leave "file" out and say in "name" what it is ("your logo"): they can pick it.
+- {"op":"music","file":"F1","from":0,"volume":40,"quieter":true}  put a sound file under the video (volume in percent; "quieter" turns it down while someone speaks; "to" for where it ends). When there is no file, leave "file" out: they can pick it.
+- {"op":"title","text":"Quarterly demo","subtitle":"optional","seconds":3,"at":"start","style":"dark"}  a title card; at is "start", "end" or a time; style is "dark", "gradient" or "brand"; or your own "background" (one colour or two), "color", "font", "align".
+- {"op":"comment","text":"Look here","at":30,"seconds":4}  a text on the picture; "style" is "text", "bubble" or "note"; also "spot", "color", "background" ("none" for no box), "size" (14 to 140, 40 is usual), "font".
+- {"op":"captions"}  put the transcript on the picture as captions; also "color", "background", "size", "font", "where" ("top" or "bottom").
+
+Changing what is there
+- {"op":"change","of":"M1","text":"New words","color":"#3b82f6"}  change something on the picture, a title card or the captions: "text", "subtitle", "color", "background", "size", "font", "align", "style", "spot" (or "x" and "y" in percent), "from", "to", "thickness", and for a title card or a picture "seconds".
+- {"op":"fade","of":"video","in":1,"out":2,"color":"#000000"}  fade the whole video, a piece or a sound in and out (seconds); "color":"dissolve" lets what is behind show through.
+- {"op":"look","preset":"warm"}  change the colours of the whole video, or of a piece with "of". Presets: original, bw, warm, cool, vivid, faded. Or {"op":"look","look":{"brightness":0.05,"contrast":1.1,"saturation":1.2,"warmth":0}} (brightness -0.5..0.5, contrast 0.5..1.5, saturation 0..2, warmth -1..1).
+- {"op":"background","preset":"ocean"}  a coloured background round the whole video. Presets: ocean, violet, sunset, rose, forest, night, slate, sand, white, black; or "colors":["#112233","#445566"]; also "space" (2 to 16 percent), "corners" (0 to 60, how round), "shadow" (true or false). {"op":"background","none":true} takes it away.
+- {"op":"crop","shape":"1:1"}  crop the whole video to a shape (16:9, 9:16, 1:1, 4:3 …), with "spot" for the side to keep; or cut off sides in percent: {"op":"crop","top":10,"left":0,"right":0,"bottom":5}. {"op":"crop","none":true} takes it away. (For a phone version that follows the clicks, use "open" with "upright".)
+- {"op":"camera","corner":"bottom-right","size":25,"shape":"circle"}  the face camera: "corner" (top-left, top-right, bottom-left, bottom-right), "size" (percent of the width, or "full"), "shape" (circle, rounded, square, rectangle), "border" (true or false), "hidden" (true or false). With "from" and "to" only for that time. Only when there is a face camera. {"op":"window","of":"P3",...} does the same for another small window.
+
+Sound
+- {"op":"volume","of":"S1","level":50}  how loud, in percent (0 silences, up to 200); with "from" and "to" softer for that time only.
+- {"op":"noise"}  take out the background noise and other voices such as a TV ("others":false keeps those voices, "level":"strong" for a lot of noise, "on":false puts the noise back).
+- {"op":"source","use":"microphone"}  which sound of the recording is heard: "both", "microphone", "computer" or "none".
+- {"op":"separate","of":"P1"}  take the sound off a piece, as a sound of its own.
+- {"op":"row","of":"T2","muted":true}  mute or hide ("hidden") a whole row of the timeline.
+
+Other
+- {"op":"fix_words","wrong":"screen snab","right":"Screen Snap"}  correct how something is written in the transcript and the captions.
+- {"op":"auto_zoom","level":"normal"}  zoom in at every click ("gentle", "normal" or "close"; "on":false takes those zooms away). {"op":"rings","on":true,"color":"#fbbf24"}  a ring at every click. {"op":"shortcuts","on":true,"where":"bottom"}  show the shortcuts that were pressed.
+- {"op":"open","what":"upright"}  when the rest is done, open the window that makes a tall version for TikTok, Reels and Shorts; "guide" opens the one that writes a step-by-step guide from the clicks.${eyes === 'seen' ? `\n${PLACES}` : ''}
 
 How to work:
 - To make the video a target length, work out how many seconds must go and choose cuts: long pauses first, then the least important parts, judged from the transcript. Say in "summary" how long the result will be.
 - Never cut inside a sentence unless the person asked; cut between transcript lines.
-- You cannot cut single words (you only see whole lines): put that in "cannot", and say that the person can mark words in the Transcript tool and delete them. Only for "um" and "uh" there is cut_ums.
-- If the request needs something that is not in the list above (for example adding music or a picture, or changing a voice), put it in "cannot" and plan what you can.${eyes === 'seen' ? PLACE_RULES : eyes === 'words' ? CANNOT_SEE : ''}
+- Steps that need the transcript (captions, cut_ums, cut_pauses, cut_words, fix_words) may be planned when there is none yet: the editor then offers to make it.
+- Do everything the person asks for, with as many steps as it takes, but nothing they didn't ask for.
+- If the request needs something that is not in the list above (for example composing new music, another voice, or changing what is written inside the recording), put it in "cannot" and plan what you can. Saving, sharing and choosing files on the computer are done by the person.${eyes === 'seen' ? PLACE_RULES : eyes === 'words' ? CANNOT_SEE : ''}
 
 ${SAFETY}`
 
@@ -141,7 +175,11 @@ All positions are in PIXELS of the picture you were shown (x to the right, y dow
 - {"op":"blur","x":120,"y":80,"w":240,"h":28,"label":"email address"}  hide part of the picture by blurring it (use "pixelate" instead of "blur" for a blocky look). x,y is the top left of the box. Make the box cover the whole thing to hide with a little room around it.
 - {"op":"arrow","x1":50,"y1":300,"x2":210,"y2":180,"label":"the Save button"}  an arrow from x1,y1 to x2,y2 (the head is at x2,y2).
 - {"op":"box","x":100,"y":100,"w":200,"h":60,"label":"the error"}  a coloured outline round something (to highlight it).
-- {"op":"text","x":100,"y":60,"text":"Click here"}  a short text label; x,y is where it starts.
+- {"op":"circle","x":100,"y":100,"w":200,"h":60,"label":"the price"}  the same, as an oval.
+- {"op":"highlight","x":100,"y":100,"w":300,"h":24,"label":"the total"}  mark something like with a highlighter pen.
+- {"op":"text","x":100,"y":60,"text":"Click here"}  a short text label; x,y is where it starts; "size" is the height of the letters in pixels (leave it out for the usual size).
+- {"op":"picture","prompt":"...","x":600,"y":20,"w":240,"shape":"square"}  have a NEW picture made by an AI that draws, and lay it on the screenshot; x,y is its top left, w its width. "shape" is "square", "wide" or "tall". Write in "prompt" everything it has to know, in English. It costs the person money, so use it only when they ask for a picture, drawing, icon or illustration to be made.
+Arrows, boxes, circles, highlights and texts also take a "color" ("#rrggbb").
 - {"op":"crop","x":0,"y":40,"w":900,"h":500}  keep only this part of the picture.
 
 How to work:
@@ -166,6 +204,7 @@ export function lookCaption(n: number, look: Look, size: SentPicture): string {
 
 /** Ready-made requests: the big jobs, one click away. */
 export const JOBS = [
+  { id: 'picture', label: 'Make a picture', request: 'Make a picture of ' },
   { id: 'tutorial', label: 'Make it a tutorial', request: 'Turn this into a tutorial: a title, numbered steps where I do something, zooms on the parts that matter, and cut what is boring.' },
   { id: 'private', label: 'Hide private things', request: 'Hide everything private: email addresses, passwords, keys, phone numbers, addresses, account numbers and names.' }
 ]
@@ -173,6 +212,13 @@ export const JOBS = [
 /** Does this request clearly need the AI to see the video? Then it isn't asked in words first. (If it isn't clear, the AI may still say so.) */
 export const needsEyes = (request: string): boolean =>
   /\b(tutorial|guide|walk-?through|private|hide|hiding|blur\w*|pixelate|censor|redact|zoom\w*|arrows?|point(s|ing)? (at|to)|highlight\w*|spotlight|numbered)\b/i.test(request)
+
+/**
+ * Is it about changing or removing what is on the picture already? The names in the description are enough for that, and no pictures of the video have to be sent. (The AI may still ask to see it.)
+ */
+export const aboutWhatIsThere = (request: string): boolean =>
+  /\b(remove|delete|take|get rid of|change|colou?rs?|recolou?r|move|copy|bigger|smaller|larger|thicker|thinner|longer|shorter|earlier|later|rename|make (all|every|the|my|it|them))\b/i.test(request) &&
+  /\b(arrows?|zooms?|spotlights?|steps?|boxes|box|outlines?|blurs?)\b/i.test(request) && !/\b(add|put|draw|new|hide|private|tutorial|point|highlight)\b/i.test(request)
 
 /** The question for a screenshot (the picture itself is attached separately). */
 export function shotUserText(sent: SentPicture, request: string, existing: string[]): string {

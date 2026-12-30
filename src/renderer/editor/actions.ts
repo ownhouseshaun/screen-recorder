@@ -377,6 +377,35 @@ export class Actions {
     )
   }
 
+  /** The cleaned copies for a step of the AI helper: they are made (or found), and nothing in the video changes yet. What went wrong comes back as words. */
+  async cleanedCopies(media: string[], how: CleanSound): Promise<Array<{ media: string; how: CleanSound; silent: Array<[number, number]> }> | string> {
+    const s = this.store
+    if (this.cleaning) return 'The noise is being taken out of another sound just now.'
+    const out: Array<{ media: string; how: CleanSound; silent: Array<[number, number]> }> = []
+    for (const m of media) {
+      this.cleaning = { media: m, percent: 0 }
+      s.emit('media')
+      const off = api.onCleanProgress((percent) => {
+        if (this.cleaning) this.cleaning.percent = percent
+        this.onCleaning()
+      })
+      const words = (s.project.transcripts?.[m]?.segments ?? []).flatMap((x) => (x.words ?? []).map((w): [number, number] => [w.a, w.b]))
+      const r = await api.cleanSound({ media: m, how, words })
+      off()
+      this.cleaning = null
+      s.emit('media')
+      if (!r.ok) return r.error
+      s.media.set(r.info.id, r.info)
+      out.push({ media: m, how: r.how, silent: await this.silent(m, r.how) })
+    }
+    return out
+  }
+
+  /** Puts files the person picked (or had made) among those of the video, without using them yet. */
+  know(list: MediaInfo[]): void {
+    this.register(list)
+  }
+
   /** Sounds that were cleaned in an older version are cleaned again when their video is opened: it is done much better now. */
   async cleanAgain(list: Array<[string, CleanSound]>): Promise<void> {
     for (const [media, how] of list) await this.setClean([media], how, true)

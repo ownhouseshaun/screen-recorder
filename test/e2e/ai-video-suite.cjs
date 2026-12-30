@@ -50,7 +50,7 @@ async function aiVideoSuite({ app, main, editor, check, shot, sleep, info, save 
     const sent = ai.seen[0]?.body ?? ''
     check('Ask AI: only words are sent: the description and the request, no picture, sound or file location', /Length: /.test(sent) && /trim and title/.test(sent) && !/image_url|base64|data:|\.mp4|media:/.test(sent) && sent.length < 20000, `${sent.length} characters`)
     check('Ask AI: the plan is shown and the video has not changed', (await editor.locator('.plan-step').count()) === 3 && (await state()).json === start.json)
-    check('Ask AI: what can be done is ticked; what needs a transcript is not, and says why', (await editor.isChecked('#ai-s1')) && (await editor.isChecked('#ai-s2')) && (await editor.isDisabled('#ai-s3')) && !(await editor.isChecked('#ai-s3')) && /Transcript/.test(await text('.plan-step.off')))
+    check('Ask AI: what can be done is ticked; what needs a transcript is not, and says why', (await editor.isChecked('#ai-s1')) && (await editor.isChecked('#ai-s2')) && (await editor.isDisabled('#ai-s3')) && !(await editor.isChecked('#ai-s3')) && /transcript/i.test(await text('.plan-step.off')))
     check('Ask AI: what the AI can’t do is said', /Add background music/.test(await text('#ai-notes')))
     check('Ask AI: the timeline shows the cut and the new title', (await marks()) === 'cut,title', await marks())
     const m = await editor.evaluate(() => ({ w: document.querySelector('.mark.cut').getBoundingClientRect().width, px: window.__editor.store.pxPerSec }))

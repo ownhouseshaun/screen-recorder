@@ -5,9 +5,10 @@ import { app, net, safeStorage, shell, type IpcMain } from 'electron'
 import { GUIDE_SYSTEM, guideUserText, SHOT_SYSTEM, shotUserText, videoSystem, videoUserText } from '../../shared/ai-prompt.ts'
 import { MAX_SENT_BYTES } from '../../shared/ai.ts'
 import { cleanKey, centsText, costCents, KEY_PAGES, PROVIDER_INFO, AI_PROVIDERS, type AiProvider } from '../../shared/ai-providers.ts'
-import type { AiAnswer, AiGuideAsk, AiModels, AiShotAsk, AiStatus, AiTestResult, AiVideoAsk } from '../../shared/api.ts'
+import type { AiAnswer, AiGuideAsk, AiMade, AiModels, AiPictureAsk, AiShotAsk, AiStatus, AiTestResult, AiVideoAsk } from '../../shared/api.ts'
 import type { Settings } from '../../shared/types.ts'
 import { KeyStore, keySlot, type Cipher } from './keystore.ts'
+import { makePicture } from './pictures.ts'
 import { AiError, askPlan, baseFor, listModels, modelFor, runTest, type Backend, type Picture, type Turn } from './service.ts'
 
 /**
@@ -99,6 +100,56 @@ function backend(s: Settings): { b: Backend } | { problem: string } {
 
 const OFF = 'The AI helper is turned off in Settings.'
 
+/**
+ * The service that makes new pictures: the one that was chosen, when it can. Anthropic's AI makes none, and a service of one's own only with the name of a model for it: then a
+ * key that was saved for OpenAI or OpenRouter is used.
+ */
+function pictureMaker(s: Settings): { b: Backend } | { problem: string } {
+  const typed = (p: AiProvider): string => (s.aiPictureModels[p] ?? '').trim()
+  const own = s.aiProvider
+  if (own === 'custom' && typed(own)) {
+    const r = connection(s)
+    return 'problem' in r ? r : { b: { ...r.b, model: typed(own) } }
+  }
+  for (const p of own === 'openrouter' ? (['openrouter', 'openai'] as const) : (['openai', 'openrouter'] as const)) {
+    const key = store().get(p)
+    if (key) return { b: { provider: p, tier: s.aiTier, model: typed(p), base: PROVIDER_INFO[p].base, key, fetch: straight } }
+  }
+  if (own === 'openai' || own === 'openrouter') return { problem: 'Paste your account key first.' }
+  return {
+    problem: own === 'anthropic'
+      ? 'Anthropic’s AI can’t make pictures. OpenAI’s can: save a key for OpenAI as well (Settings → AI helper: choose OpenAI, paste the key, and choose Anthropic again).'
+      : 'This service is not set up to make pictures. Type the name of a model that makes them in Settings, or save a key for OpenAI as well.'
+  }
+}
+
+let making: AbortController | null = null
+
+/** Has a picture made, for the person who pressed the button. */
+export async function makeNewPicture(s: Settings, req: AiPictureAsk): Promise<{ ok: true; made: AiMade } | { ok: false; error: string; kind: string }> {
+  if (!s.aiEnabled) return { ok: false, kind: 'setup', error: OFF }
+  const prompt = typeof req?.prompt === 'string' ? req.prompt.trim().slice(0, 4000) : ''
+  if (!prompt || !Number.isFinite(req.aspect)) return { ok: false, kind: 'bad', error: 'That picture could not be asked for.' }
+  const r = pictureMaker(s)
+  if ('problem' in r) return { ok: false, kind: 'setup', error: r.problem }
+  making?.abort()
+  const mine = (making = new AbortController())
+  try {
+    const { cents, data, ext, mime, width, height } = await makePicture(r.b, prompt, req.aspect, mine.signal)
+    return { ok: true, made: { data, ext, mime, width, height, cost: cents === null ? '' : centsText(cents) } }
+  } catch (e) {
+    return { ok: false, kind: e instanceof AiError ? e.kind : 'bad', error: e instanceof AiError ? e.message : 'Something went wrong while the picture was made.' }
+  } finally {
+    if (making === mine) making = null
+  }
+}
+
+/** Who makes pictures, or why nobody does. */
+function whoMakes(s: Settings): Pick<AiStatus, 'maker' | 'noMaker'> {
+  const r = pictureMaker(s)
+  return 'problem' in r ? { maker: '', noMaker: r.problem } : { maker: r.b.provider === 'custom' ? 'your service' : PROVIDER_INFO[r.b.provider].label, noMaker: '' }
+}
+
 function status(s: Settings): AiStatus {
   const info = PROVIDER_INFO[s.aiProvider]
   const r = backend(s)
@@ -120,14 +171,18 @@ function status(s: Settings): AiStatus {
     canProtectKey: store().canProtect,
     ready: s.aiEnabled && !!b,
     problem: s.aiEnabled && !b ? (r as { problem: string }).problem : '',
-    pictures: saw === true ? 'yes' : saw === false ? 'no' : 'unknown'
+    pictures: saw === true ? 'yes' : saw === false ? 'no' : 'unknown',
+    ...(s.aiEnabled ? whoMakes(s) : { maker: '', noMaker: '' })
   }
 }
 
 let running: AbortController | null = null
 
 /** Stops whatever is being asked (the helper was turned off). */
-export const stopAi = (): void => running?.abort()
+export const stopAi = (): void => {
+  running?.abort()
+  making?.abort()
+}
 
 async function ask(s: Settings, system: string, user: string, image?: Picture | Turn['stills']): Promise<AiAnswer> {
   if (!s.aiEnabled) return { ok: false, kind: 'setup', error: OFF }
@@ -238,5 +293,8 @@ export function registerAiIpc(ipc: IpcMain, getSettings: () => Settings, changed
     return ask(s, SHOT_SYSTEM, shotUserText({ width: Math.round(req.width), height: Math.round(req.height) }, req.request, existing), { mime: 'image/png', data: req.png })
   })
 
-  ipc.handle('ai:cancel', () => running?.abort())
+  // (for a screenshot; the video editor keeps its pictures with the recording and asks through its own door)
+  ipc.handle('ai:make-picture', (_e, req: AiPictureAsk) => makeNewPicture(getSettings(), req))
+
+  ipc.handle('ai:cancel', () => stopAi())
 }

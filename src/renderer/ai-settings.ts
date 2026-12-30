@@ -32,6 +32,9 @@ const el = {
   modelList: $('ai-model-list'),
   modelGet: $<HTMLButtonElement>('ai-model-get'),
   modelHint: $('ai-model-hint'),
+  drawField: $('ai-draw-field'),
+  draw: $<HTMLInputElement>('ai-draw'),
+  drawHint: $('ai-draw-hint'),
   result: $('ai-result'),
   leaves: $('ai-leaves'),
   keyNote: $('ai-key-note')
@@ -71,7 +74,7 @@ function onThisComputer(address: string): boolean {
 }
 
 function leavesText(s: Settings): string {
-  const what = 'only when you press Ask, your request and, for a video, a text description of the project (its names, comments and transcript). If the request needs the AI to see the video, up to 40 still pictures of it are sent too; the Ask panel has a tick to stop that. Never the video itself or its sound. For a screenshot, a copy of that screenshot is sent. Test sends a small made-up example.'
+  const what = 'only when you press Ask, your request and, for a video, a text description of the project (its names, comments and transcript). If the request needs the AI to see the video, up to 40 still pictures of it are sent too; the Ask panel has a tick to stop that. Never the video itself or its sound. For a screenshot, a copy of that screenshot is sent. For a new picture, only its description is sent, and only when you press the button that has it made. Test sends a small made-up example.'
   if (s.aiProvider === 'anthropic') return `${what} The provider bills your account directly.`
   if (s.aiProvider === 'custom' && onThisComputer(s.aiBaseUrl)) return `${what} They go to the program at the address above, on this computer.`
   const who = s.aiProvider === 'custom' ? 'the service at the address above' : PROVIDER_INFO[s.aiProvider].label
@@ -158,6 +161,15 @@ export function renderAi(): void {
   el.model.placeholder = info.modelShape
   hint(el.modelHint, modelNote || 'Press Get the list to pick from what the service offers, or type a name.')
 
+  // who makes new pictures: found out by itself for OpenAI and OpenRouter, a name is needed for a service of one's own, and Anthropic's AI makes none
+  setValue(el.draw, s.aiPictureModels[s.aiProvider] ?? '')
+  el.draw.hidden = anthropic
+  el.draw.parentElement!.hidden = anthropic
+  el.draw.placeholder = custom ? 'Name of a model that makes pictures' : 'Chosen by itself: the newest one'
+  hint(el.drawHint, status?.maker
+    ? `“Make a picture of…” works${anthropic || (custom && !s.aiPictureModels.custom) ? `, with your key for ${status.maker}` : ''}. ${status.maker[0].toUpperCase()}${status.maker.slice(1)} charges your account for each picture.`
+    : (status?.noMaker ?? ''))
+
   el.leaves.textContent = leavesText(s)
   el.keyNote.textContent = `Your key is kept on this computer, encrypted by ${KEPT_BY}. Recording, editing and transcription still work offline without it.`
 }
@@ -211,11 +223,19 @@ async function commitModel(): Promise<void> {
   await change({ aiModels: { ...s.aiModels, [s.aiProvider]: typed } })
 }
 
+async function commitDraw(): Promise<void> {
+  const s = host.get()
+  const typed = el.draw.value.trim()
+  if (s.aiProvider === 'anthropic' || typed === (s.aiPictureModels[s.aiProvider] ?? '')) return
+  await change({ aiPictureModels: { ...s.aiPictureModels, [s.aiProvider]: typed } })
+}
+
 const commitAll = (): Promise<void> =>
   queue(async () => {
     await commitUrl()
     await commitKey()
     await commitModel()
+    await commitDraw()
   })
 
 async function pickProvider(provider: AiProvider): Promise<void> {
@@ -302,6 +322,7 @@ export function setupAi(h: Host): void {
     })
   )
   el.model.addEventListener('change', () => void queue(commitModel))
+  el.draw.addEventListener('change', () => void queue(commitDraw))
   el.tier.addEventListener('change', () => void queue(() => change({ aiTier: el.tier.value as AiTier })))
   el.test.addEventListener('click', () => void test())
   el.modelGet.addEventListener('click', () => void getModels())

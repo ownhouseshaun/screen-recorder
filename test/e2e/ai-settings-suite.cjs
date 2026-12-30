@@ -8,9 +8,9 @@ const KEY = 'e2e-secret-key-7731'
 
 /**
  * An OpenAI-style service: a list of models, a plan for the format test, and a colour for the picture test. `answer(request)` can give
- * another plan for what was asked (or { status, body } for a failure, or { wait } to answer late).
+ * another plan for what was asked (or { status, body } for a failure, or { wait } to answer late). `draw(request)` makes pictures: { png }, or the same for a failure.
  */
-async function fakeService(answer) {
+async function fakeService(answer, draw) {
   const seen = []
   let elsewhere = ''
   const server = http.createServer((req, res) => {
@@ -27,6 +27,11 @@ async function fakeService(answer) {
         return void res.end()
       }
       if (req.url === '/v1/models') return send(200, { data: [{ id: 'text-only' }, { id: 'sees-pictures' }] })
+      if (req.url === '/v1/images/generations' && draw) {
+        const d = draw(JSON.parse(data))
+        const reply = () => (d.status ? send(d.status, d.body ?? {}) : send(200, { data: [{ b64_json: d.png.toString('base64') }] }))
+        return void setTimeout(reply, d.wait ?? 0)
+      }
       if (req.url !== '/v1/chat/completions') return send(404, {})
       if (answer) {
         const words = JSON.parse(data).messages.map((m) => (typeof m.content === 'string' ? m.content : m.content.map((c) => c.text ?? '').join('\n'))).join('\n')

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { AiError, askPlan, baseFor, listModels, modelFor, runTest, type Backend } from '../src/main/ai/service.ts'
 import { KeyStore, keySlot, type Cipher } from '../src/main/ai/keystore.ts'
+import { forgetPictureModels, makePicture, pictureModel, ratioFor, readPicture, sizeFor } from '../src/main/ai/pictures.ts'
 import { testPicture } from '../src/main/ai/png.ts'
 import { centsText, cleanKey, costCents, estimateTokens, safeServiceUrl } from '../src/shared/ai-providers.ts'
 
@@ -382,4 +383,83 @@ test('a setting of the computer can’t send the Anthropic key anywhere else', a
     assert.equal(a.headers.get('authorization'), 'Bearer sk-test-12345678')
     assert.equal(a.headers.get('x-extra'), null)
   }
+})
+
+// ---------- new pictures ----------
+
+const drawn = (over: Record<string, unknown> = {}): { body: unknown } => ({ body: { created: 1, data: [{ b64_json: Buffer.from(testPicture()).toString('base64') }], usage: { input_tokens: 20, output_tokens: 1000 }, ...over } })
+
+test('a new picture: only its description is sent, to the address for pictures, and the picture comes back with its cost', async () => {
+  forgetPictureModels()
+  const { server, url, seen } = await fake((s) => (s.url.startsWith('/models') ? { body: { data: [{ id: 'gpt-5' }, { id: 'gpt-image-2' }, { id: 'gpt-image-2.6-sunburst' }, { id: 'gpt-image-2.6-flare' }, { id: 'gpt-image-2.5-flare' }] } } : drawn()))
+  try {
+    const r = await makePicture(backend({ provider: 'openai', base: url, model: '' }), 'A rocket taking off', 16 / 9)
+    assert.deepEqual([r.ext, r.mime, r.model], ['png', 'image/png', 'gpt-image-2.6-flare'])
+    assert.deepEqual(r.data, new Uint8Array(testPicture()))
+    assert.ok(Math.abs(r.cents! - 3.016) < 1e-9)
+    assert.deepEqual(seen.map((s) => s.url), ['/models', '/images/generations'])
+    assert.deepEqual(seen[1].body, { model: 'gpt-image-2.6-flare', prompt: 'A rocket taking off', size: '1536x864', quality: 'medium' })
+    assert.equal(seen[1].headers.authorization, 'Bearer sk-test-12345678')
+    await makePicture(backend({ provider: 'openai', base: url, model: '' }), 'Another', 1)
+    assert.equal(seen.filter((s) => s.url === '/models').length, 1, 'the list is asked for once')
+    assert.equal(seen[2].body.size, '1024x1024')
+  } finally {
+    server.close()
+  }
+})
+
+test('a new picture: OpenRouter is asked for a shape, and says what it cost; a service that knows no sizes is asked without', async () => {
+  forgetPictureModels()
+  const router = await fake((s) => (s.url.startsWith('/models') ? { body: { data: [{ id: 'black-forest-labs/flux-3-1-image' }, { id: 'openai/gpt-image-2.5-flare' }] } } : drawn({ usage: { cost: 0.041 } })))
+  const own = await fake((s) => (s.body.size ? { status: 400, body: { error: { message: 'Unsupported parameter: size' } } } : drawn({ usage: undefined })))
+  try {
+    const r = await makePicture(backend({ provider: 'openrouter', base: router.url, model: '' }), 'x', 9 / 16)
+    assert.equal(router.seen[0].url, '/models?output_modalities=image')
+    assert.deepEqual(router.seen[1].body, { model: 'openai/gpt-image-2.5-flare', prompt: 'x', aspect_ratio: '9:16' })
+    assert.ok(Math.abs(r.cents! - 4.1) < 1e-9)
+    const o = await makePicture(backend({ provider: 'custom', base: own.url, model: 'my-drawer', key: null }), 'x', 1.5)
+    assert.equal(o.cents, null)
+    assert.deepEqual(own.seen.map((s) => s.body.size), ['1536x1024', '1536x1024', undefined])
+    assert.equal(own.seen[0].headers.authorization, undefined)
+  } finally {
+    router.server.close()
+    own.server.close()
+  }
+})
+
+test('a new picture: what can go wrong is said in plain words, and never shows the key', async () => {
+  const cases: Array<[number, string, RegExp, string]> = [
+    [403, 'Your organization must be verified to use the model `gpt-image-2.6-flare`.', /Verify organization/, 'setup'],
+    [400, 'Your request was rejected by the safety system.', /declined to make this picture/, 'refused'],
+    [401, 'Incorrect API key provided: sk-test-12345678', /did not accept the key/, 'key'],
+    [429, 'You exceeded your current quota, please check your plan and billing details.', /no credit left/, 'credit'],
+    [404, 'The model `x` does not exist', /does not know the model/, 'model'],
+    [500, 'oops', /is busy/, 'busy']
+  ]
+  for (const [status, message, words, kind] of cases) {
+    const { server, url } = await fake(() => ({ status, body: { error: { message } } }))
+    await assert.rejects(makePicture(backend({ provider: 'openai', base: url, model: 'x' }), 'x', 1), (e: AiError) => e instanceof AiError && words.test(e.message) && e.kind === kind && !e.message.includes('12345678'), message)
+    server.close()
+  }
+  for (const body of [{ data: [] }, { data: [{ b64_json: Buffer.from('<svg onload="x"/>').toString('base64') }] }, 'nonsense']) {
+    const { server, url } = await fake(() => ({ body }))
+    await assert.rejects(makePicture(backend({ provider: 'openai', base: url, model: 'x' }), 'x', 1), (e: AiError) => e.kind === 'bad')
+    server.close()
+  }
+  await assert.rejects(makePicture(backend({ provider: 'anthropic', model: 'x' }), 'x', 1), /makes no pictures/)
+  await assert.rejects(makePicture(backend({ provider: 'openai', key: null }), 'x', 1), (e: AiError) => e.kind === 'key')
+})
+
+test('a new picture: sizes the models take, the best model, and what kind of file came', () => {
+  assert.deepEqual(sizeFor(16 / 9), { width: 1536, height: 864 })
+  assert.deepEqual(sizeFor(9 / 16), { width: 864, height: 1536 })
+  for (const a of [0, NaN, 0.1, 0.5, 0.99, 1, 1.6, 2.39, 50]) {
+    const { width, height } = sizeFor(a)
+    assert.ok(width % 16 === 0 && height % 16 === 0 && width / height <= 3 && height / width <= 3 && width * height >= 655360 && width * height <= 8294400, `${a}: ${width}x${height}`)
+  }
+  assert.equal(ratioFor(1.78), '16:9')
+  assert.equal(pictureModel(['gpt-image-2.6-sunburst', 'gpt-image-3-flare', 'gpt-image-3-flare-2027-01-01']), 'gpt-image-3-flare')
+  assert.equal(pictureModel(['gpt-5', 'llama']), '')
+  assert.deepEqual(readPicture(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc0, 0, 17, 8, 2, 0, 3, 0, 3, 1])), { ext: 'jpg', mime: 'image/jpeg', width: 768, height: 512 })
+  assert.equal(readPicture(new TextEncoder().encode('GIF89a and more bytes than twenty four, really')), null)
 })

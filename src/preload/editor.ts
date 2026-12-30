@@ -25,6 +25,7 @@ const editor: EditorApi = {
   cancelTranscribe: () => ipcRenderer.invoke('editor:transcribe-cancel'),
   aiStatus: () => ipcRenderer.invoke('ai:status'),
   aiAsk: (req) => ipcRenderer.invoke('ai:ask-video', req),
+  makePicture: (req) => ipcRenderer.invoke('editor:make-picture', req),
   aiCancel: async () => {
     await Promise.all([ipcRenderer.invoke('ai:cancel'), ipcRenderer.invoke('editor:look-stop')])
   },

@@ -2,11 +2,17 @@ import {
   applyVideoPlan, clockText, cutsEverything, doable, finishedLength, groupVideo, isMarking, lengthAfter, mergeSpans, OTHER_PICTURE, pictureTokens, resolveVideoPlan, sentSize,
   type ApplyContext, type Plan, type PlanStep, type VideoAction, type VideoContext
 } from '../../shared/ai.ts'
+import { boxFor, fileOf, isMore, placeAt, type MoreAction, type Ready } from '../../shared/ai-more.ts'
+import type { AddedFile } from '../../shared/ai-names.ts'
 import { chooseLooks, edgesOf, filesToWatch, hiddenAt, tighten, type Sample } from '../../shared/ai-look.ts'
-import { buildVideoDigest, JOBS, lookCaption, needsEyes, videoSystem, videoUserText } from '../../shared/ai-prompt.ts'
+import { aboutWhatIsThere, buildVideoDigest, JOBS, lookCaption, needsEyes, videoSystem, videoUserText } from '../../shared/ai-prompt.ts'
 import { centsText, costCents, estimateTokens } from '../../shared/ai-providers.ts'
 import type { AiAnswer, AiStatus, AiVideoAsk } from '../../shared/api.ts'
-import { isFloating, totalDuration, type Project } from '../../shared/project.ts'
+import { clipBoxHeight, isFloating, totalDuration, voiceMedia, type Project } from '../../shared/project.ts'
+import type { MediaInfo } from '../../shared/types.ts'
+import type { Actions } from './actions.ts'
+import { SYSTEM_FONTS } from './defaults.ts'
+import { spokenLines } from '../../shared/transcript.ts'
 import { button, h } from './dom.ts'
 import { drawerHead } from './panels.ts'
 import type { PlanMark, Store } from './store.ts'
@@ -28,7 +34,7 @@ const LOOK_KEY = 'ai-may-look'
 export class AskAi {
   readonly root: HTMLElement
   private status: AiStatus | null = null
-  private readonly input = h('textarea', { id: 'ai-request', rows: 3, maxlength: 1000, spellcheck: 'true', placeholder: 'For example: cut the long pauses and add a title that says “Quarterly demo”', 'aria-label': 'What should be changed?' })
+  private readonly input = h('textarea', { id: 'ai-request', rows: 3, maxlength: 1000, spellcheck: 'true', placeholder: 'For example: cut the long pauses, add a title that says “Quarterly demo” and put music under it', 'aria-label': 'What should be changed?' })
   private readonly head: HTMLElement
   private readonly top = h('div', { class: 'ask-part' })
   private readonly asking = h('div', { class: 'ask-row' })
@@ -51,16 +57,23 @@ export class AskAi {
   private cost = ''
   /** The project the plan was made for, and the one it led to. */
   private base: Project | null = null
-  private applied: { project: Project; steps: number; hid: boolean } | null = null
+  private applied: { project: Project; steps: number; hid: boolean; /** Steps that turned out not to be possible, and why. */ lost: string[] } | null = null
   private chosen = new Set<string>()
   private focus = ''
+  /** What is being got ready for a step ("s2"): a picture that is made, or a transcript; and what went wrong with it. */
+  private getting: { id: string; text: string; turn: number } | null = null
+  private failed = new Map<string, string>()
+  /** Apply was pressed, and something has to be worked out first. */
+  private preparing = ''
 
   constructor(
     private readonly store: Store,
+    private readonly actions: Actions,
     private readonly ghost: HTMLElement,
     private readonly legend: HTMLElement,
     private readonly hint: HTMLElement,
-    private readonly reveal: (t: number) => void
+    private readonly reveal: (t: number) => void,
+    private readonly open: (what: 'upright' | 'guide') => void
   ) {
     this.head = drawerHead('Ask AI', store)
     this.root = h('div', { class: 'ask', id: 'ask-ai' }, this.top, this.jobs, this.input, this.asking, this.look, this.examples, this.out, this.foot)
@@ -98,12 +111,20 @@ export class AskAi {
 
   private get ctx(): ApplyContext {
     const s = this.store
-    return { duration: s.duration, aspect: s.aspect, brand: s.brand, size: s.outputSize, seen: this.seen }
+    return {
+      duration: s.duration, aspect: s.aspect, brand: s.brand, size: s.outputSize, seen: this.seen, files: this.files, fonts: [...SYSTEM_FONTS.map(([id]) => id), ...s.brand.fonts.map((f) => f.name)],
+      ...(this.status?.maker ? {} : { noPictures: this.status?.noMaker || 'No service that makes pictures is set up.' })
+    }
+  }
+
+  /** The files the person added to this video, or had made for it. */
+  private get files(): AddedFile[] {
+    return [...this.store.media.values()].filter((m) => /^m\d+$/.test(m.id) && !/^Frame at /.test(m.name)).map(({ id, name, kind, duration, width, height, hasAudio }) => ({ id, name, kind, duration, width, height, hasAudio }))
   }
 
   private digest(): string {
     const s = this.store
-    return buildVideoDigest(s.project, { ...s.outputSize, brandFonts: s.brand.fonts.map((f) => f.name) })
+    return buildVideoDigest(s.project, { ...s.outputSize, brandFonts: s.brand.fonts.map((f) => f.name), files: this.files })
   }
 
   /** The plan can be applied only to the very video it was made for. */
@@ -114,11 +135,138 @@ export class AskAi {
   // ---------- asking ----------
 
   private stop(): void {
-    if (!this.busy) return
+    if (!this.busy && !this.getting && !this.preparing) return
     this.turn++
     this.busy = false
+    if (this.getting && this.actions.job) this.actions.cancelTranscribe()
+    if (this.preparing) this.actions.stopCleaning()
+    this.getting = null
+    this.preparing = ''
     void api.aiCancel()
     this.render()
+  }
+
+  // ---------- what a step still needs: a new picture, a file, or the transcript ----------
+
+  private step(id: string): PlanStep | undefined {
+    return this.plan?.steps.find((s) => s.id === id)
+  }
+
+  /** The step has what it needed: it can be ticked, and is. */
+  private give(s: PlanStep, m: MediaInfo): void {
+    this.actions.know([m])
+    s.file = { id: m.id, name: m.name, kind: m.kind, duration: m.duration, width: m.width, height: m.height, hasAudio: m.hasAudio }
+    delete s.needs
+    this.failed.delete(s.id)
+    this.chosen.add(s.id)
+    this.focus = s.id
+  }
+
+  /** Has the picture of a step made. This is the only thing that costs money besides Ask, so it has a button of its own. */
+  private async makePicture(id: string): Promise<void> {
+    const s = this.step(id)
+    if (!s || s.action.op !== 'picture' || this.getting || this.busy || !this.fresh) return
+    const a = s.action
+    const turn = ++this.turn
+    this.failed.delete(id)
+    this.getting = { id, text: `${this.status?.maker ?? 'The service'} is drawing… this can take a minute`, turn }
+    this.render()
+    const aspect = 'full' in a.size && a.shape !== 'square' ? this.store.aspect : a.shape === 'wide' ? 16 / 9 : a.shape === 'tall' ? 9 / 16 : 1
+    const r = await api.makePicture({ prompt: a.prompt, aspect }).catch(() => ({ error: 'Something went wrong while the picture was made.' }))
+    if (turn !== this.turn) return
+    this.getting = null
+    if ('error' in r) this.failed.set(id, r.error)
+    else {
+      this.give(s, r.info)
+      this.paidFor.set(id, r.cost)
+      this.show(s)
+    }
+    this.render()
+  }
+
+  /** What each picture cost, in words ('' when the service doesn't say). */
+  private readonly paidFor = new Map<string, string>()
+
+  private async pickFile(id: string, kind: 'music' | 'clip'): Promise<void> {
+    const plan = this.plan
+    const [m] = await api.pickMedia(kind)
+    const s = this.step(id)
+    if (!m || !s || this.plan !== plan) return
+    if (kind === 'clip' && m.kind === 'audio') return
+    this.give(s, m)
+    this.render()
+  }
+
+  /** Writes down what is said (on this computer), and asks the same question again: now the AI can read the words. */
+  private async makeTranscript(id: string): Promise<void> {
+    if (this.getting || this.busy || this.actions.job) return
+    const request = this.input.value
+    const turn = ++this.turn
+    const media = voiceMedia(this.store.project)
+    this.getting = { id, text: 'Listening…', turn }
+    this.render()
+    const watch = window.setInterval(() => {
+      const j = this.actions.job
+      if (!j || !this.getting) return
+      this.getting.text = j.phase === 'model' ? `Getting the speech model (once): ${Math.round(j.percent)}%` : `Writing down what is said: ${Math.round(j.percent)}%`
+      const line = document.getElementById(`ai-getting-${id}`)
+      if (line) line.textContent = this.getting.text
+    }, 300)
+    let said = ''
+    const note = this.actions.onNote
+    this.actions.onNote = (t) => {
+      said = t
+      note(t)
+    }
+    for (const m of media.length ? media : ['recording']) if (turn === this.turn) await this.actions.transcribe(m)
+    this.actions.onNote = note
+    window.clearInterval(watch)
+    if (turn !== this.turn) return
+    this.getting = null
+    if (spokenLines(this.store.project).length) {
+      this.input.value = request
+      return this.ask()
+    }
+    this.failed.set(id, said || 'No speech was found in this video.')
+    this.render()
+  }
+
+  /** Works out what the ticked steps need before they can be carried out: the stills of a freeze, and the sound without its noise. Null: stopped, or the video changed. */
+  private async prepare(plan: Plan, chosen: PlanStep[]): Promise<Ready | null> {
+    const project = this.store.project
+    const turn = ++this.turn
+    const ready: Ready = { stills: {}, clean: [] }
+    const crop = chosen.map((s) => s.action).find((a): a is Extract<MoreAction, { op: 'crop' }> => a.op === 'crop')
+    const tell = (text: string): void => {
+      this.preparing = text
+      this.render()
+    }
+    for (const s of chosen) {
+      const a = s.action
+      if (a.op === 'freeze') {
+        tell('Taking the picture to hold…')
+        const got = await api.grabFrame({ media: a.media, time: a.source, crop: a.media === 'recording' ? (crop ? crop.crop : project.crop) : null })
+        if ('error' in got) plan.notes.push(`${s.title}: ${got.error}`)
+        else {
+          this.actions.know([got])
+          ready.stills[s.id] = { media: got.id, name: got.name, width: got.width, height: got.height }
+        }
+      } else if (a.op === 'noise' && a.how) {
+        tell('Taking the noise out…')
+        const watch = window.setInterval(() => {
+          const c = this.actions.cleaning
+          const line = document.getElementById('ai-preparing')
+          if (c && line) line.textContent = `Taking the noise out… ${Math.round(c.percent)}%`
+        }, 300)
+        const got = await this.actions.cleanedCopies(a.media, a.how)
+        window.clearInterval(watch)
+        if (typeof got === 'string') plan.notes.push(`${s.title}: ${got}`)
+        else ready.clean.push(...got)
+      }
+      if (turn !== this.turn) return null
+    }
+    this.preparing = ''
+    return this.store.project === project && this.plan === plan ? ready : null
   }
 
   private get mayLook(): boolean {
@@ -176,7 +324,7 @@ export class AskAi {
 
   private async ask(): Promise<void> {
     const request = this.input.value.trim()
-    if (!request || this.busy || !this.status?.ready) return
+    if (!request || this.busy || this.getting || this.preparing || !this.status?.ready) return
     const turn = ++this.turn
     const project = this.store.project
     this.busy = true
@@ -191,7 +339,7 @@ export class AskAi {
     let paid: number | null = 0
     let missed = 0
     let answer: AiAnswer | null = null
-    if (!mayLook || !needsEyes(request)) {
+    if (!mayLook || !needsEyes(request) || (this.store.project.overlays.length && aboutWhatIsThere(request))) {
       answer = await send({ mayLook })
       if (turn !== this.turn) return
       if (answer.ok) paid = answer.cents
@@ -249,17 +397,32 @@ export class AskAi {
     this.applied = null
     this.chosen = new Set()
     this.focus = ''
+    this.failed.clear()
+    this.paidFor.clear()
   }
 
-  private apply(): void {
-    if (!this.plan || !this.fresh || !this.chosen.size || cutsEverything(this.store.project, this.plan, this.chosen)) return
-    const next = applyVideoPlan(this.store.project, this.plan, this.chosen, this.ctx)
-    const steps = groupVideo(this.plan.steps).filter((g) => this.chosen.has(g.steps[0].id)).length
-    const hid = this.plan.steps.some((s) => this.chosen.has(s.id) && s.action.op === 'hide')
+  private async apply(): Promise<void> {
+    const plan = this.plan
+    if (!plan || !this.fresh || this.preparing || this.getting || !this.chosen.size || cutsEverything(this.store.project, plan, this.chosen)) return
+    const chosen = new Set(this.chosen)
+    const list = plan.steps.filter((s) => chosen.has(s.id))
     this.store.setPlaying(false)
+    // (almost always there is nothing to work out first, and it is done at once)
+    const slow = list.some((s) => s.action.op === 'freeze' || (s.action.op === 'noise' && s.action.how))
+    const ready: Ready | null = slow ? await this.prepare(plan, list) : { stills: {}, clean: [] }
+    if (!ready) {
+      this.preparing = ''
+      return this.render()
+    }
+    const next = applyVideoPlan(this.store.project, plan, chosen, { ...this.ctx, ready })
+    const lost = list.filter((s) => (s.action.op === 'freeze' && !ready.stills[s.id]) || (s.action.op === 'noise' && s.action.how && !ready.clean.length))
+    const steps = groupVideo(plan.steps).filter((g) => chosen.has(g.steps[0].id)).length - lost.length
+    const hid = list.some((s) => s.action.op === 'hide')
     this.store.edit(() => next, { select: null })
-    this.applied = { project: this.store.project, steps, hid }
+    this.applied = { project: this.store.project, steps, hid, lost: lost.map((s) => plan.notes.find((t) => t.startsWith(s.title)) ?? s.title) }
     this.render()
+    const then = list.map((s) => s.action).find((a): a is Extract<MoreAction, { op: 'open' }> => a.op === 'open')
+    if (then) this.open(then.what)
   }
 
   // ---------- drawing ----------
@@ -293,13 +456,13 @@ export class AskAi {
     if (!st) kids.push(tip('Checking…'))
     else if (!st.enabled) {
       kids.push(
-        tip('Type what you want changed, and get a plan you can look at before anything happens. For example: “cut the long pauses and add a title”.'),
+        tip('Type what you want, and it does the work: cutting, titles, zooms, music, backgrounds, even new pictures. You look at the plan before anything happens.'),
         tip('It is off. It is optional and needs an account key of your own. While it is off, nothing is sent anywhere.'),
         this.settingsButton('Turn it on in Settings')
       )
     } else if (!st.ready) kids.push(tip(`Almost there. ${st.problem}`), this.settingsButton('Finish setting it up'))
     // (once there is a plan, it needs the room more)
-    else if (!this.plan) kids.push(tip('Say what you want. You see a plan first; nothing changes until you press Apply.'))
+    else if (!this.plan) kids.push(tip('Ask for anything you could do by hand, and for new pictures. You see a plan first; nothing changes until you press Apply.'))
     this.top.replaceChildren(...kids)
   }
 
@@ -329,7 +492,7 @@ export class AskAi {
     const ask = this.busy
       ? button('Stop', () => this.stop(), 'ghost', { id: 'ai-stop' })
       : button('Ask', () => void this.ask(), 'primary', {
-          id: 'ai-ask', disabled: !this.input.value.trim(),
+          id: 'ai-ask', disabled: !this.input.value.trim() || !!this.getting || !!this.preparing,
           title: `Sends your request, a description of the project in words and its transcript to ${who}${this.mayLook ? ', and still pictures of the video if it needs to see it' : ''}. Never the video itself or its sound.`
         })
     const more = button('Examples ▾', () => {
@@ -343,14 +506,21 @@ export class AskAi {
       this.renderAsking()
       this.input.focus()
     }
-    this.jobs.replaceChildren(...JOBS.map((j) => button(j.label, () => fill(j.request), 'ghost small', { id: `ai-job-${j.id}`, disabled: !this.mayLook })))
+    this.jobs.replaceChildren(...JOBS.map((j) => button(j.label, () => fill(j.request), 'ghost small', { id: `ai-job-${j.id}`, disabled: j.id !== 'picture' && !this.mayLook })))
     const ideas = [
       'Cut out the long pauses',
       'Add a title at the start that says “My demo”',
       'Put the words on the video as captions',
       'Cut out the first 3 seconds',
+      'Make a picture of a rocket taking off and show it for 3 seconds at the start',
+      'Put music under it, and make it quieter when I speak',
+      'Take the background noise out',
+      'Put a blue background round it, with round corners',
+      'Play it from 0:10 to 0:20 four times as fast',
+      'Hold the last picture for 3 seconds and fade out',
+      ...(this.store.project.overlays.some((o) => 'text' in o && !o.caption && !o.keys) ? ['Make all my comments blue'] : []),
       ...(this.mayLook ? ['Zoom in every time I click something small', 'Put an arrow at each button I press'] : []),
-      ...(this.store.project.clips.some((c) => isFloating(c)) ? ['Move my face camera to the top left'] : []),
+      ...(this.store.project.clips.some((c) => isFloating(c)) ? ['Put my face camera at the top left, a bit bigger', 'Show me over the whole picture for the first 5 seconds'] : []),
       'Make the colours a bit warmer'
     ]
     this.examples.replaceChildren(
@@ -368,6 +538,7 @@ export class AskAi {
       if (this.applied) {
         kids.push(h('div', { class: 'ask-card done', id: 'ai-done' },
           h('span', { text: `✓ Done: ${this.applied.steps} change${this.applied.steps === 1 ? '' : 's'} made. They are normal pieces now, so you can still move, trim or delete each one.${this.applied.hid ? ' Watch it through before you share it: the AI can miss something private.' : ''}` }),
+          ...this.applied.lost.map((t) => h('span', { class: 'needs', text: `Not done: ${t}` })),
           button('Undo all of it', () => this.store.undo(), 'ghost small', { id: 'ai-undo' })))
       } else if (this.plan) kids.push(this.planCard(this.plan))
     }
@@ -409,7 +580,8 @@ export class AskAi {
           ? h('p', { class: 'tip warn', id: 'ai-length', text: 'Together these cuts would remove the whole video. Untick one of them.' })
           : h('p', { class: 'tip plan-length', id: 'ai-length' }, 'Length ', h('b', { text: now === then ? `stays ${now}` : `${now} → ${then}` }), speed === 1 ? '' : ` at ${speed}× speed`, h('span', { class: 'undo-note', text: ' · Undo brings it all back' }))
       )
-      row.append(button(`Apply ${n}`, () => this.apply(), 'primary', { id: 'ai-apply', disabled: !n || gone }), skip)
+      if (this.preparing) row.append(h('span', { class: 'ask-cost', id: 'ai-preparing', role: 'status', text: this.preparing }), button('Stop', () => this.stop(), 'ghost', { id: 'ai-prepare-stop' }))
+      else row.append(button(`Apply ${n}`, () => void this.apply(), 'primary', { id: 'ai-apply', disabled: !n || gone || !!this.getting }), skip)
     }
     if (this.cost.includes('¢') || this.cost.includes('$')) card.append(h('span', { class: 'ask-cost', id: 'ai-paid', text: `This question cost ${this.cost}.` }))
     foot.append(row)
@@ -429,9 +601,39 @@ export class AskAi {
     const text = h('div', { class: 'plan-text' },
       h('button', { type: 'button', class: 'plan-title', id: `ai-see-${id}`, title: all.length > 1 ? 'Show me where (click again for the next one)' : 'Show me where', disabled: !fresh || !!s.needs, onClick: () => this.show(all.length > 1 ? all[(all.findIndex((x) => x.id === this.focus) + 1) % all.length] : s) }, title),
       s.detail && h('span', { class: 'muted', text: s.detail }),
-      s.needs && h('span', { class: 'needs', text: s.needs }),
-      s.needs && (s.action.op === 'captions' || s.action.op === 'cut_pauses' || s.action.op === 'cut_ums') && button('Open the Transcript tool', () => this.store.setTool('transcript'), 'ghost small'))
+      s.needs && !(s.help === 'picture' && this.status?.maker) && h('span', { class: 'needs', text: s.needs }),
+      ...this.helpFor(s, fresh))
     return h('div', { class: `plan-step${s.needs ? ' off' : ''}${this.focus === s.id ? ' focus' : ''}`, 'data-op': s.action.op }, tick, text)
+  }
+
+  /** What the person can do right here for a step that isn't ready: have the picture made, choose the file, or have the words written down. */
+  private helpFor(s: PlanStep, fresh: boolean): HTMLElement[] {
+    const a = s.action
+    const failed = this.failed.get(s.id)
+    const out: HTMLElement[] = failed ? [h('span', { class: 'needs', id: `ai-failed-${s.id}`, text: failed })] : []
+    if (this.getting?.id === s.id) return [h('span', { class: 'plan-busy', id: `ai-getting-${s.id}`, role: 'status', text: this.getting.text }), button('Stop', () => this.stop(), 'ghost small', { id: `ai-getting-stop-${s.id}` })]
+    const free = fresh && !this.getting && !this.preparing
+    if (a.op === 'picture') {
+      const m = s.file && this.store.media.get(s.file.id)
+      const cost = this.paidFor.get(s.id)
+      const who = this.status?.maker
+      if (m) out.push(h('img', { class: 'plan-picture', src: m.url, alt: a.prompt, draggable: 'false' }))
+      if (m && cost) out.push(h('span', { class: 'muted', text: `This picture cost ${cost}.` }))
+      if (who) {
+        out.push(button(m ? 'Make another one' : 'Make the picture', () => void this.makePicture(s.id), m ? 'ghost small' : 'primary small', { id: `ai-make-${s.id}`, disabled: !free }))
+        if (!m) out.push(h('span', { class: 'muted', text: `${who[0].toUpperCase()}${who.slice(1)} gets this description, nothing else, and charges your account for each picture (usually a few cents).` }))
+      } else if (s.needs) out.push(button('Open the AI settings', () => void api.aiOpenSettings(), 'ghost small'))
+    } else if (s.help === 'music' || s.help === 'file') {
+      out.push(button(s.file ? 'Choose another file…' : 'Choose the file…', () => void this.pickFile(s.id, s.help === 'music' ? 'music' : 'clip'), s.file ? 'ghost small' : 'primary small', { id: `ai-pick-${s.id}`, disabled: !free }))
+      if (s.file) out.push(h('span', { class: 'muted', text: s.file.name }))
+    } else if (s.help === 'transcript' && s.needs) {
+      const sp = this.actions.speech
+      if (!sp) void this.actions.refreshSpeech()
+      if (sp && !sp.engine) out.push(button('Open the Transcript tool', () => this.store.setTool('transcript'), 'ghost small'))
+      else out.push(button('Make the transcript now', () => void this.makeTranscript(s.id), 'primary small', { id: `ai-words-${s.id}`, disabled: !free || !!this.actions.job }),
+        h('span', { class: 'muted', text: `On this computer; then your question is asked again.${sp && !sp.model ? ' The first time it gets a speech model (190 MB).' : ''}` }))
+    }
+    return out
   }
 
   private renderFoot(): void {
@@ -449,15 +651,30 @@ export class AskAi {
   /** When a step happens, in the video as it is now. */
   private when(s: PlanStep): { from: number; to: number } | null {
     const a = s.action as VideoAction
+    const D = totalDuration(this.store.project)
     if (a.op === 'title') {
-      const from = a.at === 'end' ? totalDuration(this.store.project) : 0
+      const from = a.at === 'end' ? D : a.at === 'start' ? 0 : a.at
       return { from, to: from + a.seconds }
     }
+    if (isMore(a)) return s.spans?.length ? { from: s.spans[0][0], to: s.spans[0][1] } : this.whenMore(a, D)
     if (a.op === 'comment') return { from: a.at, to: Math.min(this.store.duration, a.at + a.seconds) }
     if (a.op === 'split') return { from: a.at, to: a.at }
     if (a.op === 'hide') return { from: a.windows[0][0], to: a.windows[0][1] }
     if (isMarking(a)) return { from: a.from, to: a.to }
     return s.spans?.length ? { from: s.spans[0][0], to: s.spans[0][1] } : null
+  }
+
+  private whenMore(a: MoreAction, D: number): { from: number; to: number } | null {
+    const p = this.store.project
+    if (a.op === 'picture' || a.op === 'add') return { from: a.at, to: a.at + (a.seconds ?? 3) }
+    if (a.op === 'freeze') return { from: a.at, to: a.at + a.seconds }
+    if (a.op === 'part_speed') return { from: a.from, to: a.to }
+    if (a.op === 'music') return { from: a.from, to: a.to ?? D }
+    if ((a.op === 'volume' || a.op === 'window') && a.from !== null && a.to !== null) return { from: a.from, to: a.to }
+    if (a.op === 'move' || a.op === 'copy') return { from: a.to, to: a.to + 1 }
+    const mark = 'marks' in a && a.marks.length ? p.overlays.find((o) => o.id === a.marks[0]) : undefined
+    if (mark) return { from: mark.start, to: mark.end }
+    return null
   }
 
   private show(s: PlanStep): void {
@@ -466,7 +683,7 @@ export class AskAi {
     if (at) {
       this.store.setPlaying(false)
       // a moment in, where the thing itself is on screen
-      this.store.seek(isMarking(s.action) ? Math.min(at.from + 0.6, (at.from + at.to) / 2) : at.from)
+      this.store.seek(isMarking(s.action) || (isMore(s.action) && s.action.op !== 'freeze' && s.action.op !== 'picture' && s.action.op !== 'add') ? Math.min(at.from + 0.6, (at.from + at.to) / 2) : at.from)
       this.reveal(this.store.playhead)
     }
     this.render()
@@ -486,6 +703,7 @@ export class AskAi {
         if (a.op === 'title' || a.op === 'comment') marks.push({ kind: a.op, ...this.when(s)!, label: a.text })
         else if (a.op === 'hide') for (const [from, to] of a.windows) marks.push({ kind: 'comment', from, to, label: s.tag ?? '' })
         else if (isMarking(a)) marks.push({ kind: 'comment', from: a.from, to: a.to, label: s.tag ?? '' })
+        else if (a.op === 'picture' || a.op === 'add' || a.op === 'freeze' || a.op === 'music' || a.op === 'part_speed') marks.push({ kind: a.op === 'music' || a.op === 'part_speed' || ('push' in a && !a.push) ? 'comment' : 'title', ...this.when(s)!, label: s.tag ?? '' })
       }
     }
     if (JSON.stringify(marks) !== JSON.stringify(this.store.marks)) this.store.setMarks(marks)
@@ -500,13 +718,38 @@ export class AskAi {
   private renderGhost(): void {
     const i = this.plan?.steps.findIndex((s) => s.id === this.focus && this.chosen.has(s.id)) ?? -1
     const a = i >= 0 ? (this.plan!.steps[i].action as VideoAction) : null
+    if (this.showing && !this.store.playing && a && (a.op === 'picture' || a.op === 'add') && this.renderPicture(this.plan!.steps[i], i)) return
     if (!this.showing || this.store.playing || !a || (a.op !== 'title' && a.op !== 'comment')) return this.renderPlaces()
     this.ghost.hidden = false
     this.ghost.className = `ai-ghost ${a.op}`
+    const box = h('div', { class: 'ghost-box' }, h('b', { text: a.text }), a.op === 'title' && a.subtitle && h('span', { text: a.subtitle }))
+    if (a.op === 'comment' && a.as?.spot) {
+      const at = placeAt(a.as.spot, 0.2, 0.1)
+      Object.assign(box.style, { left: `${(at.x + 0.1) * 100}%`, top: `${(at.y + 0.05) * 100}%` })
+    }
     this.ghost.replaceChildren(
-      h('div', { class: 'ghost-box' }, h('b', { text: a.text }), a.op === 'title' && a.subtitle && h('span', { text: a.subtitle })),
+      box,
       h('span', { class: 'ghost-note', text: `preview of step ${i + 1} · not applied yet` })
     )
+  }
+
+  /** A picture from the plan, where it would stand, while the time is there. */
+  private renderPicture(s: PlanStep, i: number): boolean {
+    const a = s.action
+    if (a.op !== 'picture' && a.op !== 'add') return false
+    const f = fileOf(s as Parameters<typeof fileOf>[0], { files: this.files })
+    const m = f && this.store.media.get(f.id)
+    const at = this.when(s)!
+    const t = this.store.playhead
+    if (!f || !m || m.kind !== 'image' || t < at.from - 0.02 || t > at.to) return false
+    const { box } = boxFor(a.size, f, this.store.aspect)
+    const pc = (n: number): string => `${n * 100}%`
+    const img = h('img', { class: `ghost-picture${box.w >= 0.999 ? ' full' : ''}`, src: m.url, alt: '' })
+    if (box.w < 0.999) Object.assign(img.style, { left: pc(box.x), top: pc(box.y), width: pc(box.w), height: pc(clipBoxHeight({ shape: 'rect', box, width: f.width, height: f.height } as Parameters<typeof clipBoxHeight>[0], this.store.aspect)) })
+    this.ghost.hidden = false
+    this.ghost.className = 'ai-ghost picture'
+    this.ghost.replaceChildren(img, h('span', { class: 'ghost-note', text: `preview of step ${i + 1} · not applied yet` }))
+    return true
   }
 
   /** What the ticked steps would put on the picture at this moment, as dashed markers. */

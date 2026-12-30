@@ -163,6 +163,7 @@ export interface Found {
 }
 export type Check = Found | { note: string }
 
+/** (the same words as in ai.ts) */
 const NEEDS_WORDS = 'Needs the transcript first (what is said, written down).'
 
 /** What "of" names: things on the timeline, by their short names or as a group. */
@@ -690,7 +691,7 @@ const inSome = (list: string[]) => (x: { id: string }): boolean => list.includes
 const mapClips = (p: Project, ids: string[], fn: (c: Clip) => Clip): Project => ({ ...p, clips: p.clips.map((c) => (ids.includes(c.id) ? fn(c) : c)) })
 
 /** The whole picture, or a window in a spot of it. */
-function boxFor(size: Size, clip: Pick<Clip, 'width' | 'height'>, aspect: number): Pick<Clip, 'box' | 'border'> {
+export function boxFor(size: Size, clip: Pick<Clip, 'width' | 'height'>, aspect: number): Pick<Clip, 'box' | 'border'> {
   if ('full' in size) return { box: FULL_BOX, border: false }
   const h = size.w * aspect * ((clip.height || 9) / (clip.width || 16))
   return { box: { ...placeAt(size.spot, size.w, h, 0.03), w: size.w }, border: false }

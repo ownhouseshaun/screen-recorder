@@ -8,7 +8,7 @@ import {
   type CaptionStyle, type CardPatch, type MoreAction, type Ready, type Spot, type Step
 } from './ai-more.ts'
 import { nameThings, type AddedFile } from './ai-names.ts'
-import { hasCaptions, transcriptLines, withCaptions } from './transcript.ts'
+import { hasCaptions, spokenLines, transcriptLines, withCaptions } from './transcript.ts'
 import { spansOf, speechSpans, takeOut, umsIn } from './word-cuts.ts'
 
 /**
@@ -79,9 +79,11 @@ export const isMarking = (a: Action): a is Marking => MARKINGS.includes(a.op)
 /** A screenshot step. Positions are fractions of the picture (0–1), already scaled back from the (smaller) picture the AI looked at. */
 export type ShotAction =
   | { op: 'blur'; x: number; y: number; w: number; h: number; mode: 'blur' | 'pixelate' }
-  | { op: 'arrow'; x1: number; y1: number; x2: number; y2: number }
-  | { op: 'box'; x: number; y: number; w: number; h: number }
-  | { op: 'text'; x: number; y: number; text: string }
+  | { op: 'arrow'; x1: number; y1: number; x2: number; y2: number; color?: string }
+  | { op: 'box' | 'circle' | 'mark'; x: number; y: number; w: number; h: number; color?: string }
+  | { op: 'text'; x: number; y: number; text: string; color?: string; big?: number }
+  /** A new picture that is made and laid on it; `id`: the step it belongs to. The height follows from the picture. */
+  | { op: 'drawing'; id: string; prompt: string; aspect: number; x: number; y: number; w: number }
   | { op: 'crop'; x: number; y: number; w: number; h: number }
 
 export type Action = VideoAction | ShotAction
@@ -225,7 +227,7 @@ export function pauseSpans(p: Project, minGap: number, duration: number): Array<
 const total = (spans: Array<[number, number]>): number => spans.reduce((n, [a, b]) => n + (b - a), 0)
 
 /** The video steps that need a transcript or a face camera say so, instead of silently doing nothing. */
-const NEEDS_TRANSCRIPT = 'Needs the Transcript tool first (it writes down what is said).'
+const NEEDS_TRANSCRIPT = 'Needs the transcript first (what is said, written down).'
 
 function checkVideoStep(raw: Record<string, unknown>, p: Project, ctx: VideoContext, id: string): { step: PlanStep } | { note: string } {
   const op = str(raw.op, 24)
@@ -285,7 +287,7 @@ function checkVideoStep(raw: Record<string, unknown>, p: Project, ctx: VideoCont
     }
     case 'captions': {
       const style = captionStyle(raw, { fonts })
-      return step({ op: 'captions', ...(Object.keys(style).length ? { style } : {}) }, `Add captions from the transcript${style.where === 'top' ? ', at the top' : ''}`, transcriptLines(p).length ? {} : { needs: NEEDS_TRANSCRIPT, help: 'transcript' })
+      return step({ op: 'captions', ...(Object.keys(style).length ? { style } : {}) }, `Add captions from the transcript${style.where === 'top' ? ', at the top' : ''}`, spokenLines(p).length ? {} : { needs: NEEDS_TRANSCRIPT, help: 'transcript' })
     }
     case 'look': {
       const presetId = str(raw.preset, 24).toLowerCase()
@@ -751,13 +753,15 @@ function boxOf(raw: Record<string, unknown>, sent: SentPicture): { x: number; y:
 
 const pct = (n: number): string => `${Math.round(n * 100)}%`
 
-function checkShotStep(raw: Record<string, unknown>, sent: SentPicture, id: string): { step: PlanStep } | { note: string } {
+function checkShotStep(raw: Record<string, unknown>, sent: SentPicture, id: string, noPictures?: string): { step: PlanStep } | { note: string } {
   const op = str(raw.op, 24)
   const detail = str(raw.why, 160)
   // "the Save button" and "Save button" are the same thing
   const about = str(raw.label, 40).replace(/^(the|an?)\s+/i, '')
   const step = (action: ShotAction, title: string, word: string): { step: PlanStep } => ({ step: { id, action, title, detail, about, tag: about ? `${word} · ${about}` : word } })
   const where = (x: number, y: number): string => `${pct(x)} across, ${pct(y)} down`
+  const own = colorOf(raw.color)
+  const tint = own ? { color: own } : {}
   switch (op) {
     case 'blur':
     case 'pixelate': {
@@ -774,13 +778,26 @@ function checkShotStep(raw: Record<string, unknown>, sent: SentPicture, id: stri
       if (x1 === null || y1 === null || x2 === null || y2 === null) return { note: 'An arrow had no start or end point, so it was left out.' }
       const a = { x1: r4(clamp(x1 / sent.width, 0, 1)), y1: r4(clamp(y1 / sent.height, 0, 1)), x2: r4(clamp(x2 / sent.width, 0, 1)), y2: r4(clamp(y2 / sent.height, 0, 1)) }
       if (Math.hypot((a.x2 - a.x1) * sent.width, (a.y2 - a.y1) * sent.height) < 10) return { note: 'An arrow was too short, so it was left out.' }
-      return step({ op: 'arrow', ...a }, about ? `Arrow to the ${about}` : `Draw an arrow (ends ${where(a.x2, a.y2)})`, 'arrow')
+      return step({ op: 'arrow', ...a, ...tint }, about ? `Arrow to the ${about}` : `Draw an arrow (ends ${where(a.x2, a.y2)})`, 'arrow')
     }
     case 'box':
+    case 'circle':
     case 'highlight': {
       const b = boxOf(raw, sent)
-      if (!b) return { note: 'A box had no usable place on the picture, so it was left out.' }
-      return step({ op: 'box', ...b }, about ? `Box round the ${about}` : `Draw a box (${where(b.x, b.y)})`, 'box')
+      if (!b) return { note: `A ${op} had no usable place on the picture, so it was left out.` }
+      if (op === 'highlight') return step({ op: 'mark', ...b, ...tint }, about ? `Highlight the ${about}` : `Highlight a part (${where(b.x, b.y)})`, 'highlight')
+      const name = op === 'circle' ? 'Circle' : 'Box'
+      return step({ op, ...b, ...tint }, about ? `${name} round the ${about}` : `Draw a ${op} (${where(b.x, b.y)})`, op)
+    }
+    case 'picture': {
+      const prompt = str(raw.prompt, 1500)
+      if (!prompt) return { note: 'A picture had no description, so it was left out.' }
+      const aspect = raw.shape === 'wide' ? 16 / 9 : raw.shape === 'tall' ? 9 / 16 : 1
+      const w = clamp((num(raw.w) ?? sent.width * 0.3) / sent.width, 0.03, 1)
+      const h = (w * sent.width) / aspect / sent.height
+      const at = { x: r4(clamp((num(raw.x) ?? 0) / sent.width, 0, Math.max(0, 1 - w))), y: r4(clamp((num(raw.y) ?? 0) / sent.height, 0, Math.max(0, 1 - h))), w: r4(w) }
+      const made = step({ op: 'drawing', id, prompt, aspect, ...at }, `New picture (${pct(w)} wide): “${prompt.length > 90 ? `${prompt.slice(0, 89)}…` : prompt}”`, 'new picture')
+      return { step: { ...made.step, needs: noPictures ?? 'Not made yet.', ...(noPictures ? {} : { help: 'picture' as const }) } }
     }
     case 'text': {
       const text = str(raw.text, 60)
@@ -788,7 +805,8 @@ function checkShotStep(raw: Record<string, unknown>, sent: SentPicture, id: stri
       const y = num(raw.y)
       if (!text || x === null || y === null) return { note: 'A text label had no words or no place, so it was left out.' }
       const a = { x: r4(clamp(x / sent.width, 0, 1)), y: r4(clamp(y / sent.height, 0, 1)) }
-      return step({ op: 'text', ...a, text }, `Write "${text}"`, 'text')
+      const big = num(raw.size)
+      return step({ op: 'text', ...a, text, ...tint, ...(big !== null ? { big: r4(clamp(big / sent.height, 0.01, 0.4)) } : {}) }, `Write "${text}"`, 'text')
     }
     case 'crop': {
       const b = boxOf(raw, sent)
@@ -802,7 +820,7 @@ function checkShotStep(raw: Record<string, unknown>, sent: SentPicture, id: stri
 }
 
 /** Checks the AI's screenshot steps and turns their positions (pixels of the picture it saw) into fractions of the real screenshot. */
-export function resolveShotPlan(raw: RawPlan, sent: SentPicture): Plan {
+export function resolveShotPlan(raw: RawPlan, sent: SentPicture, noPictures?: string): Plan {
   const notes: string[] = [...raw.cannot]
   const steps: PlanStep[] = []
   raw.steps.forEach((r, i) => {
@@ -810,7 +828,7 @@ export function resolveShotPlan(raw: RawPlan, sent: SentPicture): Plan {
       if (i === SHOT_MAX_STEPS) notes.push(`Only the first ${SHOT_MAX_STEPS} steps are shown. Apply them, then ask again for the rest.`)
       return
     }
-    const out = checkShotStep(r, sent, `s${i + 1}`)
+    const out = checkShotStep(r, sent, `s${i + 1}`, noPictures)
     if ('note' in out) notes.push(out.note)
     else if (out.step.action.op === 'crop' && steps.some((s) => s.action.op === 'crop')) notes.push('A picture can be cropped once at a time, so the second crop was left out.')
     else steps.push(out.step)
@@ -843,7 +861,7 @@ export function groupShot(steps: PlanStep[]): ShotGroup[] {
   })
 }
 
-const SHOT_ORDER = ['blur', 'box', 'arrow', 'text', 'crop']
+const SHOT_ORDER = ['blur', 'drawing', 'mark', 'circle', 'box', 'arrow', 'text', 'crop']
 
 /** The order the ticked steps are carried out in: hiding first (so a blur never smears an arrow), cropping last (positions are of the whole picture). */
 export const shotActions = (steps: PlanStep[]): ShotAction[] =>

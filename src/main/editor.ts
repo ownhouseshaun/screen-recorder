@@ -29,7 +29,7 @@ import type { ShowMe } from '../shared/howto.ts'
 import { guideDocx, guideHtml } from './guide-doc.ts'
 import { cleanPath, type Glide } from '../shared/upright.ts'
 import { cleanKeys, type KeyPress } from '../shared/key-labels.ts'
-import type { AssetSave, GuideSave, EditorLoad, LookSpec } from '../shared/api.ts'
+import type { AiMade, AiPictureAsk, AssetSave, GuideSave, EditorLoad, LookSpec } from '../shared/api.ts'
 import type { EditorSource } from '../shared/types.ts'
 import type { Segment } from '../shared/transcript.ts'
 import { videoFormat } from '../shared/formats.ts'
@@ -60,6 +60,8 @@ interface Deps {
   onDiscarded: () => void
   onClosed: () => void
   saveBrand: (brand: Brand) => Brand
+  /** Has a new picture made by the AI helper. */
+  makePicture: (req: AiPictureAsk) => Promise<{ ok: true; made: AiMade } | { ok: false; error: string; kind: string }>
   /** A recording was kept as a project (or one was changed or deleted), so the list on the home panel is out of date. */
   onProjectsChanged: () => void
 }
@@ -180,6 +182,7 @@ export class EditorController {
     })
     ipcMain.handle('editor:save-guide', (e, req: GuideSave) => (this.owns(e.sender) ? this.saveGuide(req) : {}))
     ipcMain.handle('editor:grab-frame', (e, spec: { media: string; time: number; crop: Rect | null }) => (this.owns(e.sender) ? this.grabFrame(spec) : { error: 'Not available.' }))
+    ipcMain.handle('editor:make-picture', (e, req: AiPictureAsk) => (this.owns(e.sender) ? this.newPicture(req) : { error: 'Not available.' }))
     // the camera with another background: the person is found in every picture of it (see cutout.ts)
     ipcMain.handle('editor:background', (e, look: unknown) => {
       if (!this.owns(e.sender) || !this.file) return
@@ -1069,6 +1072,33 @@ export class EditorController {
     const full: MediaInfo = { id, name: `Frame at ${Math.floor(spec.time / 60)}:${String(Math.floor(spec.time % 60)).padStart(2, '0')}.png`, kind: 'image', duration: 0, width: v.width, height: v.height, hasAudio: false, url: addedMediaUrl(id) }
     this.added.set(id, { info: full, path: out })
     return full
+  }
+
+  /** A picture that the AI helper had made, kept with the recording's other files like one that was added. */
+  private async newPicture(req: AiPictureAsk): Promise<{ info: MediaInfo; cost: string } | { error: string }> {
+    const file = this.file
+    if (!file) return { error: 'This recording is no longer open.' }
+    const r = await this.deps.makePicture(req)
+    if (!r.ok) return { error: r.error }
+    if (this.file !== file || !existsSync(file)) return { error: 'This recording is no longer open.' }
+    const { data, ext, width, height, cost } = r.made
+    const id = `m${++this.counter}`
+    const dir = mediaDirFor(file)
+    const out = join(dir, `${id}.${ext}`)
+    try {
+      mkdirSync(dir, { recursive: true })
+      writeSafely(out, data)
+      // (what a service sends is looked at like any file from elsewhere)
+      const { stderr } = await runFfmpeg(['-hide_banner', ...FROM_ELSEWHERE, '-i', out])
+      if (!isMediaFile(stderr) || !parseMediaInfo(stderr)) throw new Error('not a picture')
+    } catch {
+      gone(out)
+      return { error: 'The picture was made, but it could not be kept on this computer.' }
+    }
+    const what = req.prompt.replace(/[^\p{L}\p{N} ,.'-]+/gu, ' ').replace(/\s+/g, ' ').trim()
+    const info: MediaInfo = { id, name: `AI picture: ${what.length > 48 ? `${what.slice(0, 47)}…` : what}`, kind: 'image', duration: 0, width, height, hasAudio: false, url: addedMediaUrl(id) }
+    this.added.set(id, { info, path: out })
+    return { info, cost }
   }
 
   /** Saves a stretch of one file as a file of its own: just its picture, or just its sound. */

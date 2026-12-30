@@ -495,7 +495,7 @@ async function init(): Promise<void> {
   for (const [v, l] of [['free', 'Free'], ['16:9', '16:9'], ['9:16', '9:16 (vertical)'], ['1:1', '1:1'], ['4:3', '4:3']]) aspect.add(new Option(l, v))
   const stg = new Stage(store, { stage, frame, sel: $('sel'), cropLayer: $('crop'), cropBox: $('crop-box'), cropSize: $('crop-size'), aspect }, player)
   aspect.addEventListener('change', () => stg.fitAspect())
-  const askAi = new AskAi(store, $('ai-ghost'), $('plan-legend'), $('stage-hint'), (t) => timeline.reveal(t))
+  const askAi = new AskAi(store, actions, $('ai-ghost'), $('plan-legend'), $('stage-hint'), (t) => timeline.reveal(t), (what) => $(what === 'guide' ? 'make-guide' : 'make-upright').click())
   const panels = new Panels(store, actions, { rail: $('rail'), drawer: $('drawer'), props: $('props') }, { fit: () => stg.fitAspect(), select: aspect }, askAi)
   // the camera with another background: shown at once here, and worked out quietly for the finished video
   actions.chooseBackground = (v, url, done) => {

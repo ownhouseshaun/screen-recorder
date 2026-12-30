@@ -74,6 +74,8 @@ export interface Settings {
   aiTier: AiTier
   /** OpenAI, OpenRouter and Custom: the model's name as that service knows it, remembered for each. */
   aiModels: Partial<Record<AiProvider, string>>
+  /** The model that makes new pictures, when it isn't to be found out by itself. */
+  aiPictureModels: Partial<Record<AiProvider, string>>
   /** Custom: where the service is (an address that works like OpenAI's, which may be a program on this computer). */
   aiBaseUrl: string
 }
