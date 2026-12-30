@@ -24,14 +24,18 @@ const once = (args, stdio) => new Promise((resolve) => {
 fs.copyFileSync(path.join(__dirname, '../../resources/noise.rnnn'), path.join(dir, 'noise.rnnn'))
 // Sounds that don't end with a whole block of the noise remover (480 samples), as nearly every real one
 const odd = [9.7865, 9.9132, 10.0021].map((t, i) => { const f = path.join(dir, `odd${i}.m4a`); make('-f', 'lavfi', '-i', `sine=frequency=300:duration=${t},volume=0.5`, '-ac', '1', '-ar', '48000', '-c:a', 'aac', f); return f })
-/** The noise remover, as in src/main/clean-sound.ts. `full`: its last block is filled up. */
-const noise = (file, full, layout = 'mono') => [[...Q, '-ss', '0', '-t', '60.1', '-i', file, '-map', '0:a:0', '-af', `aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${layout},${full ? 'asetnsamples=n=480:p=1,' : ''}arnndn=m=noise.rnnn,atrim=start_sample=480,asetpts=N/SR/TB`, '-ac', '1', '-ar', '16000', '-f', 's16le', '-']]
+const { noiseRemover } = require('../../src/shared/sounds/voice.ts')
+const noise = (file, layout = 'mono') => [[...Q, '-ss', '0', '-t', '60.1', '-i', file, '-map', '0:a:0', '-af', `${noiseRemover(layout)},atrim=start_sample=480,asetpts=N/SR/TB`, '-ac', '1', '-ar', '16000', '-f', 's16le', '-']]
+fs.writeFileSync(path.join(dir, 'open.f32'), Buffer.from(Float32Array.from({ length: 12000 }, (_, i) => (i % 3000 < 1500 ? 1 : 0.05)).buffer))
+const last = (file, layout = 'mono') => [[...Q, '-i', file, '-f', 'f32le', '-ar', '1000', '-ac', '1', '-i', 'open.f32', '-filter_complex',
+  `[0:a:0]${noiseRemover(layout)}:mix=0.9,atrim=start_sample=480,asetpts=N/SR/TB[v];[1:a]aresample=48000${layout === 'mono' ? '' : ',pan=stereo|c0=c0|c1=c0'},aformat=sample_fmts=fltp[o];[v][o]amultiply,atrim=duration=9.700[out]`,
+  '-map', '[out]', '-c:a', 'flac', '-compression_level', '3', '-sample_fmt', 's16', '-progress', 'pipe:1', path.join(dir, 'clean.flac')]]
 const ways = {
   'reading a sound': [[...Q, '-i', m4a, ...RAW, '-']],
-  'whole blocks': noise(m4a, false),
-  ...Object.fromEntries(odd.flatMap((f, i) => [[`odd end ${i + 1}, as it was`, noise(f, false)], [`odd end ${i + 1}, the last block filled up`, noise(f, true)]])),
-  'odd end 1, two channels, as it was': noise(odd[0], false, 'stereo'),
-  'odd end 1, two channels, the last block filled up': noise(odd[0], true, 'stereo')
+  'the noise remover': noise(m4a),
+  ...Object.fromEntries(odd.flatMap((f, i) => [[`the noise remover, odd end ${i + 1}`, noise(f)], [`the same, two channels`.replace('same', `same (${i + 1})`), noise(f, 'stereo')]])),
+  'the cleaned sound written': last(odd[0]),
+  'the cleaned sound written, two channels': last(odd[0], 'stereo')
 }
 ;(async () => {
   let bad = 0

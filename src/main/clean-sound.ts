@@ -6,12 +6,13 @@ import { app } from 'electron'
 import type { CleanSound } from '../shared/project.ts'
 import { hearSounds, speechChance } from '../shared/sounds/hear.ts'
 import { findPerson, gainsFor, keepPerson, together, ToneMixer } from '../shared/sounds/keep.ts'
-import { closedBy, envelope, findVoice, lostOf, underVoice, type Part } from '../shared/sounds/voice.ts'
+import { closedBy, envelope, findVoice, lostOf, noiseRemover, underVoice, type Part } from '../shared/sounds/voice.ts'
 import { look } from '../shared/sounds/voices.ts'
 import { busiest } from '../shared/whisper.ts'
 import { loudness } from '../shared/words.ts'
 import { ffmpegPath, runFfmpeg } from './ffmpeg.ts'
 import { ProgressParser } from './parse.ts'
+import { keepLog } from './tidy.ts'
 import { voices } from './voices.ts'
 
 /**
@@ -105,7 +106,7 @@ export class SoundCleaner {
       const [from, to] = busiest(pcm, 60)
       // (one channel stays one channel: FFmpeg would make it softer by turning it into two)
       const layout = (await this.channels(job.input)) === 1 ? 'mono' : 'stereo'
-      const remover = `aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${layout},arnndn=m=noise.rnnn`
+      const remover = noiseRemover(layout)
       const after = await this.ffmpeg(['-ss', String(from / 16000), '-t', String((to - from) / 16000 + 0.1), '-i', job.input, '-map', '0:a:0', '-af', `${remover},atrim=start_sample=${LATE},asetpts=N/SR/TB`, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], work)
       const there = { ...voice, parts: voice.parts.map(([a, b]): Part => [Math.max(0, a - from / 160), b - from / 160]).filter(([a, b]) => b > a) }
       const lost = lostOf(there, loud.subarray(from / 160, to / 160), loudness(new Int16Array(after.buffer.slice(after.byteOffset, after.byteOffset + (after.length & ~1)))))
@@ -144,11 +145,11 @@ export class SoundCleaner {
   private async remix(input: string, output: string, gains: Float32Array, seconds: number, cwd: string, progress: (part: number) => void): Promise<void> {
     const channels = await this.channels(input)
     const raw = ['-f', 'f32le', '-ar', '48000', '-ac', String(channels)]
-    const from = spawn(ffmpegPath(), ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', input, '-map', '0:a:0', ...raw, '-'], { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const from = spawn(ffmpegPath(), ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', input, '-map', '0:a:0', ...raw, '-'], { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
     const to = spawn(ffmpegPath(), ['-hide_banner', '-loglevel', 'error', '-y', ...raw, '-i', '-', '-c:a', 'flac', '-compression_level', '3', '-sample_fmt', 's16', output], { cwd, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] })
     this.child = from
     let said = ''
-    for (const [who, p] of [['reading', from], ['writing', to]] as const) p.stderr.setEncoding('utf8').on('data', (t: string) => (said = `${said}[${who}] ${t}`.slice(-1500)))
+    to.stderr.setEncoding('utf8').on('data', (t: string) => (said = (said + t).slice(-1500)))
     let broken: Error | null = null
     for (const p of [from, to]) p.on('error', (e) => (broken ??= e))
     to.stdin.on('error', (e) => (broken ??= e))
@@ -179,7 +180,8 @@ export class SoundCleaner {
       to.stdin.end()
       const codes = [await closed, await ended]
       if (this.stopped) throw new Error('Stopped.')
-      if (broken || codes.some((c) => c !== 0) || !count) throw new Error(`The noise could not be taken out (${codes.join(' and ')}, signals ${from.signalCode} and ${to.signalCode}, ${count} of ${most}, ${(broken as Error | null)?.message ?? 'no error'}): ${said.trim().slice(-400)}`)
+      if (codes.some((c) => c !== 0)) keepLog('noise', `FFmpeg ended with ${codes.join(' and ')}`)
+      if (broken || codes.some((c) => c !== 0) || !count) throw broken ?? new Error(`The noise could not be taken out${said.trim() ? `: ${said.trim().split(/\r?\n/).pop()!.slice(0, 160)}` : '.'}`)
     } finally {
       from.kill()
       to.kill()
@@ -198,15 +200,15 @@ export class SoundCleaner {
     return new Promise((resolve, reject) => {
       const p = (this.child = spawn(ffmpegPath(), ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], { cwd, windowsHide: true }))
       const out: Buffer[] = []
-      const began = Date.now()
       let said = ''
       p.stdout.on('data', (b: Buffer) => (onText ? onText(b.toString('utf8')) : out.push(b)))
       p.stderr.setEncoding('utf8').on('data', (t: string) => (said = (said + t).slice(-1500)))
       p.once('error', reject)
-      p.once('close', (code, signal) => {
-        if (this.stopped) reject(new Error('Stopped.'))
-        else if (code === 0) resolve(Buffer.concat(out))
-        else reject(new Error(`The noise could not be taken out (${code === null ? 'null' : `0x${(code >>> 0).toString(16)}`}, signal ${signal}, ${out.reduce((n, b) => n + b.length, 0)} bytes, after ${Date.now() - began} ms, step ${args.includes('-filter_complex') ? 'writing' : args.includes('-af') ? 'measuring' : 'reading'}): ${said.trim().slice(-400)}`))
+      p.once('close', (code) => {
+        if (this.stopped) return reject(new Error('Stopped.'))
+        if (code === 0) return resolve(Buffer.concat(out))
+        keepLog('noise', `FFmpeg ended with ${code}`)
+        reject(new Error(`The noise could not be taken out${said.trim() ? `: ${said.trim().split(/\r?\n/).pop()!.slice(0, 160)}` : '.'}`))
       })
     })
   }

@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
+import { mkdtempSync, copyFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { encoderArgs, HARDWARE_ENCODERS } from '../src/main/args.ts'
+import { noiseRemover } from '../src/shared/sounds/voice.ts'
 import type { Quality } from '../src/shared/types.ts'
 
 const FFMPEG = createRequire(import.meta.url)('../scripts/ffmpeg.cjs') as string
@@ -52,4 +56,25 @@ test('it has everything that the app asks of it', () => {
   for (const d of ['h264', 'hevc', 'vp8', 'vp9', 'libdav1d', 'aac', 'mp3', 'opus', 'vorbis', 'flac', 'png', 'mjpeg', 'webp', 'gif']) assert.match(decoders, new RegExp(` ${d} `), d)
   for (const f of ['arnndn', 'maskedmerge', 'mergeplanes', 'blend', 'zoompan', 'perspective', 'paletteuse', 'sidechaincompress', 'alimiter', 'atempo', 'gblur', 'tpad', 'showinfo', ...(process.platform === 'win32' ? ['ddagrab'] : [])]) assert.match(filters, new RegExp(` ${f} `), f)
   if (process.platform === 'win32') assert.match(ask('-devices'), / gdigrab /)
+})
+
+test('the noise remover ends well with a sound that does not end with a whole block, every time', async () => {
+  // (without filling up the last block FFmpeg crashed on Windows in about one of five of these: in 40 of them it is as good as certain to show)
+  const dir = mkdtempSync(join(tmpdir(), 'snap-noise-'))
+  try {
+    copyFileSync(join(import.meta.dirname, '../resources/noise.rnnn'), join(dir, 'noise.rnnn'))
+    const made = spawnSync(FFMPEG, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=3.2865,volume=0.5', '-ac', '2', '-ar', '48000', '-c:a', 'aac', 'odd.m4a'], { cwd: dir })
+    assert.equal(made.status, 0)
+    const once = (): Promise<number | null> => new Promise((done, fail) => {
+      const p = spawn(FFMPEG, ['-v', 'error', '-nostdin', '-i', 'odd.m4a', '-af', noiseRemover('stereo'), '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], { cwd: dir, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+      p.stdout!.resume()
+      p.once('error', fail)
+      p.once('close', done)
+    })
+    const ends: Array<number | null> = []
+    for (let i = 0; i < 10; i++) ends.push(...(await Promise.all([once(), once(), once(), once()])))
+    assert.deepEqual(ends.filter((c) => c !== 0), [])
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  }
 })

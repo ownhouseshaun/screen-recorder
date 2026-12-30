@@ -134,3 +134,9 @@ export function envelope(voice: Voice, frames: number, closed: number, rate: num
   }
   return out
 }
+
+/**
+ * FFmpeg's noise remover (RNNoise), as part of a filter; `:mix=…` can follow. It works in blocks of 480 samples, and with a last one that is not full it reads on past the end:
+ * on Windows FFmpeg then crashes about once in ten times (seen on 30 December 2026). So every block is filled up before it gets there.
+ */
+export const noiseRemover = (layout: 'mono' | 'stereo'): string => `aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${layout},asetnsamples=n=480:p=1,arnndn=m=noise.rnnn`
