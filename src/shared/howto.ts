@@ -453,7 +453,7 @@ export const PAGES: Page[] = [
     }],
     lists: [{
       title: 'What you can ask', asks: true, rows: [
-        ['Make it shorter', 'Take out the long pauses and every “um”, and bring it down to two minutes'],
+        ['Make it shorter', 'Take out the long pauses and every ‘um’, and bring it down to two minutes'],
         ['Make it a tutorial', 'Turn this into a tutorial, with a title, numbered steps and zooms on what matters'],
         ['Make a new picture', 'Make a picture of a rocket taking off, and show it for three seconds at the start'],
         ['Point something out', 'Put an arrow to the Save button, a frame round the price and a spotlight on the total'],

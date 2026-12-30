@@ -327,9 +327,8 @@ export class ShotAsk {
     const failed = this.failed.get(s.id)
     return [
       ...(failed ? [h('span', { class: 'needs', id: `ai-failed-${s.id}`, text: failed })] : []),
-      ...(thumb ? [h('img', { class: 'plan-picture', src: thumb, alt: '', draggable: 'false' })] : []),
       ...(who
-        ? [button(thumb ? 'Make another one' : 'Make the picture', () => void this.draw(s), thumb ? 'ghost small' : 'primary small', { id: `ai-make-${s.id}`, disabled: !fresh || !!this.drawing }), ...(thumb ? [] : [h('span', { class: 'muted', text: `${who[0].toUpperCase()}${who.slice(1)} charges your account for each picture (usually a few cents).` })])]
+        ? [h('span', { class: 'picture-row' }, thumb && h('img', { class: 'plan-picture', src: thumb, alt: '', draggable: 'false' }), button(thumb ? 'Make another one' : 'Make the picture', () => void this.draw(s), thumb ? 'ghost small' : 'primary small', { id: `ai-make-${s.id}`, disabled: !fresh || !!this.drawing })), ...(thumb ? [] : [h('span', { class: 'muted', text: `${who[0].toUpperCase()}${who.slice(1)} charges your account for each picture (usually a few cents).` })])]
         : [h('span', { class: 'needs', text: s.needs ?? '' })])
     ]
   }

@@ -267,6 +267,21 @@
   font-weight: 500;
 }
 
+.shot-step .picture-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.shot-step .plan-picture {
+  width: auto;
+  max-width: 96px;
+  height: auto;
+  max-height: 44px;
+  border-radius: 5px;
+}
+
 .shot-step .muted {
   display: -webkit-box;
   -webkit-box-orient: vertical;
