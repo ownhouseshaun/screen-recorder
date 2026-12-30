@@ -144,11 +144,11 @@ export class SoundCleaner {
   private async remix(input: string, output: string, gains: Float32Array, seconds: number, cwd: string, progress: (part: number) => void): Promise<void> {
     const channels = await this.channels(input)
     const raw = ['-f', 'f32le', '-ar', '48000', '-ac', String(channels)]
-    const from = spawn(ffmpegPath(), ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', input, '-map', '0:a:0', ...raw, '-'], { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    const from = spawn(ffmpegPath(), ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', input, '-map', '0:a:0', ...raw, '-'], { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const to = spawn(ffmpegPath(), ['-hide_banner', '-loglevel', 'error', '-y', ...raw, '-i', '-', '-c:a', 'flac', '-compression_level', '3', '-sample_fmt', 's16', output], { cwd, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] })
     this.child = from
     let said = ''
-    to.stderr.setEncoding('utf8').on('data', (t: string) => (said = (said + t).slice(-1500)))
+    for (const [who, p] of [['reading', from], ['writing', to]] as const) p.stderr.setEncoding('utf8').on('data', (t: string) => (said = `${said}[${who}] ${t}`.slice(-1500)))
     let broken: Error | null = null
     for (const p of [from, to]) p.on('error', (e) => (broken ??= e))
     to.stdin.on('error', (e) => (broken ??= e))
@@ -179,7 +179,7 @@ export class SoundCleaner {
       to.stdin.end()
       const codes = [await closed, await ended]
       if (this.stopped) throw new Error('Stopped.')
-      if (broken || codes.some((c) => c !== 0) || !count) throw broken ?? new Error(`The noise could not be taken out${said.trim() ? `: ${said.trim().split(/\r?\n/).pop()!.slice(0, 160)}` : '.'}`)
+      if (broken || codes.some((c) => c !== 0) || !count) throw new Error(`The noise could not be taken out (${codes.join(' and ')}, signals ${from.signalCode} and ${to.signalCode}, ${count} of ${most}, ${(broken as Error | null)?.message ?? 'no error'}): ${said.trim().slice(-400)}`)
     } finally {
       from.kill()
       to.kill()
